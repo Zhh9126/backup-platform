@@ -647,8 +647,13 @@ def run_task(task_id):
         rec = scheduler.submit_task_now(task_id, backup_type=backup_type,
                                         operator="run-async")
         if not rec.get("accepted"):
-            status = 409 if rec.get("duplicate") else 404
-            return jsonify(rec), status
+            if rec.get("duplicate"):
+                return jsonify(rec), 409
+            # 准入拦截（磁盘/内存不足）不是「任务不存在」，按 507 返回，
+            # 否则前端拿到 404 会提示成任务已被删除（2026-11-27 实测）。
+            if str(rec.get("status")) == "blocked":
+                return jsonify(rec), 507
+            return jsonify(rec), 404
         return jsonify(rec), 202
     if scheduler.is_task_submitted(task_id):
         return jsonify({"error": "该任务已在并行执行队列中，请等待本次完成"}), 409
@@ -662,6 +667,11 @@ def run_task(task_id):
     # 文件备份异步执行时返回 202 + accepted
     if record.get("accepted"):
         return jsonify(record), 202
+    # 准入拦截（磁盘/内存不足）：此前以 200 返回，调用方（外部集成、
+    # 一键备份、脚本）会把 success=false 的 body 当成功，误判「备份已完成」。
+    # 507 Insufficient Storage 语义最贴合，前端按 error 字段展示原因。
+    if str(record.get("status")) == "blocked":
+        return jsonify(record), 507
     return jsonify(record)
 
 

@@ -32,6 +32,40 @@ _LOCAL_TOOL_NEEDS = {
     "opengauss": ("gsql", "gs_restore"),
 }
 
+#: 各库型克隆的导入执行侧（2026-11-26）：
+#:   channel = 在执行通道（源任务解析的 Agent 代理/SSH，即数据库服务器）执行，
+#:             用服务器自带工具——通道在即就绪，平台侧零要求；
+#:   local   = 平台进程内 subprocess（客户端直连目标实例），平台侧必须有客户端。
+_CLONE_EXEC_SIDE = {
+    "oracle": "channel",        # oracle_schema_clone：通道上 expdp/impdp
+    "dameng": "channel",        # 引擎恢复通道（远端优先，本机兜底）
+    "kingbase": "channel",
+    "opengauss": "channel",
+    "mysql": "local",           # mysql_clone_to_test：平台 mysql 客户端直连
+    "mariadb": "local",
+    "postgresql": "local",      # pg_clone_to_test：平台 psql/pg_restore 直连
+}
+
+
+def _exec_channel(rec: dict):
+    """解析克隆的真实执行通道（源任务 → resolve_ssh_host：Agent 优先/SSH）。
+
+    返回通道描述 dict（transport/hostname/...）；无通道（本机任务或未纳管）
+    返回 None——克隆将在平台本机执行。
+    """
+    try:
+        from core import models
+        from core import remote_dump
+        tid = rec.get("task_id")
+        if not tid:
+            return None
+        task = models.get_task(tid, include_secret=True)
+        if not task:
+            return None
+        return remote_dump.resolve_ssh_host(task)
+    except Exception:
+        return None
+
 #: 与引擎 _resolve_local_tool 同源的常见安装目录（预检独立进程运行，不引引擎）
 _COMMON_TOOL_DIRS = (
     "/pgdb/pgsql/bin", "/usr/pgsql-*/bin", "/usr/local/pgsql/bin",
@@ -172,40 +206,58 @@ def preflight(rec: dict, target_host: str = "127.0.0.1",
         _check(checks, "data_size", True, "活库克隆模式，无备份产物可估算",
                hard=False)
 
-    # 4) 目标端工具就绪（克隆失败的头号原因：目标端没有导入客户端）
-    #    - 目标主机 = 平台本机：导入动作在平台进程内执行，平台侧必须有对应客户端；
-    #    - 目标主机 = 其他机器：走 SSH 通道，由平台在目标机上自动解析工具
-    #      （数据库服务器零安装，符合产品红线）。
-    #    2026-11-26 实测：Oracle 克隆到 127.0.0.1 报「imp 客户端不可用」，
-    #    提交前预检本可以提前拦住并告诉用户要补什么。
+    # 4) 导入工具就绪（克隆失败的头号原因：执行侧没有导入客户端）。
+    #    判定对象是**真实执行侧**，不是用户填的「目标环境」名（2026-11-26 修复：
+    #    此前拿 target_host 查平台侧工具，而 Oracle 克隆实际在源任务解析的
+    #    通道上执行——检查对象错位导致误拦"平台侧缺少 impdp"）：
+    #    - channel 型（oracle/dameng/kingbase/opengauss）：导入在执行通道
+    #      （Agent 代理免 SSH / SSH，均在数据库服务器侧）执行，用服务器自带
+    #      工具——通道在即就绪，平台侧零要求；
+    #    - local 型（mysql/mariadb/postgresql）：导入在平台进程内 subprocess
+    #      执行（客户端连目标实例），平台侧必须有对应客户端。
     tools = _LOCAL_TOOL_NEEDS.get(kind)
     if tools:
-        if _is_local_target(target_host):
+        side = _CLONE_EXEC_SIDE.get(kind, "local")
+        channel = _exec_channel(rec) if side == "channel" else None
+        if channel is not None:
+            is_agent = str(channel.get("transport") or "").lower() == "agent"
+            _check(checks, "target_tools", True,
+                   "执行通道：%s → %s；导入工具在数据库服务器侧自动解析"
+                   "（服务器自带 %s，平台零安装）"
+                   % ("Agent 代理（免 SSH）" if is_agent else "SSH",
+                      channel.get("hostname"), "、".join(tools)))
+        elif side == "channel":
             found = [(t, local_tool_available(t)) for t in tools]
             missing = [t for t, p in found if not p]
             if missing:
                 errors.append(
-                    "目标主机为平台本机，但平台侧缺少 %s 导入客户端（%s）"
+                    "克隆将在平台本机执行（源任务未解析出 Agent/SSH 通道），"
+                    "但平台侧缺少 %s 导入客户端（%s）"
                     % (kind or "该库型", "、".join(missing)))
                 _check(checks, "target_tools", False,
-                       "平台侧缺少 %s。两种处置：① 把「目标主机」改成数据库服务器"
-                       "（走 SSH，用服务器自带导入工具，平台零安装）；② 在平台侧"
-                       "安装对应客户端，并在任务「高级选项 → 工具路径」指定 bin 目录"
-                       % "、".join(missing))
+                       "平台侧缺少 %s。三种处置：① 为数据库服务器启用 "
+                       "Agent（推荐：免 SSH，克隆用服务器自带工具）；② 在「纳管主机」"
+                       "登记该服务器 SSH；③ 在平台侧安装对应客户端并在「高级选项 → "
+                       "工具路径」指定 bin 目录" % "、".join(missing))
             else:
                 _check(checks, "target_tools", True,
                        "平台侧客户端就绪: " + "、".join(
                            "%s@%s" % (t, os.path.dirname(p)) for t, p in found if p))
         else:
-            try:
-                conn = socket.create_connection((str(target_host), 22), timeout=3)
-                conn.close()
+            found = [(t, local_tool_available(t)) for t in tools]
+            missing = [t for t, p in found if not p]
+            if missing:
+                errors.append(
+                    "该库型克隆在平台进程内执行导入，平台侧缺少 %s 客户端（%s）"
+                    % (kind or "该库型", "、".join(missing)))
+                _check(checks, "target_tools", False,
+                       "平台侧缺少 %s。处置：在平台侧安装对应客户端并在「高级选项 → "
+                       "工具路径」指定 bin 目录（该库型导入走平台客户端直连目标实例）"
+                       % "、".join(missing))
+            else:
                 _check(checks, "target_tools", True,
-                       "目标机 SSH 可达，导入工具由平台在目标机上自动解析"
-                       "（目标机无需安装任何备份工具）")
-            except OSError as e:
-                errors.append("目标主机 SSH 不可达: %s:22 (%s)" % (target_host, e))
-                _check(checks, "target_tools", False, "目标机 SSH 不可达")
+                       "平台侧客户端就绪: " + "、".join(
+                           "%s@%s" % (t, os.path.dirname(p)) for t, p in found if p))
     else:
         _check(checks, "target_tools", True, "该库型无特定客户端要求", hard=False)
 

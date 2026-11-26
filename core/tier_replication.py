@@ -40,7 +40,13 @@ def replicate_to_tiers(backup_path: str, task: dict, record_id: int,
     log = logger or _logger
     result = {"minio": None, "s3": None, "local": None,
               "tape": None, "tape_details": [],
-              "sftp": None, "sftp_details": []}
+              "sftp": None, "sftp_details": [],
+              # 通用层：除上述 5 个历史类型外，其余已启用目标（mount/ftp/dedup
+              # 以及将来新增的类型）同样必须真实复制，不再依赖硬编码白名单。
+              "extra": None, "extra_details": []}
+    # 远端副本清单：写入 backup_records.remote_copies。本地产物被清理后，
+    # 恢复可据此从对象存储/NAS 回取，UI 也能显示"副本在哪"。
+    copies = []
     if not backup_path or not os.path.exists(backup_path):
         log.warning("[TierReplicate] 备份文件不存在，跳过三级复制: %s", backup_path)
         return result
@@ -104,6 +110,7 @@ def replicate_to_tiers(backup_path: str, task: dict, record_id: int,
                                        tier_label="L1-MinIO", max_retries=max_retries,
                                        retry_interval=retry_interval)
             result["minio"] = ok
+            _note_copy(copies, t, object_key_base, ok, backup_path, log)
             if not ok:
                 log.warning("[TierReplicate] L1 MinIO 复制失败")
         else:
@@ -117,6 +124,7 @@ def replicate_to_tiers(backup_path: str, task: dict, record_id: int,
                                        tier_label="L2-S3", max_retries=max_retries,
                                        retry_interval=retry_interval)
             result["s3"] = ok
+            _note_copy(copies, t, object_key_base, ok, backup_path, log)
             if not ok:
                 log.warning("[TierReplicate] L2 S3 复制失败")
         else:
@@ -130,6 +138,7 @@ def replicate_to_tiers(backup_path: str, task: dict, record_id: int,
                                        tier_label="L3-Local", max_retries=max_retries,
                                        retry_interval=retry_interval)
             result["local"] = ok
+            _note_copy(copies, t, object_key_base, ok, backup_path, log)
             if not ok:
                 log.warning("[TierReplicate] L3 本地导出失败")
         else:
@@ -146,6 +155,7 @@ def replicate_to_tiers(backup_path: str, task: dict, record_id: int,
                                    retry_interval=retry_interval)
         tape_details.append({"target_id": tt.get("id"),
                              "name": tt.get("name"), "ok": bool(ok)})
+        _note_copy(copies, tt, object_key_base, ok, backup_path, log)
         if not ok:
             log.warning("[TierReplicate] D2T 磁带归档失败: %s", tt.get("name"))
     # 多磁带目标：任一成功即算归档成功，明细单独保留（旧实现结果互相覆盖）
@@ -162,17 +172,42 @@ def replicate_to_tiers(backup_path: str, task: dict, record_id: int,
                                        retry_interval=retry_interval)
             sftp_details.append({"target_id": st.get("id"),
                                  "name": st.get("name"), "ok": bool(ok)})
+            _note_copy(copies, st, object_key_base, ok, backup_path, log)
             if not ok:
                 log.warning("[TierReplicate] L2 SFTP 复制失败: %s", st.get("name"))
     result["sftp"] = any(d["ok"] for d in sftp_details) if sftp_details else None
     result["sftp_details"] = sftp_details
 
-    tiers_achieved = [k for k in ("minio", "s3", "sftp", "local", "tape") if result.get(k)]
+    # ---- 通用层：其余已启用目标（mount 外挂/NFS、ftp、dedup 去重仓库等）----
+    # 这些类型不受 L1/L2/L3 历史策略开关约束：用户在存储管理里「启用」
+    # 即代表希望数据落到该目标（启用了却不复制 = 配置不生效）。
+    handled = ("minio", "s3", "local", "tape", "sftp")
+    extra_targets = [x for x in targets if x.get("type") not in handled]
+    extra_details = []
+    for et in extra_targets:
+        ok = _replicate_with_retry(backup_path, et, object_key_base, log,
+                                   tier_label=f"COPY-{et.get('type')}-{et.get('name')}",
+                                   max_retries=max_retries,
+                                   retry_interval=retry_interval)
+        extra_details.append({"target_id": et.get("id"), "name": et.get("name"),
+                              "type": et.get("type"), "ok": bool(ok)})
+        _note_copy(copies, et, object_key_base, ok, backup_path, log)
+        if not ok:
+            log.warning("[TierReplicate] %s 目标复制失败: %s",
+                        et.get("type"), et.get("name"))
+    result["extra"] = any(d["ok"] for d in extra_details) if extra_details else None
+    result["extra_details"] = extra_details
+
+    tiers_achieved = [k for k in ("minio", "s3", "sftp", "local", "tape")
+                      if result.get(k)]
     final_tier = "+".join(tiers_achieved) if tiers_achieved else "local"
+    if result.get("extra"):
+        final_tier = (final_tier + "+storage") if final_tier != "local" else "storage"
     _update_record_tier(record_id, final_tier)
-    log.info("[TierReplicate] 完成: minio=%s s3=%s sftp=%s local=%s tape=%s → %s",
+    _flush_remote_copies(record_id, copies)
+    log.info("[TierReplicate] 完成: minio=%s s3=%s sftp=%s local=%s tape=%s extra=%s → %s",
              result.get("minio"), result.get("s3"), result.get("sftp"),
-             result.get("local"), result.get("tape"), final_tier)
+             result.get("local"), result.get("tape"), result.get("extra"), final_tier)
     if packed_tmp and os.path.exists(packed_tmp):
         try:
             os.unlink(packed_tmp)
@@ -181,12 +216,50 @@ def replicate_to_tiers(backup_path: str, task: dict, record_id: int,
     return result
 
 
+def _note_copy(copies: list, target: dict, object_key: str, ok: bool,
+               file_path: str, logger: logging.Logger = None) -> None:
+    """把一次**成功**的复制记入副本清单（失败不记，避免出现取不回的假副本）。"""
+    if not ok:
+        return
+    try:
+        size = os.path.getsize(file_path) if os.path.isfile(file_path) else None
+        copies.append({
+            "target_id": target.get("id"),
+            "target_name": target.get("name"),
+            "type": target.get("type"),
+            "object_key": object_key,
+            "size": size,
+            "at": db.now_iso(),
+        })
+    except Exception as exc:  # noqa: BLE001
+        if logger:
+            logger.debug("[TierReplicate] 记录副本清单失败: %s", exc)
+
+
+def _flush_remote_copies(record_id: int, copies: list) -> None:
+    """把副本清单写入 backup_records.remote_copies（恢复回取的依据）。"""
+    if not record_id:
+        return
+    try:
+        import json as _json
+        db.execute("UPDATE backup_records SET remote_copies=? WHERE id=?",
+                   (_json.dumps(copies, ensure_ascii=False), record_id))
+    except Exception as e:  # noqa: BLE001
+        _logger.warning("[TierReplicate] 写 remote_copies 失败: %s", e)
+
+
 def _get_enabled_targets(logger: logging.Logger = None) -> list:
-    """获取所有启用的非本地存储目标。"""
+    """获取所有已启用的存储目标。
+
+    2026-11-27 修复：此前 SQL 里硬编码 ``type IN ('minio','s3','local','tape','sftp')``，
+    导致存储管理页能配、能测通的 mount（NFS/外挂）、ftp、dedup（去重仓库）
+    三类目标**永远不会被复制**——用户在页面上加好了目标、看到「连接正常」，
+    备份完成后数据却没过去，属"配了不生效"的断链。
+    现在不再按类型过滤，由 replicate_to_tiers 决定各类型的落层方式。
+    """
     try:
         rows = db.query(
-            "SELECT * FROM storage_targets WHERE enabled=1 "
-            "AND type IN ('minio','s3','local','tape','sftp') ORDER BY tier"
+            "SELECT * FROM storage_targets WHERE enabled=1 ORDER BY tier, id"
         )
         targets = []
         for r in rows:

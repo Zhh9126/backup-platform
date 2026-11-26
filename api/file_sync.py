@@ -71,3 +71,14 @@ def api_fs_versions(task_id):
     if not file_sync.get_task(task_id):
         return jsonify({"error": "任务不存在"}), 404
     return jsonify({"ok": True, "versions": file_sync.versions_of(task_id)})
+
+
+@api_bp.route("/file-sync/<int:task_id>/event-capability", methods=["GET"])
+@login_required
+def api_fs_event_capability(task_id):
+    """事件模式（Agent inotify）可用性：不支持时返回具体原因，
+    避免用户配了 event 才发现目标机没装 Agent、跑起来又静默回退轮询。"""
+    task = file_sync.get_task(task_id)
+    if not task:
+        return jsonify({"error": "任务不存在"}), 404
+    return jsonify({"ok": True, **file_sync.event_capability(task)})

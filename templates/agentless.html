@@ -109,6 +109,9 @@
             <button class="btn btn-success" data-agent-deploy id="aiBtn" onclick="remoteInstall('install')">
               <i class="bi bi-play-fill me-1"></i>安装并启动
             </button>
+            <button class="btn btn-outline-dark" onclick="showInstallCmd()" title="生成手工安装命令：Linux(systemd) / Windows(计划任务)">
+              <i class="bi bi-terminal me-1"></i>安装命令
+            </button>
           </div>
           <div id="ai_result" class="small text-muted">
             <div>统一发布物：一个包通吃所有架构与系统（不按 CPU 架构、发行版或数据库类型区分），装一次即具备全部能力</div>
@@ -243,6 +246,80 @@
           (a.error ? '<div class="text-danger">' + esc(a.error) + '</div>' : plugins) + '</div>';
       }).join("");
     } catch (e) { box.textContent = "加载失败: " + e.message; }
+  };
+
+  // ---- 安装命令：手工部署 / 无 SSH 场景（Linux systemd 与 Windows 计划任务）----
+  window.showInstallCmd = async function () {
+    let agents = [];
+    try {
+      const d = await api("GET", "/api/v1/agents");
+      agents = d.agents || d.items || (Array.isArray(d) ? d : []);
+    } catch (e) { toast("读取 Agent 列表失败: " + e.message, "danger"); return; }
+    if (!agents.length) {
+      toast("尚未注册 Agent：请先在「Agent 管理」新增一条记录，再生成安装命令", "warning");
+      return;
+    }
+    const opts = agents.map((a) =>
+      `<option value="${a.id}">${esc(a.name || a.hostname)}（${esc(a.hostname)}:${esc(a.port)}）</option>`
+    ).join("");
+    const html = `
+      <div class="modal fade" id="installCmdModal" tabindex="-1">
+        <div class="modal-dialog modal-xl"><div class="modal-content">
+          <div class="modal-header py-2">
+            <h6 class="modal-title"><i class="bi bi-terminal me-1"></i>安装命令（手工部署）</h6>
+            <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+          </div>
+          <div class="modal-body">
+            <div class="row g-2 align-items-end mb-3">
+              <div class="col-md-5"><label class="form-label">Agent 记录</label>
+                <select class="form-select form-select-sm" id="ic_agent">${opts}</select></div>
+              <div class="col-md-4"><label class="form-label">目标系统</label>
+                <select class="form-select form-select-sm" id="ic_os">
+                  <option value="linux">Linux（systemd 托管）</option>
+                  <option value="windows">Windows（计划任务托管）</option>
+                </select></div>
+              <div class="col-md-3"><button class="btn btn-sm btn-primary w-100" onclick="genInstallCmd()">生成命令</button></div>
+            </div>
+            <div class="alert alert-info small py-2" id="ic_tip">
+              Linux 输出 systemd 部署脚本（需 root）；Windows 输出可直接粘贴到
+              <b>管理员 PowerShell</b> 的脚本（下载发布物 → 注册开机自启计划任务 → 放行端口 → 探活）。
+            </div>
+            <pre id="ic_out" class="bg-light border rounded p-2 small" style="max-height:420px;overflow:auto;white-space:pre-wrap"></pre>
+            <button class="btn btn-sm btn-outline-secondary" id="ic_copy" disabled onclick="copyInstallCmd()">
+              <i class="bi bi-clipboard me-1"></i>复制脚本
+            </button>
+          </div>
+        </div></div>
+      </div>`;
+    document.getElementById("installCmdModal")?.remove();
+    document.body.insertAdjacentHTML("beforeend", html);
+    new bootstrap.Modal(document.getElementById("installCmdModal")).show();
+  };
+
+  window.genInstallCmd = async function () {
+    const aid = document.getElementById("ic_agent").value;
+    const os = document.getElementById("ic_os").value;
+    const out = document.getElementById("ic_out");
+    const tip = document.getElementById("ic_tip");
+    out.textContent = "生成中…";
+    try {
+      const r = await api("GET", `/api/v1/agents/${aid}/install-cmd?os=${os}`);
+      out.textContent = r.script || "";
+      document.getElementById("ic_copy").disabled = !r.script;
+      if (r.instructions) tip.textContent = r.instructions;
+    } catch (e) {
+      out.textContent = "生成失败: " + e.message;
+    }
+  };
+
+  window.copyInstallCmd = async function () {
+    const txt = document.getElementById("ic_out").textContent || "";
+    try {
+      await navigator.clipboard.writeText(txt);
+      toast("已复制到剪贴板", "success");
+    } catch (e) {
+      toast("复制失败，请手动选中后复制", "warning");
+    }
   };
 
   window.loadAll = async function () {

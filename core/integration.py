@@ -945,6 +945,35 @@ def stats() -> dict:
     }
 
 
+def ingest_external_logs(records: list, source: str = "external") -> int:
+    """接收外部系统推送的日志（POST /api/v1/logs），返回入库条数。
+
+    records: [{"ts","level","source","message"}]（也接受 "msg" 别名）；
+    指纹去重与采集通道一致——同一批重复推送不重复入库。task_id=0 标识
+    「外部推送」来源。单次上限 2000 条。
+    """
+    if not isinstance(records, list):
+        raise ValueError("logs 需为数组")
+    now = db.now_iso()
+    norm = []
+    for r in records[:2000]:
+        if not isinstance(r, dict):
+            continue
+        msg = str(r.get("message") or r.get("msg") or "").strip()
+        if not msg:
+            continue
+        norm.append({
+            "ts": str(r.get("ts") or r.get("time") or "").strip() or now,
+            "level": str(r.get("level") or "INFO").strip().upper()[:12],
+            "source": str(r.get("source") or source or "external")[:64],
+            "message": msg[:20000],
+            "raw": json.dumps(r, ensure_ascii=False)[:20000],
+        })
+    if not norm:
+        raise ValueError("没有可入库的日志（每条至少含 message）")
+    return len(_persist(0, norm))
+
+
 def log_source(since: str = "", level: str = "", keyword: str = "",
                limit: int = 500) -> dict:
     """对端可直接调用的日志源（供另一台 AIDBM 主动拉取）。

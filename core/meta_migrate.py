@@ -22,8 +22,14 @@ SKIP_TABLES = set()
 
 
 def _quote_ident(backend: str, name: str) -> str:
-    if backend == "mysql" and name.lower() in db._MYSQL_RESERVED:
-        return f"`{name}`"
+    """标识符引用。
+
+    MySQL 下**一律**加反引号：保留字逐个人工维护永远补不全，实测迁移时
+    依次撞上 schema / databases / source（1064 整句语法错误，数据一行都
+    搬不过去）。PG 侧小写标识符无需引号，保持原样以免改变大小写语义。
+    """
+    if backend == "mysql":
+        return "`%s`" % str(name).replace("`", "``")
     return name
 
 
@@ -94,7 +100,16 @@ def copy_table(src, src_backend: str, dst, dst_backend: str,
                 break
             for r in rows:
                 vals = [r[i] for i in range(len(cols))]
-                dst.execute(ins, vals)
+                try:
+                    dst.execute(ins, vals)
+                except Exception as exc:  # noqa: BLE001
+                    # 带上表名与列位置：否则只报 "Data too long for column x"，
+                    # 面对 80 张表根本定位不到是哪张（2026-11-27 实测）。
+                    raise RuntimeError(
+                        "表 %s 搬运失败（%d 列，首行列值长度 %s）: %s"
+                        % (table, len(cols),
+                           [len(str(v)) if v is not None else 0 for v in vals[:6]],
+                           str(exc)[:160])) from exc
             dst.commit()
             total += len(rows)
     finally:
@@ -243,6 +258,19 @@ def migrate(src, src_backend: str, dst, dst_backend: str,
 
     src/dst 均为连接（sqlite 原生连接或 _MetaConn 适配器）。
     """
+    # 先按源库**实际结构**补齐目标表：runbooks / task_execution_queue /
+    # dr_sites / dr_inspections / dr_failover_candidates 等表由各业务模块
+    # 在导入时创建，init_schema 并不包含；不补就会在下面的缺表校验里直接
+    # 失败（2026-11-27 实测：PG 缺 6 张表，迁移中止）。
+    if src_backend == "sqlite":
+        _created, _failed = db.clone_schema_from_sqlite(src, dst, dst_backend)
+        if _failed:
+            raise RuntimeError("目标库建表失败（%d 张）: %s" % (
+                len(_failed),
+                "; ".join("%s: %s" % (n, m) for n, m in _failed[:5])))
+        if _created:
+            log.info("[meta_migrate] 目标库已按源结构建表 %d 张", len(_created))
+
     dst_tables = set(list_tables(dst, dst_backend))
     src_tables = [t for t in list_tables(src, src_backend)
                   if t not in SKIP_TABLES]

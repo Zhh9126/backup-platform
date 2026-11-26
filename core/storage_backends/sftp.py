@@ -104,6 +104,21 @@ class SFTPStorageBackend(StorageBackend):
     # ------------------------------------------------------------------
     # 接口实现
     # ------------------------------------------------------------------
+    def _retry_attempts(self) -> int:
+        extra = self.config.get("extra_options")
+        if isinstance(extra, str):
+            try:
+                import json
+                extra = json.loads(extra)
+            except Exception:
+                extra = {}
+        if not isinstance(extra, dict):
+            extra = {}
+        try:
+            return max(1, min(int(extra.get("retry_attempts") or 5), 20))
+        except (TypeError, ValueError):
+            return 5
+
     def save_file(self, file_path: str, object_key: str = None,
                   dedup: bool = False, chunked: bool = False) -> bool:
         if dedup and self._dedup_prepare(file_path):
@@ -117,22 +132,55 @@ class SFTPStorageBackend(StorageBackend):
             if object_key is None:
                 object_key = _os.path.basename(file_path)
             rpath = self._remote_path(object_key)
+            size = _os.path.getsize(file_path)
             client = self._connect()
             sftp = client.open_sftp()
             try:
                 self._sftp_makedirs(sftp, rpath.rsplit("/", 1)[0])
-                tmp = rpath + ".aidbm_tmp"
-                # 断点续传语义：put 确认后 rename，避免半包冒充成功
-                sftp.put(file_path, tmp)
-                try:
-                    sftp.remove(rpath)
-                except IOError:
-                    pass
-                sftp.rename(tmp, rpath)
-                st = sftp.stat(rpath)
-                self.logger.info("[SFTP] 已保存 %s@%s:%s (%.1f KB)",
-                                 self.username, self.host, rpath,
-                                 (st.st_size or 0) / 1024)
+                tmp = rpath + ".aidbm_part"
+                # 断点续传：远端 .aidbm_part 已有字节即续写（大视频/镜像断一次
+                # 不用从头传），传完校验大小再 rename，半包绝不冒充成功。
+                from .transfer import RetryPolicy
+                retry = RetryPolicy(attempts=self._retry_attempts())
+
+                def _push():
+                    offset = 0
+                    try:
+                        offset = int(sftp.stat(tmp).st_size or 0)
+                    except IOError:
+                        offset = 0
+                    if offset > size:
+                        offset = 0
+                    sent = offset
+                    with open(file_path, "rb") as lf:
+                        lf.seek(offset)
+                        with sftp.open(tmp, "ab" if offset else "wb") as rf:
+                            try:
+                                rf.set_pipelined(True)
+                            except Exception:  # noqa: BLE001
+                                pass
+                            while True:
+                                buf = lf.read(8 * 1024 * 1024)
+                                if not buf:
+                                    break
+                                rf.write(buf)
+                                sent += len(buf)
+                    got = int(sftp.stat(tmp).st_size or 0)
+                    if got != size:
+                        raise IOError("远端大小不符：期望 %d，实得 %d（保留残片可续）"
+                                      % (size, got))
+                    try:
+                        sftp.remove(rpath)
+                    except IOError:
+                        pass
+                    sftp.rename(tmp, rpath)
+                    return sent
+
+                sent = retry.run(_push, what="SFTP 上传 %s" % rpath,
+                                 logger=self.logger)
+                self.logger.info("[SFTP] 已保存 %s@%s:%s (%.1f KB, 本次传 %.1f KB)",
+                                 self.username, self.host, rpath, size / 1024.0,
+                                 (size - sent) / 1024.0)
                 return True
             finally:
                 sftp.close()
@@ -159,7 +207,36 @@ class SFTPStorageBackend(StorageBackend):
                     d = _os.path.dirname(dest_path)
                     if d:
                         _os.makedirs(d, exist_ok=True)
-                    sftp.get(rpath, dest_path)
+                    # 断点续传：本地 .part 已有字节即从该偏移续读（SFTP 支持 seek）
+                    from .transfer import RetryPolicy
+                    rsize = int(sftp.stat(rpath).st_size or 0)
+                    part = dest_path + ".part"
+                    retry = RetryPolicy(attempts=self._retry_attempts())
+
+                    def _pull():
+                        offset = (_os.path.getsize(part)
+                                  if _os.path.exists(part) else 0)
+                        if offset > rsize:
+                            _os.unlink(part)
+                            offset = 0
+                        if offset >= rsize and rsize > 0:
+                            return offset
+                        with sftp.open(rpath, "rb") as rf:
+                            rf.seek(offset)
+                            with open(part, "ab" if offset else "wb") as lf:
+                                while True:
+                                    buf = rf.read(8 * 1024 * 1024)
+                                    if not buf:
+                                        break
+                                    lf.write(buf)
+                        got = _os.path.getsize(part)
+                        if got != rsize:
+                            raise IOError("下载不完整：期望 %d，实得 %d（残片保留可续）"
+                                          % (rsize, got))
+                        return got
+
+                    retry.run(_pull, what="SFTP 下载 %s" % rpath, logger=self.logger)
+                    _os.replace(part, dest_path)
                     return True
                 with sftp.open(rpath, "rb") as f:
                     return f.read()

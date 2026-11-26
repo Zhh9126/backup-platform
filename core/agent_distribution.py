@@ -55,7 +55,8 @@ DIAG_LOG = "/var/log/aidbm-agent-install.log"
 # 自更新状态（记录当前已安装的源码包摘要/版本，供 Agent 端比对，避免重复下载）
 STATE_FILE = "/opt/aidbm-agent/.selfupdate.json"
 
-AGENT_SOURCE_FILES = ("backup_agent.py", "plugins.py", "iso9660.py", "selfupdate.py")
+AGENT_SOURCE_FILES = ("backup_agent.py", "plugins.py", "iso9660.py",
+                      "selfupdate.py", "install_agent_windows.ps1")
 ARCH_ALIASES = {"amd64": "x86_64", "x64": "x86_64", "arm64": "aarch64",
                 "armv8l": "aarch64", "loongarch64": "loongarch64",
                 "loong64": "loongarch64", "mips64": "mips64",
@@ -174,7 +175,9 @@ def source_bundle() -> dict:
         for chunk in iter(lambda: fp.read(1 << 20), b""):
             digest.update(chunk)
     metadata = {
-        "version": _source_version(source), "os": "linux", "arch": "any",
+        # 源码包跨平台（Python 纯标准库）：Windows 目标机也下这个包，
+        # 标成 linux 会让「发布物清单」误导演示成仅 Linux 可用。
+        "version": _source_version(source), "os": "any", "arch": "any",
         "sha256": digest.hexdigest(), "size": buffer_path.stat().st_size,
         "glibc": "any", "format": "python-source", "mode": "python",
         "files": [n for n in AGENT_SOURCE_FILES if (source / n).is_file()],

@@ -33,6 +33,16 @@ _SAFE_IDENT = re.compile(r"^[A-Za-z_][A-Za-z0-9_$#]*$")
 # 行值归一化时 None 的占位符（避免与空串混淆）
 _NULL_MARK = "~N"
 
+# ---- 库型家族 ----
+# 2026-11-27：此前每个分支只判断 postgresql/kingbase、mysql/mariadb，
+# 导致同协议的信创库（openGauss/磐维/瀚高/优炫、TiDB/OceanBase）走 else
+# 直接抛「暂不支持」——引擎明明支持备份恢复，对比却做不了。
+# 下面按"SQL 方言家族"归一，新增同族库只改这里一处。
+_PG_FAMILY = ("postgresql", "kingbase", "opengauss", "panwei", "highgo", "uxdb")
+_MYSQL_FAMILY = ("mysql", "mariadb", "tidb", "oceanbase")
+_ORACLE_FAMILY = ("oracle", "dameng")
+_MSSQL_FAMILY = ("sqlserver", "mssql")
+
 
 # ---------------------------------------------------------------------------
 # 连接适配层
@@ -92,9 +102,12 @@ def _qident(db_type: str, *parts: str) -> str:
     db_type = (db_type or "").lower()
     # JDBC 通道标识符可能为 java.lang.String，统一归一为 python str
     parts = [str(p) for p in parts if p]
-    if db_type in ("mysql", "mariadb"):
+    if db_type in _MYSQL_FAMILY:
         return ".".join("`" + p.replace("`", "``") + "`" for p in parts)
-    if db_type in ("oracle", "dameng"):
+    if db_type in _MSSQL_FAMILY:
+        # SQL Server 标识符用方括号；] 需转义为 ]]
+        return ".".join("[" + p.replace("]", "]]") + "]" for p in parts)
+    if db_type in _ORACLE_FAMILY:
         # Oracle/DM 标识符未加引号时不区分大小写（自动解析为大写）。来自源端
         # 清单的小写名（如 mysql 的 id/name）若带引号引用会保留小写 →
         # ORA-00904/00942。安全字符集内一律不带引号并统一大写；其余回退带引号。
@@ -120,12 +133,12 @@ def _list_tables(conn, db_type: str, database: str, schema: str) -> list:
     cur = conn.cursor()
     db_type = (db_type or "").lower()
     try:
-        if db_type in ("mysql", "mariadb"):
+        if db_type in _MYSQL_FAMILY:
             cur.execute(
                 "SELECT table_name FROM information_schema.tables "
                 "WHERE table_schema=%s AND table_type='BASE TABLE' "
                 "ORDER BY table_name", (database,))
-        elif db_type in ("postgresql", "kingbase"):
+        elif db_type in _PG_FAMILY:
             # schema 名来自用户配置，白名单校验后内联（避免 psycopg2 LIKE 字面量 % 转义问题）
             sch = schema or "public"
             if not _SAFE_IDENT.match(sch):
@@ -151,7 +164,7 @@ def _list_tables(conn, db_type: str, database: str, schema: str) -> list:
                     "AND tablename NOT LIKE 'pg\\_%' "
                     "AND tablename NOT LIKE 'xx\\_%' "
                     "ORDER BY tablename")
-        elif db_type == "sqlserver":
+        elif db_type in _MSSQL_FAMILY:
             # SQL Server（JDBC 通道）：sys.tables 列当前库基础表，
             # 排除 ms_shipped 系统对象；schema 默认 dbo，白名单校验后内联
             sch = schema or "dbo"
@@ -162,7 +175,7 @@ def _list_tables(conn, db_type: str, database: str, schema: str) -> list:
                 "JOIN sys.schemas s ON s.schema_id = t.schema_id "
                 f"WHERE s.name = '{sch}' AND t.is_ms_shipped = 0 "
                 "ORDER BY t.name")
-        elif db_type in ("oracle", "dameng"):
+        elif db_type in _ORACLE_FAMILY:
             owner = (schema or _user_of(conn) or "").upper()
             if not owner:
                 return []
@@ -204,15 +217,18 @@ def _user_of(conn) -> str:
 
 def _table_ref(db_type: str, database: str, schema: str, table: str) -> str:
     db_type = (db_type or "").lower()
-    if db_type in ("mysql", "mariadb"):
+    if db_type in _MYSQL_FAMILY:
         return _qident(db_type, database, table)
-    if db_type in ("postgresql", "kingbase"):
+    if db_type in _PG_FAMILY:
         return _qident(db_type, schema or "public", table)
-    if db_type in ("oracle", "dameng"):
+    if db_type in _ORACLE_FAMILY:
         owner = (schema or "").upper()
         return (_lit_ident(db_type, owner) + "." + _lit_ident(db_type, table)
                 if owner else _lit_ident(db_type, table))
-    raise ValueError(f"暂不支持 {db_type}")
+    if db_type in _MSSQL_FAMILY:
+        # 连接已指定库，这里只需 [schema].[table]（默认 dbo）
+        return _qident(db_type, schema or "dbo", table)
+    raise ValueError(f"暂不支持 {db_type}（支持: MySQL/PG/Oracle/SQLServer 四大方言家族）")
 
 
 def _get_columns(conn, db_type: str, database: str, schema: str, table: str) -> list:
@@ -220,17 +236,23 @@ def _get_columns(conn, db_type: str, database: str, schema: str, table: str) -> 
     cur = conn.cursor()
     db_type = (db_type or "").lower()
     try:
-        if db_type in ("mysql", "mariadb"):
+        if db_type in _MYSQL_FAMILY:
             cur.execute(
                 "SELECT column_name FROM information_schema.columns "
                 "WHERE table_schema=%s AND table_name=%s ORDER BY ordinal_position",
                 (database, table))
-        elif db_type in ("postgresql", "kingbase"):
+        elif db_type in _PG_FAMILY:
             cur.execute(
                 "SELECT column_name FROM information_schema.columns "
                 "WHERE table_schema=%s AND table_name=%s ORDER BY ordinal_position",
                 (schema or "public", table))
-        elif db_type in ("oracle", "dameng"):
+        elif db_type in _MSSQL_FAMILY:
+            # SQL Server 同样有 INFORMATION_SCHEMA.COLUMNS（大小写不敏感）
+            cur.execute(
+                "SELECT COLUMN_NAME FROM INFORMATION_SCHEMA.COLUMNS "
+                "WHERE TABLE_SCHEMA=%s AND TABLE_NAME=%s ORDER BY ORDINAL_POSITION",
+                (schema or "dbo", table))
+        elif db_type in _ORACLE_FAMILY:
             owner = (schema or _user_of(conn) or "").upper()
             cur.execute(
                 "SELECT column_name FROM all_tab_columns "
@@ -259,12 +281,12 @@ def _checksum_sql(db_type: str, ref: str, cols: list):
     - Oracle: SUM(ORA_HASH(...))（ORA_HASH 10g+ 可用）
     """
     db_type = (db_type or "").lower()
-    if db_type in ("mysql", "mariadb"):
+    if db_type in _MYSQL_FAMILY:
         expr_cols = ", ".join(
             "IFNULL(`" + c.replace("`", "``") + "`,'" + _NULL_MARK + "')" for c in cols)
         sql = ("SELECT COUNT(*), COALESCE(SUM(CRC32(CONCAT_WS('#', {e}))), 0) "
                "FROM {r}").format(e=expr_cols, r=ref)
-    elif db_type in ("postgresql", "kingbase"):
+    elif db_type in _PG_FAMILY:
         expr_cols = " || '##' || ".join(
             'COALESCE("' + c.replace('"', '""') + '"::text,\'{}\')'.format(_NULL_MARK)
             for c in cols)
@@ -289,7 +311,7 @@ def _checksum_sql(db_type: str, ref: str, cols: list):
         expr = " || '#' || ".join(nvl_dm(c) for c in cols)
         sql = ("SELECT COUNT(*), COALESCE(SUM(CAST(SUBSTR(MD5({e}), 1, 8) "
                "AS BIGINT)), 0) FROM {r}").format(e=expr, r=ref)
-    elif db_type in ("sqlserver", "mssql"):
+    elif db_type in _MSSQL_FAMILY:
         # SQL Server：CHECKSUM_AGG(BINARY_CHECKSUM(*)) 原生聚合
         sql = ("SELECT COUNT(*), COALESCE(CHECKSUM_AGG(BINARY_CHECKSUM(*)), 0) "
                "FROM {r}").format(r=ref)
@@ -303,6 +325,10 @@ def _sample_sql(db_type: str, ref: str, order_col: str, n: int) -> str:
     db_type = (db_type or "").lower()
     order = _qident(db_type, order_col) if db_type not in ("oracle",) \
         else '"' + order_col.replace('"', '""') + '"'
+    if db_type in _MSSQL_FAMILY:
+        # SQL Server 不支持 LIMIT，用 TOP（11g 时代语法也兼容 SQL Server 2005+）
+        return "SELECT TOP {n} * FROM {r} ORDER BY {o}".format(
+            r=ref, o=order, n=int(n))
     if db_type == "oracle":
         return ("SELECT * FROM (SELECT * FROM {r} ORDER BY {o}) WHERE ROWNUM <= {n}"
                 ).format(r=ref, o=order, n=int(n))
@@ -341,7 +367,7 @@ def _fetch_column_meta(conn, db_type: str, database: str, schema: str,
     db_type = (db_type or "").lower()
     cur = conn.cursor()
     try:
-        if db_type in ("mysql", "mariadb"):
+        if db_type in _MYSQL_FAMILY:
             cur.execute(
                 "SELECT column_name, column_type, CASE WHEN is_nullable='NO' "
                 "THEN 1 ELSE 0 END, IFNULL(CASE WHEN column_key='PRI' THEN 1 "
@@ -350,8 +376,7 @@ def _fetch_column_meta(conn, db_type: str, database: str, schema: str,
                 (database, table))
             return [(str(r[0]), str(r[1]), int(r[2]), int(r[3]))
                     for r in cur.fetchall()]
-        elif db_type in ("postgresql", "kingbase", "opengauss", "panwei",
-                         "highgo", "uxdb"):
+        elif db_type in _PG_FAMILY:
             cur.execute(
                 "SELECT column_name, CASE WHEN character_maximum_length IS NOT NULL "
                 "AND data_type LIKE 'character%' THEN data_type||'('||"
@@ -372,7 +397,32 @@ def _fetch_column_meta(conn, db_type: str, database: str, schema: str,
                 if str(r[0]).lower() in pks:
                     r[3] = 1
             return [(str(r[0]), str(r[1]), int(r[2]), int(r[3])) for r in rows]
-        elif db_type in ("oracle", "dameng"):
+        elif db_type in _MSSQL_FAMILY:
+            # SQL Server：INFORMATION_SCHEMA 列元数据 + 主键约束两段查询
+            sch = schema or "dbo"
+            cur.execute(
+                "SELECT COLUMN_NAME, DATA_TYPE + CASE WHEN CHARACTER_MAXIMUM_LENGTH "
+                "IS NOT NULL AND DATA_TYPE LIKE 'char%' THEN "
+                "'('+CAST(CHARACTER_MAXIMUM_LENGTH AS VARCHAR(10))+')' ELSE '' END, "
+                "CASE WHEN IS_NULLABLE='NO' THEN 1 ELSE 0 END, 0 "
+                "FROM INFORMATION_SCHEMA.COLUMNS "
+                "WHERE TABLE_SCHEMA=%s AND TABLE_NAME=%s ORDER BY ORDINAL_POSITION",
+                (sch, table))
+            rows = [list(r) for r in cur.fetchall()]
+            cur.execute(
+                "SELECT kcu.COLUMN_NAME FROM INFORMATION_SCHEMA.TABLE_CONSTRAINTS tc "
+                "JOIN INFORMATION_SCHEMA.KEY_COLUMN_USAGE kcu "
+                "  ON kcu.CONSTRAINT_NAME=tc.CONSTRAINT_NAME "
+                " AND kcu.TABLE_SCHEMA=tc.TABLE_SCHEMA "
+                " AND kcu.TABLE_NAME=tc.TABLE_NAME "
+                "WHERE tc.CONSTRAINT_TYPE='PRIMARY KEY' "
+                "AND tc.TABLE_SCHEMA=%s AND tc.TABLE_NAME=%s", (sch, table))
+            pks = {str(r[0]).lower() for r in cur.fetchall()}
+            for r in rows:
+                if str(r[0]).lower() in pks:
+                    r[3] = 1
+            return [(str(r[0]), str(r[1]), int(r[2]), int(r[3])) for r in rows]
+        elif db_type in _ORACLE_FAMILY:
             owner = (schema or _user_of(conn) or "").upper()
             cur.execute(
                 "SELECT column_name, data_type || CASE WHEN data_precision IS NOT NULL "
@@ -460,8 +510,13 @@ def _random_sample_sql(db_type: str, ref: str, n: int) -> str:
         # 11g 兼容：dbms_random.value 排序 + ROWNUM（无 TABLESAMPLE）
         return ("SELECT * FROM (SELECT * FROM {r} ORDER BY dbms_random.value) "
                 "WHERE ROWNUM <= {n}").format(r=ref, n=int(n))
-    if db_type in ("postgresql", "kingbase", "opengauss", "panwei",
-                   "highgo", "uxdb"):
+    if db_type == "dameng":
+        # 达梦同为 Oracle 兼容方言，dbms_random 未必可用 → 用 RAND()（DM 支持）
+        return "SELECT TOP {n} * FROM {r} ORDER BY RAND()".format(r=ref, n=int(n))
+    if db_type in _MSSQL_FAMILY:
+        # SQL Server 用 NEWID() 打乱（ORDER BY RAND() 每行同值、等价于不随机）
+        return "SELECT TOP {n} * FROM {r} ORDER BY NEWID()".format(r=ref, n=int(n))
+    if db_type in _PG_FAMILY:
         return "SELECT * FROM {r} ORDER BY random() LIMIT {n}".format(r=ref, n=int(n))
     # MySQL/MariaDB/TiDB/OceanBase(MySQL 租户)
     return "SELECT * FROM {r} ORDER BY RAND() LIMIT {n}".format(r=ref, n=int(n))
@@ -591,20 +646,30 @@ def _get_pk_column(conn, db_type: str, database: str, schema: str,
     cur = conn.cursor()
     db_type = (db_type or "").lower()
     try:
-        if db_type in ("mysql", "mariadb"):
+        if db_type in _MYSQL_FAMILY:
             cur.execute(
                 "SELECT column_name FROM information_schema.key_column_usage "
                 "WHERE table_schema=%s AND table_name=%s "
                 "AND constraint_name='PRIMARY' ORDER BY ordinal_position",
                 (database, table))
-        elif db_type in ("postgresql", "kingbase"):
+        elif db_type in _PG_FAMILY:
             cur.execute(
                 "SELECT a.attname FROM pg_index i "
                 "JOIN pg_attribute a ON a.attrelid=i.indrelid "
                 "AND a.attnum=ANY(i.indkey) "
                 "WHERE i.indrelid=%s::regclass AND i.indisprimary",
                 (f"{schema or 'public'}.{table}",))
-        elif db_type in ("oracle", "dameng"):
+        elif db_type in _MSSQL_FAMILY:
+            cur.execute(
+                "SELECT kcu.COLUMN_NAME FROM INFORMATION_SCHEMA.TABLE_CONSTRAINTS tc "
+                "JOIN INFORMATION_SCHEMA.KEY_COLUMN_USAGE kcu "
+                "  ON kcu.CONSTRAINT_NAME=tc.CONSTRAINT_NAME "
+                " AND kcu.TABLE_SCHEMA=tc.TABLE_SCHEMA "
+                " AND kcu.TABLE_NAME=tc.TABLE_NAME "
+                "WHERE tc.CONSTRAINT_TYPE='PRIMARY KEY' "
+                "AND tc.TABLE_SCHEMA=%s AND tc.TABLE_NAME=%s "
+                "ORDER BY kcu.ORDINAL_POSITION", (schema or "dbo", table))
+        elif db_type in _ORACLE_FAMILY:
             owner = (schema or _user_of(conn) or "").upper()
             cur.execute(
                 "SELECT cols.column_name FROM all_constraints c "
@@ -639,9 +704,13 @@ def _page_sql(db_type: str, ref: str, pk: str, last, chunk: int) -> str:
     where = f" WHERE {pk} > " + (
         str(int(last)) if str(last).lstrip('-').isdigit()
         else "'" + str(last).replace("'", "''") + "'") if last is not None else ""
-    if (db_type or "").lower() == "oracle":
+    _dt = (db_type or "").lower()
+    if _dt == "oracle":
         sql = (f"SELECT * FROM (SELECT * FROM {ref}{where} ORDER BY {pk}) "
                f"WHERE ROWNUM <= {chunk}")
+    elif _dt in _MSSQL_FAMILY:
+        # SQL Server 无 LIMIT，用 TOP（keyset 分页语义一致）
+        sql = f"SELECT TOP {chunk} * FROM {ref}{where} ORDER BY {pk}"
     else:
         sql = f"SELECT * FROM {ref}{where} ORDER BY {pk} LIMIT {chunk}"
     return sql

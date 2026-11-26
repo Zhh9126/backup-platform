@@ -636,6 +636,46 @@ textarea.form-control { height: auto; padding: 8px 12px; }
   box-shadow: 0 2px 8px rgba(13, 148, 136, .15);
 }
 
+/* 自动刷新开关（列表/定时任务页）：固定在语言切换左侧 */
+.auto-fab {
+  position: fixed;
+  top: 12px;
+  right: 138px;
+  z-index: 1040;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 12px;
+  border-radius: 999px;
+  border: 1px solid var(--border-base);
+  background: var(--card-bg);
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.4;
+  cursor: pointer;
+  box-shadow: 0 2px 8px rgba(15, 23, 42, .06);
+  transition: all .15s ease;
+}
+.auto-fab:hover {
+  color: var(--primary);
+  border-color: var(--primary);
+  box-shadow: 0 2px 8px rgba(13, 148, 136, .15);
+}
+.auto-fab.is-off {
+  opacity: .55;
+}
+.auto-fab.is-spin i {
+  animation: auto-refresh-spin .9s linear;
+}
+@keyframes auto-refresh-spin {
+  from { transform: rotate(0deg); }
+  to { transform: rotate(360deg); }
+}
+@media (max-width: 1200px) {
+  .auto-fab span { display: none; }
+  .auto-fab { right: 120px; padding: 5px 9px; }
+}
+
 /* 页面头部统一 */
 .page-header {
   margin-bottom: var(--space-lg);

@@ -2775,6 +2775,11 @@
         actions.push(`<button class="btn btn-sm btn-outline-warning" onclick="runSecurityCheck(${r.id})" title="恢复点安全检测（体积突变/熵值/结构嗅探，启发式，非病毒查杀；结论落库）"><i class="bi bi-shield-check"></i></button>`);
         actions.push(`<button class="btn btn-sm btn-outline-info" onclick="BKP.runRestorePrecheck(${r.id})" title="恢复预检：先探测产物/完整性/目标端/工具/空间能否支持恢复"><i class="bi bi-clipboard2-check"></i></button>`);
         actions.push(`<button class="btn btn-sm btn-outline-secondary" onclick="openPoolReplicas(${r.id})" title="副本分布：该备份在两地三中心各池的副本与取回"><i class="bi bi-collection"></i></button>`);
+        // 存储副本：备份产物已复制到存储目标（MinIO/S3/SFTP/dedup/NFS…）才显示，
+        // 点开可看对象键并从存储取回——本地被清理或磁盘损坏时仍能恢复。
+        if (r.remote_copies && String(r.remote_copies) !== "[]") {
+          actions.push(`<button class="btn btn-sm btn-outline-secondary" onclick="openRemoteCopies(${r.id})" title="存储副本：该备份在各存储目标上的对象位置，可一键取回（校验 SHA256）"><i class="bi bi-cloud-check"></i></button>`);
+        }
         // 克隆入口挂在记录（文件）下：直达克隆页并预填该记录
         const _cloneable = dbType && ["file", "vm", "object_storage", "synology", "netdev"].indexOf(dbType) < 0;
         if (_cloneable) {
@@ -2963,6 +2968,93 @@
 
   // ---- 恢复点安全检测（启发式：体积/熵值/结构，非病毒查杀）----
   let secModal;
+  // ---- 存储副本：查看远端副本位置 + 从存储取回（本地删了也能恢复）----
+  window.openRemoteCopies = async (id) => {
+    let res;
+    try {
+      res = await api("GET", `/api/records/${id}/remote-copies`);
+    } catch (e) { toast("查询副本失败: " + e.message, "danger"); return; }
+    const copies = res.copies || [];
+    const localTip = res.local_exists
+      ? `<span class="text-success fw-semibold">本地产物在位</span>
+         <div class="small text-muted font-code text-break mt-1">${esc(res.local_path || "")}</div>`
+      : (copies.length
+        ? `<span class="text-danger fw-semibold">本地产物已不在</span>
+           <span class="small text-muted">（恢复时平台会自动从下列副本取回并校验；也可手动取回）</span>`
+        : `<span class="text-danger fw-semibold">本地产物已不在，且无远端副本</span>
+           <span class="small text-muted">（备份时未启用存储目标，或复制失败）</span>`);
+    const rows = copies.length ? copies.map((c) => {
+      const st = !c.target_exists
+        ? '<span class="badge bg-secondary">目标已删除</span>'
+        : (!c.target_enabled
+          ? '<span class="badge bg-warning text-dark">已停用</span>'
+          : '<span class="badge bg-success">可用</span>');
+      const disabled = (c.target_exists && c.target_enabled) ? "" : "disabled";
+      return `<tr>
+        <td class="small">${esc(c.target_name || "-")}</td>
+        <td><span class="badge bg-light text-dark">${esc(c.type || "-")}</span></td>
+        <td class="small font-code text-break" style="max-width:320px">${esc(c.object_key || "-")}</td>
+        <td class="small">${c.size ? BKP.humanSize(c.size) : "-"}</td>
+        <td class="small">${fmtTime(c.at)}</td>
+        <td>${st}</td>
+        <td><button class="btn btn-sm btn-outline-primary" ${disabled}
+             onclick="fetchFromStorage(${id}, ${c.target_id})">
+             <i class="bi bi-cloud-arrow-down me-1"></i>取回</button></td>
+      </tr>`;
+    }).join("") : `<tr><td colspan="7" class="text-center text-muted py-3">
+        没有远端副本。到「存储管理」新增并启用存储目标后，新的备份会自动复制过去。</td></tr>`;
+    const html = `
+      <div class="modal fade" id="remoteCopiesModal" tabindex="-1">
+        <div class="modal-dialog modal-xl">
+          <div class="modal-content">
+            <div class="modal-header py-2">
+              <h6 class="modal-title">存储副本（记录 ${id}）</h6>
+              <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            </div>
+            <div class="modal-body">
+              <div class="mb-3">${localTip}</div>
+              <table class="table table-sm align-middle mb-2">
+                <thead><tr>
+                  <th>存储目标</th><th>类型</th><th>对象键</th><th>大小</th>
+                  <th>复制时间</th><th>状态</th><th>操作</th>
+                </tr></thead>
+                <tbody>${rows}</tbody>
+              </table>
+              <div class="alert alert-info small py-2 mb-0">
+                <i class="bi bi-info-circle me-1"></i>
+                取回会把对象下载到 <code>BACKUP_ROOT/fetched/</code> 并核对 SHA256，
+                校验一致才算成功；恢复流程在本地找不到产物时也会自动走这条通道。
+              </div>
+              <div id="remoteCopiesMsg" class="small mt-2"></div>
+            </div>
+          </div>
+        </div>
+      </div>`;
+    document.getElementById("remoteCopiesModal")?.remove();
+    document.body.insertAdjacentHTML("beforeend", html);
+    new bootstrap.Modal(document.getElementById("remoteCopiesModal")).show();
+  };
+
+  window.fetchFromStorage = async (recId, targetId) => {
+    const box = document.getElementById("remoteCopiesMsg");
+    if (box) box.innerHTML = '<span class="text-muted">取回中…（大文件可能需要一段时间）</span>';
+    try {
+      const r = await api("POST", `/api/records/${recId}/fetch-from-storage`,
+        { target_id: targetId });
+      const okMsg = r.checksum_match
+        ? `<span class="text-success">已从「${esc(r.target_name || "")}」取回并校验通过：</span>`
+        : `<span class="text-warning">已取回（记录无校验基线，未比对）：</span>`;
+      if (box) box.innerHTML = okMsg +
+        ` <span class="font-code text-break">${esc(r.path || "")}</span>
+           <span class="text-muted">（${BKP.humanSize(r.size || 0)}）</span>`;
+      toast("取回成功", "success");
+    } catch (e) {
+      const detail = (e.data && e.data.details) ? "；" + e.data.details.join("；") : "";
+      if (box) box.innerHTML = `<span class="text-danger">取回失败：${esc(e.message)}${esc(detail)}</span>`;
+      toast("取回失败：" + e.message, "danger");
+    }
+  };
+
   window.runSecurityCheck = async (id) => {
     toast("安全检测中…", "secondary");
     let res;
@@ -4976,10 +5068,10 @@
         <td><code>${esc(h.host_key)}</code></td>
         <td>${esc(h.hostname)}:${esc(h.port || 22)}</td>
         <td>${esc(h.auth_type === "key" ? "私钥" : "密码")}</td>
-        <td>${dot}${statusBadge}<br><small class="text-muted">${h.last_check_at ? "最近测试 " + esc(fmtTime(h.last_check_at)) : ""}</small></td>
+        <td>${dot}${statusBadge}${h.protected ? ' <span class="badge bg-warning text-dark" title="受保护主机禁止作为恢复/演练目标">受保护</span>' : ""}<br><small class="text-muted">${h.last_check_at ? "最近测试 " + esc(fmtTime(h.last_check_at)) : ""}</small></td>
         <td class="text-end">
           <button class="btn btn-sm btn-outline-secondary" onclick="testHost(${h.id})">测试</button>
-          <button class="btn btn-sm ${h.protected ? "btn-warning" : "btn-outline-warning"}" onclick="toggleProtectHost(${h.id})" title="受保护主机禁止作为恢复目标">${h.protected ? "解除保护" : "保护"}</button>
+          <button class="btn btn-sm ${h.protected ? "btn-warning" : "btn-outline-warning"}" onclick="toggleProtectHost(${h.id}, ${h.protected ? 1 : 0})" title="受保护主机禁止作为恢复/演练目标（防误恢复覆盖生产数据）">${h.protected ? "解除保护" : "保护"}</button>
           <button class="btn btn-sm btn-outline-primary" onclick="editHost(${h.id})">编辑</button>
           <button class="btn btn-sm btn-outline-danger" onclick="delHost(${h.id})">删除</button>
         </td>
@@ -5048,7 +5140,10 @@
           <td><strong>${esc(t.name)}</strong>${t.enabled ? "" : ' <span class="badge bg-secondary">停用</span>'}</td>
           <td class="small">${esc(hostName(t.ssh_host_id))}</td>
           <td class="small text-truncate" style="max-width:220px" title="${esc((t.src_paths || []).join("\n"))}">${esc((t.src_paths || []).join(", "))}</td>
-          <td class="small">${t.interval_sec}s</td>
+          <td class="small">${(t.mode || "poll") === "event"
+            ? '<span class="badge bg-info text-dark" title="Agent inotify 事件流：间隔内每次变更都被捕获">事件流</span>'
+            : '<span class="badge bg-light text-dark" title="平台定时指纹扫描：间隔内多次改写只保留最后状态">轮询</span>'}
+            <br>${t.interval_sec}s</td>
           <td class="small">${t.keep_versions} 版</td>
           <td class="small">${badge}<br><span class="text-muted">${t.last_run_at ? esc(t.last_run_at.slice(0, 19).replace("T", " ")) : ""}</span></td>
           <td class="text-end text-nowrap">
@@ -5089,18 +5184,24 @@
               </select></div>
             <div class="col-12"><label class="form-label">源路径（绝对路径，每行一个）*</label>
               <textarea class="form-control" id="fsm_paths" rows="3" placeholder="/data/app/attachments&#10;/etc/myapp">${task ? esc((task.src_paths || []).join("\n")) : ""}</textarea></div>
-            <div class="col-md-4"><label class="form-label">轮询间隔（秒）</label>
+            <div class="col-md-4"><label class="form-label">捕获方式</label>
+              <select class="form-select" id="fsm_mode">
+                <option value="poll" ${(!task || (task.mode || "poll") === "poll") ? "selected" : ""}>指纹轮询（无需 Agent）</option>
+                <option value="event" ${task && task.mode === "event" ? "selected" : ""}>Agent 事件流（真 CDC）</option>
+              </select>
+              <div class="form-text" id="fsm_mode_hint">轮询：间隔内的多次改写只留最后状态。</div></div>
+            <div class="col-md-4"><label class="form-label">同步间隔（秒）</label>
               <input class="form-control" id="fsm_interval" type="number" min="30" value="${task ? task.interval_sec : 60}"></div>
             <div class="col-md-4"><label class="form-label">版本保留</label>
               <input class="form-control" id="fsm_keep" type="number" min="1" value="${task ? task.keep_versions : 10}"></div>
-            <div class="col-md-4"><label class="form-label">排除（glob，逗号分隔，可空）</label>
+            <div class="col-12"><label class="form-label">排除（glob，逗号分隔，可空）</label>
               <input class="form-control" id="fsm_ex" value="${task ? esc((task.excludes || []).join(",")) : "*.tmp,*.log"}"></div>
             <div class="col-12"><div class="form-check form-switch">
               <input class="form-check-input" type="checkbox" id="fsm_enabled" ${!task || task.enabled ? "checked" : ""}>
               <label class="form-check-label" for="fsm_enabled">启用（调度器按间隔自动同步）</label>
             </div></div>
           </div>
-          <div class="form-text mt-2">首轮为全量基线，之后每轮只拉取新增/变更文件（sha256+size+mtime 指纹比对），删除文件记入版本 .deleted.txt。</div>
+          <div class="form-text mt-2" id="fsm_mode_tip">首轮为全量基线，之后每轮只拉取新增/变更文件（sha256+size+mtime 指纹比对），删除文件记入版本 .deleted.txt。</div>
         </div>
         <div class="modal-footer">
           <button class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
@@ -5110,6 +5211,22 @@
     document.body.appendChild(wrap);
     const modal = new bootstrap.Modal(wrap);
     wrap.addEventListener("hidden.bs.modal", () => { try { wrap.remove(); } catch (e) { /* noop */ } });
+    const modeSel = wrap.querySelector("#fsm_mode");
+    const syncModeTip = () => {
+      const event = modeSel.value === "event";
+      wrap.querySelector("#fsm_mode_hint").textContent = event
+        ? "事件流：间隔内每次变更都捕获（需目标机 Agent 1.5+）。"
+        : "轮询：间隔内的多次改写只留最后状态。";
+      wrap.querySelector("#fsm_mode_tip").innerHTML = event
+        ? "事件模式由目标机 <b>Agent</b> 用 inotify 记录每一次文件事件，平台按事件增量拉取"
+          + "（真 CDC 语义）；首次订阅或 Agent 重启时会自动做一次全量基线兜底；"
+          + "Agent 不可用时如实回退轮询并在任务状态里说明原因。"
+        : "首轮为全量基线，之后每轮只拉取新增/变更文件（sha256+size+mtime 指纹比对），"
+          + "删除文件记入版本 <code>.deleted.txt</code>。";
+    };
+    modeSel.addEventListener("change", syncModeTip);
+    syncModeTip();
+
     wrap.querySelector("#fsm_save").onclick = async () => {
       const body = {
         name: wrap.querySelector("#fsm_name").value.trim(),
@@ -5119,13 +5236,28 @@
         interval_sec: Number(wrap.querySelector("#fsm_interval").value) || 60,
         keep_versions: Number(wrap.querySelector("#fsm_keep").value) || 10,
         enabled: wrap.querySelector("#fsm_enabled").checked,
+        mode: modeSel.value,
       };
       try {
-        if (id) await api("PUT", "/api/file-sync/" + id, body);
-        else await api("POST", "/api/file-sync", body);
+        const saved = id ? await api("PUT", "/api/file-sync/" + id, body)
+                         : await api("POST", "/api/file-sync", body);
         toast("已保存", "success");
         modal.hide();
         await loadFileSync();
+        // 事件模式保存后立刻探测能力：不支持就当场说清原因，别等跑起来才回退
+        if (body.mode === "event") {
+          const nid = id || (saved && saved.id);
+          if (nid) {
+            try {
+              const cap = await api("GET", `/api/file-sync/${nid}/event-capability`);
+              if (cap.supported) {
+                toast("事件模式已就绪（Agent 支持 inotify）", "success");
+              } else {
+                toast("事件模式暂不可用，将回退指纹轮询：" + (cap.reason || ""), "warning");
+              }
+            } catch (e) { /* 能力探测失败不影响已保存的配置 */ }
+          }
+        }
       } catch (e) { toast("保存失败: " + e.message, "danger"); }
     };
     modal.show();
@@ -8061,6 +8193,7 @@
     try {
       const data = await api("GET", "/api/storage/targets");
       const all = data.targets || [];
+      window.__refreshStorage = loadTargets;   // 全局刷新钩子（dedupGc 等 window 函数用）
       const kind = _storageKind();
       const list = filterTargetsByKind(all, kind);
       renderKindFilterBar(kind, list.length);
@@ -8140,6 +8273,7 @@
                 '</div>' +
                 (t.endpoint ? '<div class="small text-muted text-truncate"><i class="bi bi-link-45deg me-1"></i>' + esc(t.endpoint) + '</div>' : '') +
                 (t.bucket ? '<div class="small text-muted text-truncate"><i class="bi bi-bucket me-1"></i>' + esc(t.bucket) + '</div>' : '') +
+                (t.type === "dedup" ? '<div class="small text-info dedup-stat-line" data-dedup-tid="' + t.id + '"><i class="bi bi-box-seam me-1"></i>' + window.T("去重统计加载中…") + '</div>' : '') +
                 '<div class="d-flex justify-content-between mt-1">' +
                   (t.last_test_at ? '<small class="text-muted">' + fromNow(t.last_test_at) + '</small>' : '') +
                 '</div>' +
@@ -8159,7 +8293,27 @@
         }).join("") +
       '</div>';
     }
+    // 去重仓库统计（异步填充，不阻塞卡片渲染）
+    document.querySelectorAll("[data-dedup-tid]").forEach(function (el) {
+      const tid = el.getAttribute("data-dedup-tid");
+      api("GET", "/api/storage/targets/" + tid + "/dedup-stats").then(function (d) {
+        const s = d.stats || {};
+        el.innerHTML = '<i class="bi bi-box-seam me-1"></i>' + window.T("去重：逻辑") + ' ' + BKP.humanSize(s.logical_bytes || 0) +
+          ' · ' + window.T("物理") + ' ' + BKP.humanSize(s.physical_bytes || 0) +
+          ' <span class="text-success fw-semibold">' + window.T("节省") + ' ' + (s.saved_pct || 0) + '%</span>' +
+          ' <a href="#" class="text-muted ms-1" onclick="dedupGc(' + tid + ');return false;" title="' + window.T("压实回收孤儿块（快照已删除的块）") + '">' + window.T("压实") + '</a>';
+      }).catch(function () { el.innerHTML = ""; });
+    });
   }
+
+  window.dedupGc = async function (tid) {
+    try {
+      const d = await api("POST", "/api/storage/targets/" + tid + "/dedup-gc", {});
+      const r = d.result || {};
+      toast(window.T("压实完成：回收") + " " + (r.orphan_chunks || 0) + " " + window.T("块") + " / " + window.T("释放") + " " + BKP.humanSize(r.freed_bytes || 0), "success");
+      if (window.__refreshStorage) window.__refreshStorage();
+    } catch (e) { toast(window.T("压实失败") + ": " + e.message, "danger"); }
+  };
 
   function updateTierOverview(targets) {
     for (let tier = 1; tier <= 3; tier++) {
@@ -8271,10 +8425,14 @@
         $("st_access_key").value = d.access_key || "";
         $("st_bucket").value = d.bucket || "";
         $("st_prefix").value = d.prefix || "";
-        if (d.extra_options && typeof d.extra_options === "object") {
-          if (d.extra_options.storage_class) $("st_storage_class").value = d.extra_options.storage_class;
-          if (d.extra_options.insecure) $("st_insecure").checked = true;
+        // 传输协议回填：endpoint 前缀优先，其次历史 extra_options.insecure
+        const _ep = String(d.endpoint || "").toLowerCase();
+        const _exObj = (d.extra_options && typeof d.extra_options === "object") ? d.extra_options : {};
+        if ($("st_s3_scheme")) {
+          $("st_s3_scheme").value = (_ep.startsWith("http://") || _exObj.insecure)
+            ? "http" : (_ep.startsWith("https://") ? "https" : "auto");
         }
+        if (_exObj.storage_class) $("st_storage_class").value = _exObj.storage_class;
       }
       $("stTestBtn").classList.remove("d-none");
       storageModal.show();
@@ -8340,7 +8498,16 @@
       if (!data.endpoint) { toast("请填写挂载路径", "warning"); return; }
       data.extra_options = { medium: $("st_medium_mount").value || "other" };
     } else {
-      data.endpoint = $("st_endpoint_s3").value.trim();
+      let _epVal = $("st_endpoint_s3").value.trim();
+      // 传输协议：显式选择优先（统一落到 endpoint 前缀，minio/s3 两个后端
+      // 都按前缀判定 secure；只写进 s3 的 extra_options 时 minio 目标不生效，
+      // 这正是内网 HTTP MinIO 一律连不上的原因）。auto = 保留用户原样。
+      const _scheme = ($("st_s3_scheme") || {}).value || "auto";
+      if (_scheme === "http" || _scheme === "https") {
+        _epVal = _epVal.replace(/^https?:\/\//i, "");
+        _epVal = _scheme + "://" + _epVal;
+      }
+      data.endpoint = _epVal;
       data.region = $("st_region").value.trim();
       data.access_key = $("st_access_key").value.trim();
       data.bucket = $("st_bucket").value.trim();
@@ -8348,10 +8515,9 @@
       data.secret_key = $("st_secret_key").value;  // 留空=不修改
 
       const extraOpts = {};
-      if (type === "s3") {
-        extraOpts.storage_class = $("st_storage_class").value;
-        extraOpts.insecure = $("st_insecure").checked;
-      }
+      if (type === "s3") extraOpts.storage_class = $("st_storage_class").value;
+      // minio 与 s3 都写一份 insecure，兼容后端与历史数据
+      if (_scheme === "http") extraOpts.insecure = true;
       if (type === "tape") {
         extraOpts.max_tape_gb = Number($("st_tape_max_gb").value) || 0;
         extraOpts.changer_device = $("st_tape_changer").value.trim();
@@ -11751,6 +11917,98 @@
         };
       })
       .catch(() => {});
+  })();
+
+  // ---------------- 统一自动刷新（列表 / 定时任务数据） ----------------
+  // 此前只有实时面板、监控等少数页面自带轮询；任务列表里的「下次执行」、
+  // 备份记录、克隆/VDB 状态等定时数据必须手动点刷新才能看到变化。
+  // 这里按 body[data-page] 注册各页的刷新函数，统一 30 秒刷新一次：
+  //  - 页面切到后台（document.hidden）自动暂停，回来立即补一次；
+  //  - 有弹窗打开时跳过，避免打断用户正在编辑的表单；
+  //  - 右上角开关可随时关闭并记住选择（localStorage）。
+  (function initAutoRefresh() {
+    const LS_KEY = "aidbm-auto-refresh";
+    const INTERVAL_MS = 30000;
+    const TARGETS = {
+      tasks: () => (typeof loadTasks === "function" ? loadTasks() : null),
+      records: () => (typeof loadRecords === "function" ? loadRecords() : null),
+      restore_records: () => (typeof loadRestores === "function" ? loadRestores() : null),
+      clone: () => (window.loadClones ? window.loadClones() : null),
+      vdb: () => (window.loadVdbs ? window.loadVdbs() : null),
+      drills: () => (window.loadDrills ? window.loadDrills() : null),
+      file_backup: () => (typeof loadFileTasks === "function" ? loadFileTasks() : null),
+      // 数据对比页是 Preact 组件，自身导出 window.dcRefresh（任务+报告一起刷）
+      "data-compare": () => (window.dcRefresh ? window.dcRefresh() : null),
+    };
+    const page = (document.body && document.body.dataset.page) || "";
+    const refresh = TARGETS[page];
+    const fab = document.getElementById("autoRefreshFab");
+    if (!refresh || !fab) return;
+
+    let enabled = localStorage.getItem(LS_KEY) !== "off";
+    let timer = null;
+    let lastAt = null;
+    const labelEl = document.getElementById("autoRefreshLabel");
+
+    function paint(spin) {
+      fab.classList.toggle("is-off", !enabled);
+      fab.classList.remove("d-none");
+      if (labelEl) labelEl.textContent = enabled ? "自动刷新" : "已暂停";
+      const when = lastAt ? "　上次 " + lastAt.toLocaleTimeString() : "";
+      fab.title = enabled
+        ? "自动刷新：开（每 30 秒，定时任务数据自动更新）" + when
+        : "自动刷新：已关闭（点击开启）";
+      if (spin) {
+        fab.classList.remove("is-spin");
+        void fab.offsetWidth;           // 强制重排以重启动画
+        fab.classList.add("is-spin");
+      }
+    }
+
+    function tick(manual) {
+      if (!enabled && !manual) return;
+      if (document.hidden) return;
+      // 弹窗打开时不刷新：避免覆盖用户正在填写的表单/丢失勾选
+      if (document.querySelector(".modal.show")) return;
+      try {
+        const r = refresh();
+        if (r && typeof r.catch === "function") r.catch(() => {});
+      } catch (e) {
+        console.warn("[auto-refresh] 刷新失败", e);
+      }
+      lastAt = new Date();
+      paint(true);
+    }
+
+    function start() {
+      stop();
+      timer = setInterval(tick, INTERVAL_MS);
+    }
+    function stop() {
+      if (timer) { clearInterval(timer); timer = null; }
+    }
+
+    fab.addEventListener("click", () => {
+      enabled = !enabled;
+      try { localStorage.setItem(LS_KEY, enabled ? "on" : "off"); } catch (e) { /* 隐私模式 */ }
+      if (enabled) { start(); tick(true); } else { stop(); }
+      paint(false);
+      if (window.BKP && BKP.toast) {
+        BKP.toast(enabled ? "已开启自动刷新（每 30 秒）" : "已关闭自动刷新", "secondary");
+      }
+    });
+
+    document.addEventListener("visibilitychange", () => {
+      if (document.hidden) {
+        stop();
+      } else if (enabled) {
+        start();
+        tick(true);                      // 回到前台立即补一次，避免看到陈旧数据
+      }
+    });
+
+    paint(false);
+    if (enabled) start();
   })();
 
 })();

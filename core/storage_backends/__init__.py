@@ -15,6 +15,7 @@ from .tape import TapeStorageBackend
 from .sftp import SFTPStorageBackend, _HAS_PARAMIKO as _HAS_SFTP_DEP
 from .mount import MountStorageBackend
 from .ftp import FTPStorageBackend
+from .dedup import DedupRepoStorageBackend
 
 # 类型 → 类 映射
 BACKEND_REGISTRY: dict[type[StorageBackend]] = {
@@ -25,6 +26,7 @@ BACKEND_REGISTRY: dict[type[StorageBackend]] = {
     "sftp": SFTPStorageBackend,
     # 2026-11-13：按「存储介质」补齐外挂/NFS 与 FTP 通道
     "mount": MountStorageBackend,       # 外挂介质 / NFS / CIFS 挂载点
+    "dedup": DedupRepoStorageBackend,   # 2026-11-26：zBackup 式内容寻址去重仓库
     # 明文 FTP 默认禁用，只有显式 AIDBM_ENABLE_INSECURE_FTP=true 才注册。
 }
 
@@ -44,6 +46,7 @@ TYPE_META = {
     "sftp": {"name": "SFTP / NAS", "icon": "bi-hdd-network", "tier": 2, "desc": "SFTP 存储（群晖 NAS 等 SSH 主机）：目标侧开启 SSH 即可作为备份仓库，数据库/存储端零安装"},
     "mount": {"name": "外挂存储 / NFS", "icon": "bi-hdd-stack", "tier": 2, "desc": "已挂载的外挂介质（NFS / CIFS / USB 移动硬盘 / 本地磁盘阵列），平台只校验可写与挂载状态，不执行 mount 特权操作"},
     "ftp": {"name": "FTP / FTPS", "icon": "bi-server", "tier": 2, "desc": "标准库 ftplib 直连 FTP/FTPS：上传备份产物、按需回取；无校验和，仅按大小核对（如实标注）"},
+    "dedup": {"name": "去重仓库 (Dedup)", "icon": "bi-box-seam", "tier": 1, "desc": "zBackup 式内容寻址去重仓库（CDC 变长块+SHA-256）：相同内容只存一次，跨备份集全局去重，文件内部微小变更只增增量块，恢复时字节精确重组"},
 }
 
 
@@ -103,6 +106,7 @@ def check_dependencies() -> dict[str, bool]:
         "tape": bool(shutil.which("tar")),
         "sftp": _HAS_SFTP_DEP,
         "mount": True,    # 纯 os/pathlib，无外部依赖
+        "dedup": True,    # zstandard 为既有依赖（产物校验已在用）
         "ftp": os.environ.get("AIDBM_ENABLE_INSECURE_FTP", "false").lower() == "true",
     }
     try:

@@ -222,7 +222,12 @@ class RedisEngine(BackupEngine):
                                 message=f"SSH 连接目标失败: {e}")
         sftp = client.open_sftp()
         host = self.task.get("host") or "127.0.0.1"
-        port = int(self.task.get("port") or 6379)
+        src_port = int(self.task.get("port") or 6379)
+        # 目标端口：显式 target_port 允许恢复到独立实例（隔离验证）。
+        # 2026-11-27 170 实测缺陷：此前端口恒取任务端口，target_db（目录）
+        # 也被忽略 → 无法恢复到隔离实例，只能在源实例上自我覆盖，既无法
+        # 验证数据又高风险。
+        port = int(kwargs.get("target_port") or src_port)
         pw = db.decrypt_secret(self.task.get("password") or "")
         auth = f" -a '{pw}'" if pw else ""
         # redis-cli 路径自适应（170 实测 /opt/redis 不存在，装在
@@ -236,7 +241,11 @@ class RedisEngine(BackupEngine):
         cli_bin = (_o.decode("utf-8", "replace").strip().splitlines()
                    or ["/opt/redis/bin/redis-cli"])[-1].strip() or \
             "/opt/redis/bin/redis-cli"
-        cli_cmd = f"{cli_bin} -h 127.0.0.1 -p {port}{auth}"
+        # 恢复到隔离实例时目标实例通常未设口令：带 -a 连无密码实例会让
+        # AUTH 报错、后续命令全部不执行（2026-11-27 170 实测 config get
+        # 返回 0 字节、PING 报错）。仅在目标端口=源端口时沿用源口令。
+        auth_tgt = auth if port == src_port else ""
+        cli_cmd = f"{cli_bin} -h 127.0.0.1 -p {port}{auth_tgt}"
         logs = []
         try:
             def _run(shell, timeout=120):
@@ -260,6 +269,10 @@ class RedisEngine(BackupEngine):
             rc, out, _ = _run(f"{cli_cmd} config get dir 2>/dev/null | tail -1")
             m = _re.search(r"^(/\S+)", out.strip() or "")
             data_dir = m.group(1) if m else ""
+            # 目标实例未运行时，允许用 target_db 显式指定数据目录
+            # （恢复到新建隔离实例的场景：先给目录，再由本流程拉起实例）
+            if not data_dir and str(target_dir or "").strip().startswith("/"):
+                data_dir = str(target_dir).strip()
             if not data_dir:
                 rc, out, _ = _run(
                     f"grep -E '^dir ' /opt/redis/redis.conf /etc/redis.conf 2>/dev/null | head -1")
@@ -283,7 +296,9 @@ class RedisEngine(BackupEngine):
                 f"save {kv.get('save') or ''}\n"
                 f"daemonize yes\npidfile /tmp/platform_redis_{port}.pid\n"
                 f"logfile /tmp/platform_redis_{port}.log\n")
-            if pw:
+            # 仅「恢复到源实例自身」时沿用口令；恢复到隔离实例时不写
+            # requirepass（否则会给目标实例凭空设上源库口令，与目标环境不符）
+            if pw and port == src_port:
                 conf_text += "requirepass %s\n" % pw.replace("\n", "")
             with sftp.open(gen_conf, "w") as f:
                 f.write(conf_text)
@@ -298,7 +313,11 @@ class RedisEngine(BackupEngine):
             # 生成的保真 conf；替换失败也照常重启实例（不留死实例）。
             aof_dir_q = shlex_quote(data_dir + "/appendonlydir")
             aof_file_q = shlex_quote(data_dir + "/appendonly.aof")
+            # redis-server 用 cli 同目录的二进制：隔离实例的 PATH 可能不含
+            # /usr/local/redis/bin（2026-11-27 170 实测）
+            srv_bin = cli_bin.rsplit("/", 1)[0] + "/redis-server"
             atomic = (
+                f"mkdir -p {shlex_quote(data_dir)}; "
                 f"{cli_cmd} SHUTDOWN NOSAVE >/dev/null 2>&1; "
                 f"sleep 2; "
                 # AOF 在场时必须挪开：否则重启只回放 AOF，替换的 rdb 形同无效
@@ -311,7 +330,7 @@ class RedisEngine(BackupEngine):
                 # 等待 y/n 确认 → 无 stdin 永久挂起（170 实测暴露）
                 f"cat {shlex_quote(tmp_rdb)} > {shlex_quote(data_dir + '/' + rdb_name)}; "
                 f"RC_CP=$?; "
-                f"setsid redis-server {shlex_quote(gen_conf)} >/dev/null 2>&1 & "
+                f"setsid {shlex_quote(srv_bin)} {shlex_quote(gen_conf)} >/dev/null 2>&1 & "
                 f"sleep 3; "
                 f"echo CP_RC=$RC_CP; "
                 # 恢复后按原配置重新打开 AOF（会按当前数据集重写，后续重启一致）

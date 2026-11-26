@@ -315,6 +315,28 @@ def install_cmd(aid):
         port = int(rec["port"])
         platform_url = _platform_url_for_agent(request,
                                               request.args.get("platform_url") or "")
+        # Windows 目标机：systemd 不可用，改用计划任务托管（能力等价）。
+        # 返回可直接整段粘贴到管理员 PowerShell 的脚本，参数已预置。
+        if (request.args.get("os") or "").lower() == "windows":
+            from core.agent_distribution import agent_source_dir
+            ps1_path = agent_source_dir() / "install_agent_windows.ps1"
+            if not ps1_path.is_file():
+                return jsonify({"error": "Windows 安装脚本缺失（请升级平台版本后重试）"}), 500
+            body = ps1_path.read_text(encoding="utf-8")
+            header = ("$env:AIDBM_PLATFORM_URL = '%s'\n"
+                      "$env:AIDBM_TOKEN = '%s'\n"
+                      "$env:AIDBM_AGENT_PORT = '%d'\n"
+                      % (platform_url, token, port))
+            return jsonify({
+                "script": header + body,
+                "mode": "windows",
+                "language": "powershell",
+                "package": {"os": "windows", "arch": "any", "mode": "python"},
+                "instructions": ("以【管理员】身份打开 PowerShell，整段粘贴执行。"
+                                 "脚本会下载发布物、注册开机自启计划任务、放行端口并探活；"
+                                 "重复执行即为升级。Windows 上文件实时同步自动降级为"
+                                 "指纹轮询；块级 CDP/BMR/应用快照仅 Linux 支持（会如实自报）。"),
+            })
         if mode == "elf":
             _, metadata = artifact(request.args.get("arch", "x86_64"))
             script = (

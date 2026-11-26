@@ -185,6 +185,32 @@ def integration_runs():
 
 
 # --------------------------------------------------------------------------- #
+# 极简日志接口：GET 拉取（水位自动续传）/ POST 推送（2026-11-26 简化）
+# --------------------------------------------------------------------------- #
+@api_bp.route("/logs", methods=["POST"])
+def api_logs():
+    """推送入口：外部把日志推给本平台入库（POST /api/v1/logs）。
+
+    拉取（GET /api/v1/logs，Token 水位自动续传）由 api/system.py 的 logs()
+    承载——同 URL 同方法的规则只能有一个赢家，故本端点只挂 POST。
+    Body: {"logs":[{"ts","level","source","message"}]} 或单条直推。
+    """
+    payload = request.get_json(silent=True) or {}
+    records = None
+    if isinstance(payload, dict):
+        records = payload.get("logs")
+        if records is None and (payload.get("message") or payload.get("msg")):
+            records = [payload]          # 单条直推
+    try:
+        accepted = integration.ingest_external_logs(
+            records if isinstance(records, list) else [],
+            source=str((payload or {}).get("source") or "external"))
+    except ValueError as exc:
+        return jsonify({"success": False, "error": str(exc)}), 400
+    return jsonify({"success": True, "data": {"accepted": accepted}})
+
+
+# --------------------------------------------------------------------------- #
 # 对端拉取入口（供另一台 AIDBM / 任意带 Token 的系统采集本平台日志）
 # --------------------------------------------------------------------------- #
 @api_bp.route("/integration/log-source", methods=["GET", "POST"])

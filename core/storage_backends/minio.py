@@ -7,6 +7,7 @@ MinIO 存储后端（Tier 2 — 热数据层）。
 支持分块上传（multipart）以处理大文件。
 """
 import logging
+import os
 import time
 import hashlib
 from io import BytesIO
@@ -28,6 +29,38 @@ def _get_minio():
                 "MinIO 后端需要安装 minio SDK。请执行: pip install minio"
             )
     return _minio
+
+
+_HANDSHAKE_MARKERS = ("ssl", "wrong_version_number", "max retries exceeded",
+                      "certificate", "connection refused", "timed out",
+                      "handshake", "eof occurred", "protocol")
+
+
+def protocol_hint(endpoint: str, access_key: str, secret_key: str,
+                  region: str, bucket: str, exc: Exception) -> str:
+    """HTTPS 连不上时用 HTTP 探测一次，把结论直接告诉用户（不改配置）。
+
+    内网自建 MinIO 绝大多数是 HTTP（9000 端口），而平台默认按 HTTPS 连，
+    失败报错只有一句 ``Max retries exceeded``，用户无从判断是地址错、凭据错
+    还是协议错——这是存储对接最高频的"配了连不上"。这里做一次只读探测：
+    能连通就明确建议改 http://，连不通则如实说明两者都不可达。
+    """
+    try:
+        text = str(exc or "").lower()
+        if not any(m in text for m in _HANDSHAKE_MARKERS):
+            return ""
+        m = _get_minio()
+        probe = m.Minio(endpoint, access_key=access_key, secret_key=secret_key,
+                        secure=False, region=region or "us-east-1")
+        try:
+            probe.bucket_exists(bucket)
+        except Exception as e2:  # noqa: BLE001
+            return ("。HTTPS 与 HTTP 均未连通（HTTP 探测：%s）。"
+                    "请核对地址/端口、访问密钥与防火墙。" % str(e2)[:100])
+        return ("。检测到该端点在 **HTTP** 下可以连通：请把 Endpoint 写成 "
+                "http://%s，或在「传输协议」里选择 HTTP 后重试。" % endpoint)
+    except Exception:  # noqa: BLE001
+        return ""
 
 
 class MinIOStorageBackend(StorageBackend):
@@ -100,51 +133,73 @@ class MinIOStorageBackend(StorageBackend):
 
             full_key = f"{self.prefix}/{object_key}".lstrip("/") if self.prefix else object_key
 
-            # 分块上传：chunked=True 时使用更大的分块（multipart 思路）
-            part_size = (32 * 1024 * 1024) if chunked else (16 * 1024 * 1024)
-            with open(file_path, "rb") as fdata:
-                # 计算内容 SHA256 用于日志
-                fdata.seek(0, 2)
-                size_mb = fdata.tell() / (1024 * 1024)
-                fdata.seek(0)
-
-                result = client.put_object(
-                    self.bucket, full_key, fdata,
-                    length=-1,  # -1 表示未知长度，SDK 自动检测
-                    part_size=part_size,
-                )
-
+            # 流式 + 分块断点续传 + 网络重试（详见 transfer 模块文档）：
+            # 小文件单次 PUT；大文件 multipart，每块成功即落状态，中断后只补缺块。
+            # 内存占用恒定为一块大小，与对象大小无关——视频/镜像等大对象可用。
+            from .transfer import upload_file, RetryPolicy
+            res = upload_file(
+                client, self.bucket, full_key, file_path,
+                part_size=(64 * 1024 * 1024 if chunked else None),
+                retry=RetryPolicy(attempts=self._retry_attempts()),
+                logger=self.logger,
+            )
             self.logger.info(
-                "[MinIO] 已上传: %s (%.1f MB, etag=%s)",
-                full_key, size_mb, getattr(result, "etag", "N/A"),
+                "[MinIO] 已上传: %s (%.1f MB, mode=%s, 本次传 %.1f MB, 复用 %s 块)",
+                full_key, res["size"] / 1048576.0, res["mode"],
+                res.get("bytes_sent", 0) / 1048576.0, res.get("parts_reused", 0),
             )
             return True
         except Exception as e:
-            self.logger.error("[MinIO] 上传失败: %s", e)
+            self.logger.error(
+                "[MinIO] 上传失败（分块断点已保留，下次自动续传）: %s", e)
             return False
+
+    def _retry_attempts(self) -> int:
+        extra = self.config.get("extra_options")
+        if isinstance(extra, str):
+            try:
+                import json
+                extra = json.loads(extra)
+            except Exception:
+                extra = {}
+        if not isinstance(extra, dict):
+            extra = {}
+        try:
+            return max(1, min(int(extra.get("retry_attempts") or 5), 20))
+        except (TypeError, ValueError):
+            return 5
 
     def get_file(self, object_key: str, dest_path: str = None):
         try:
             client = self._get_client()
             full_key = f"{self.prefix}/{object_key}".lstrip("/") if self.prefix else object_key
 
-            response = client.get_object(self.bucket, full_key)
-            try:
-                data = response.read()
-            finally:
-                response.close()
-                response.release_conn()
-
+            # 流式 + Range 断点续传 + 重试：内存恒定 8MB，与对象大小无关。
+            # 旧实现 response.read() 整包进内存，10GB 视频恢复会直接 OOM。
+            from .transfer import download_file, RetryPolicy
             if dest_path:
-                from pathlib import Path
-                d = Path(dest_path)
-                d.parent.mkdir(parents=True, exist_ok=True)
-                d.write_bytes(data)
+                download_file(client, self.bucket, full_key, dest_path,
+                              retry=RetryPolicy(attempts=self._retry_attempts()),
+                              logger=self.logger)
                 return True
-            else:
-                return data
+            # 无 dest_path 时保持旧契约返回 bytes（调用方明确要内存内容，
+            # 大对象请一律传 dest_path 走流式，避免打爆内存）
+            import tempfile
+            tf = tempfile.NamedTemporaryFile(delete=False, suffix=".obj")
+            tf.close()
+            try:
+                download_file(client, self.bucket, full_key, tf.name,
+                              retry=RetryPolicy(attempts=self._retry_attempts()),
+                              logger=self.logger)
+                with open(tf.name, "rb") as f:
+                    return f.read()
+            finally:
+                try:
+                    os.unlink(tf.name)
+                except OSError:
+                    pass
         except Exception as e:
-            self.logger.error("[MinIO] 下载失败: %s", e)
+            self.logger.error("[MinIO] 下载失败（.part 残片保留，重试自动续传）: %s", e)
             return None
 
     def delete_file(self, object_key: str) -> bool:
@@ -176,7 +231,12 @@ class MinIOStorageBackend(StorageBackend):
 
             return True, f"MinIO 连接正常 (bucket={self.bucket}, endpoint={self.endpoint})"
         except Exception as e:
-            return False, f"MinIO 连接失败: {e}"
+            hint = ""
+            if self.secure:
+                hint = protocol_hint(self.endpoint, self.access_key,
+                                     self.secret_key, self.region,
+                                     self.bucket, e)
+            return False, f"MinIO 连接失败: {e}{hint}"
 
     def file_exists(self, object_key: str) -> bool:
         try:

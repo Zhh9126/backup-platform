@@ -177,6 +177,29 @@ class AgentTransport:
         return obj
 
     # ---- 执行命令（同步，小输出） ----
+    def fs_watch(self, op: str, timeout: int = 60, **kw) -> dict:
+        """文件事件监听（Agent 1.5.0+ 的 /watch 端点）。
+
+        op=start/events/stop/status。老版本 Agent 未实现该端点时 HTTP 404，
+        调用方据此降级为指纹轮询（不静默假装有事件流）。
+        """
+        payload = {"op": op}
+        payload.update(kw)
+        st, _h, data = self._request(
+            "POST", "/watch", body=self._seal(payload), timeout=timeout)
+        if st == 404:
+            raise AgentError("Agent %s 不支持文件事件监听（需 1.5.0+）" % self.label)
+        if st != 200:
+            raise AgentError("Agent %s 文件事件请求失败: HTTP %s" % (self.label, st))
+        return self._open_json(data)
+
+    def has_fs_watch(self) -> bool:
+        """能力自报里有 fs-watch 才算支持（老 Agent 不自报 → False）。"""
+        try:
+            return "fs-watch" in (self.capabilities() or {}).get("features", [])
+        except Exception:
+            return False
+
     def exec(self, cmd: str, timeout: int = 600) -> dict:
         st, _h, data = self._request(
             "POST", "/exec", body=self._seal({"cmd": cmd, "timeout": timeout}),

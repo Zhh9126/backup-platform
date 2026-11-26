@@ -80,6 +80,15 @@ def _as_int(v, default=0) -> int:
         return default
 
 
+def _global_default(name: str) -> int:
+    """读取全局默认保留策略（config.DEFAULT_RETENTION_*，默认 0=不清理）。"""
+    try:
+        import config
+        return _as_int(getattr(config, name, 0), 0)
+    except Exception:  # noqa: BLE001
+        return 0
+
+
 def get_config() -> dict:
     """读取定期清理配置（缺失时返回默认值）。"""
     try:
@@ -255,8 +264,10 @@ def build_plan(task_id: int = None, keep_min: int = None) -> list:
     for t in tasks:
         if not t:
             continue
-        rd = _as_int(t.get("retention_days"), 0)
-        rc = _as_int(t.get("retention_count"), 0)
+        # 任务级优先；未配置时回退全局默认（DEFAULT_RETENTION_*，默认 0=不清理）。
+        # 此前全局配置从未被读取，改环境变量不生效（2026-11-27 修复）。
+        rd = _as_int(t.get("retention_days"), 0) or _global_default("DEFAULT_RETENTION_DAYS")
+        rc = _as_int(t.get("retention_count"), 0) or _global_default("DEFAULT_RETENTION_COUNT")
         # 护栏3：未配置保留策略的任务不清理（记录再多也不动）
         if rd <= 0 and rc <= 0:
             continue

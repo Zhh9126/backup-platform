@@ -17,8 +17,29 @@ import config
 
 _DEFAULT_EXCLUDES=("/proc","/sys","/dev","/run","/tmp","/var/tmp","/mnt","/media",
                    "/lost+found",".cache","__pycache__")
+# 强制基线：伪文件系统/设备目录一旦进归档——GNU tar 会把 /proc 伪文件当内容读
+# （Permission denied / Cannot allocate memory 刷屏），/proc/self/root 自引用链接
+# 与 /run 下 FIFO 更会让 tar 读阻塞直到超时。因此这些目录**永远排除**，
+# 用户自定义规则只能追加、不能移除基线。
+_FORCED_EXCLUDES=("/proc","/sys","/dev","/run","/tmp","/var/tmp","/lost+found")
 _MAX_MEMBERS=500000
 _PROGRESS_EVERY=200
+
+def _merged_excludes(user_excludes=None):
+    """排除规则=强制基线 ∪ 默认 ∪ 用户自定义（只增不减）。
+
+    此前语义是「传了自定义就整体替换默认」——用户规则一旦不含 /proc 等目录，
+    伪文件系统整棵进归档，远程整机备份因此报错或卡死（2026-11-25/26 现场）。
+    """
+    merged=list(_DEFAULT_EXCLUDES)
+    seen={str(x).lstrip("/") for x in merged}
+    for item in (user_excludes or []):
+        raw=str(item).strip()
+        if not raw: continue
+        key=raw.lstrip("/")
+        if key and key not in seen:
+            merged.append(raw);seen.add(key)
+    return merged
 
 def _root():
     return Path(getattr(config,"BACKUP_ROOT","backups"))/"os_backups"
@@ -44,7 +65,7 @@ def init_schema(conn):
     for col,typ in (("started_at","TEXT DEFAULT ''"),("duration_sec","REAL DEFAULT 0"),
                     ("kind","TEXT DEFAULT 'backup'"),("progress_files","INTEGER DEFAULT 0"),
                     ("progress_bytes","INTEGER DEFAULT 0"),("target_root","TEXT DEFAULT ''"),
-                    ("error_detail","TEXT DEFAULT ''")):
+                    ("error_detail","TEXT DEFAULT ''"),("host_key","TEXT DEFAULT ''")):
         try: conn.execute("ALTER TABLE os_backup_records ADD COLUMN %s %s"%(col,typ))
         except Exception: pass
     conn.execute("CREATE INDEX IF NOT EXISTS idx_os_backup_time ON os_backup_records(created_at)")
@@ -189,7 +210,7 @@ class _HashReader:
 def create_backup(source_root,label="",excludes=None,progress_cb=None,record_id=None):
     source=Path(source_root).expanduser().resolve()
     if not source.is_dir(): raise ValueError("操作系统备份源目录不存在: "+str(source))
-    excludes=list(excludes or _DEFAULT_EXCLUDES)
+    excludes=_merged_excludes(excludes)
     excluded=_platform_excludes(source,excludes)
     # Excludes are interpreted relative to / for root backups and relative to source otherwise.
     root=_root();root.mkdir(parents=True,exist_ok=True)
@@ -311,10 +332,10 @@ def restore_backup(archive_path,target_root,dry_run=True,confirm=False,progress_
         shutil.rmtree(stage,ignore_errors=True);raise
 
 def list_records(limit=100):
-    return db.query("SELECT id,kind,label,source_root,archive_path,status,size_bytes,file_count,checksum,created_at,started_at,finished_at,duration_sec,message,target_root,error_detail,progress_files,progress_bytes FROM os_backup_records ORDER BY id DESC LIMIT ?",(max(1,min(500,int(limit))),))
+    return db.query("SELECT id,kind,label,source_root,archive_path,status,size_bytes,file_count,checksum,created_at,started_at,finished_at,duration_sec,message,target_root,error_detail,progress_files,progress_bytes,host_key FROM os_backup_records ORDER BY id DESC LIMIT ?",(max(1,min(500,int(limit))),))
 
 def get_record(record_id):
-    return db.query_one("SELECT id,kind,label,source_root,archive_path,status,size_bytes,file_count,checksum,created_at,started_at,finished_at,duration_sec,message,target_root,error_detail,progress_files,progress_bytes,manifest_json FROM os_backup_records WHERE id=?",(int(record_id),))
+    return db.query_one("SELECT id,kind,label,source_root,archive_path,status,size_bytes,file_count,checksum,created_at,started_at,finished_at,duration_sec,message,target_root,error_detail,progress_files,progress_bytes,host_key,manifest_json FROM os_backup_records WHERE id=?",(int(record_id),))
 
 def find_by_archive(archive_path):
     """按归档路径反查记录（远程归档不含 manifest.json，清单保存在记录里）。"""
@@ -356,18 +377,103 @@ def _remote_metadata(host):
             return "unavailable: "+str(exc)
     return _collect_metadata(_run)
 
-def _register_archive(path,label,source_root,manifest=None,record_id=None):
+# ------------------------- 远端 tar 多实现兼容（2026-11-26 修复） -------------------------
+# 现场教训：远端 tar 不全是 GNU tar——bsdtar(libarchive) 的 --exclude 按完整成员名
+# 匹配，--exclude=proc 不匹配 ./proc，伪文件系统整棵进归档（报 fstatxattr /
+# Permission denied / Cannot allocate memory，甚至读阻塞到 SSH 超时 0 B）；
+# 且 --hard-dereference / --checkpoint 是 GNU 独有，bsdtar 直接报 unrecognized
+# option。故按实现组装命令、排除规则双形态、选项解析失败自动降级。
+
+_OPT_ERR_MARKERS=("unrecognized","unknown option","invalid option",
+                  "illegal option","ambiguous option")
+
+def _probe_tar_flavor(host):
+    """探测远端 tar 实现：gnu / bsdtar / busybox / unknown。"""
+    from core import remote_dump
+    try:
+        r=remote_dump.remote_exec_capture(host,"tar --version 2>&1 | head -1",timeout=30)
+        out=((r.get("stdout") or "")+(r.get("stderr") or "")).strip().lower()
+        if "gnu tar" in out: return "gnu"
+        if "libarchive" in out or "bsdtar" in out: return "bsdtar"
+        if "busybox" in out: return "busybox"
+    except Exception:
+        pass
+    return "unknown"
+
+def _build_remote_tar_args(remote,source,source_is_file,excludes,flavor):
+    """构造远端 tar 参数。
+
+    - 选项全部前置（POSIX 语义）：bsdtar/BusyBox 对 -C 之后穿插选项的解析
+      与 GNU 不一致，统一前置消除差异；
+    - 排除规则双形态：X（GNU 剥 ./ 前缀逐分量匹配）+ ./X（bsdtar/BusyBox
+      按完整成员名匹配），两种实现都能排除伪文件系统；
+    - 心跳：GNU 用 --checkpoint 定期 echo 到 stderr，bsdtar 用 --progress
+      ——stderr 输出刷新 SSH 空闲计时，支持"卡死快速判定"而非干等总超时。
+    """
+    args=["tar"]
+    if flavor=="gnu":
+        args+=["--numeric-owner","--xattrs","--acls","--hard-dereference",
+               "--checkpoint=2000","--checkpoint-action=echo=os-hb"]
+    elif flavor=="bsdtar":
+        args+=["--numeric-owner","--xattrs","--acls","-L","--progress"]
+    else:
+        args+=["--numeric-owner"]
+    args+=["-czf",remote]
+    for item in excludes:
+        raw=str(item).strip()
+        if raw.startswith("/"): raw=raw[1:]
+        if not raw: continue
+        args.append("--exclude="+raw)
+        args.append("--exclude=./"+raw)
+    if source_is_file:
+        parent,entry=os.path.dirname(source) or "/",os.path.basename(source)
+        args+=["--transform=s,^,files/,","-C",parent,entry]
+    else:
+        args+=["--transform=s,^\\./,files/,","-C",source,"."]
+    return args
+
+def _exec_remote_tar(host,args,timeout):
+    """执行远端 tar；仅当「选项解析失败」时降级剥离可选选项重试。
+
+    选项错误是命令秒退（归档未生成），降级重试零数据损失；数据类错误
+    （读不了文件等）一律如实返回不重试。返回 (result, notes)。
+    """
+    import shlex
+    from core import remote_dump
+    notes=[]
+    chain=[args]
+    no_hb=[a for a in args if not (a.startswith("--checkpoint") or a=="--progress")]
+    if no_hb!=args: chain.append(no_hb)
+    no_xa=[a for a in no_hb if a not in ("--xattrs","--acls")]
+    if no_xa!=no_hb: chain.append(no_xa)
+    result=None
+    for i,cand in enumerate(chain):
+        command=" ".join(shlex.quote(x) for x in cand)
+        # 有心跳（checkpoint/progress）时启用空闲判死：10 分钟无任何输出≈卡死
+        # （如读阻塞在网络挂载/FIFO）；无心跳时只靠总超时兜底，避免误杀慢打包。
+        idle=600 if (any(a.startswith("--checkpoint") or a=="--progress" for a in cand)) else 0
+        result=remote_dump.remote_exec_capture(host,command,timeout=timeout,idle_timeout=idle)
+        if result.get("returncode")==0:
+            return result,notes
+        err=(result.get("stderr") or "")+(result.get("stdout") or "")
+        if any(m in err.lower() for m in _OPT_ERR_MARKERS) and i+1<len(chain):
+            notes.append("远端 tar 不支持部分选项，已自动降级（第 %d 轮）"%(i+1))
+            continue
+        break
+    return result,notes
+
+def _register_archive(path,label,source_root,manifest=None,record_id=None,host_key=""):
     started_at=db.now_iso();started_ts=time.time()
     path=Path(path);manifest=manifest or _archive_manifest(path)
     manifest["source_root"]=str(source_root);checksum=_sha(path)
     finished_at=db.now_iso();duration=round(time.time()-started_ts,3)
     if record_id:
         rid=record_id
-        db.execute("UPDATE os_backup_records SET archive_path=?,status=?,size_bytes=?,file_count=?,checksum=?,created_at=?,started_at=?,finished_at=?,duration_sec=?,message=?,manifest_json=?,progress_files=?,progress_bytes=? WHERE id=?",
-          (str(path),"success",path.stat().st_size,manifest["file_count"],checksum,manifest["created_at"],started_at,finished_at,duration,"远程操作系统备份完成",json.dumps(manifest,ensure_ascii=False),manifest["file_count"],manifest["total_bytes"],record_id))
+        db.execute("UPDATE os_backup_records SET archive_path=?,status=?,size_bytes=?,file_count=?,checksum=?,created_at=?,started_at=?,finished_at=?,duration_sec=?,message=?,manifest_json=?,progress_files=?,progress_bytes=?,host_key=? WHERE id=?",
+          (str(path),"success",path.stat().st_size,manifest["file_count"],checksum,manifest["created_at"],started_at,finished_at,duration,"远程操作系统备份完成",json.dumps(manifest,ensure_ascii=False),manifest["file_count"],manifest["total_bytes"],str(host_key or ""),record_id))
     else:
-        rid=db.execute("INSERT INTO os_backup_records(label,source_root,archive_path,status,size_bytes,file_count,checksum,created_at,started_at,finished_at,duration_sec,message,manifest_json,kind,progress_files,progress_bytes) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-          (label or "os",str(source_root),str(path),"success",path.stat().st_size,manifest["file_count"],checksum,manifest["created_at"],started_at,finished_at,duration,"远程操作系统备份完成",json.dumps(manifest,ensure_ascii=False),"backup",manifest["file_count"],manifest["total_bytes"]))
+        rid=db.execute("INSERT INTO os_backup_records(label,source_root,archive_path,status,size_bytes,file_count,checksum,created_at,started_at,finished_at,duration_sec,message,manifest_json,kind,progress_files,progress_bytes,host_key) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+          (label or "os",str(source_root),str(path),"success",path.stat().st_size,manifest["file_count"],checksum,manifest["created_at"],started_at,finished_at,duration,"远程操作系统备份完成",json.dumps(manifest,ensure_ascii=False),"backup",manifest["file_count"],manifest["total_bytes"],str(host_key or "")))
     return {"id":rid,"status":"success","archive_path":str(path),"checksum":checksum,
             "file_count":manifest["file_count"],"size_bytes":path.stat().st_size,"manifest":manifest}
 
@@ -383,21 +489,28 @@ def create_remote_backup(host,source_root,label="",excludes=None,progress_cb=Non
     source_is_file=False
     probe=remote_dump.remote_exec_capture(host,"test -f "+shlex.quote(source)+" && echo FILE || echo DIR",timeout=30)
     source_is_file=(probe.get("returncode")==0 and probe.get("stdout","").strip()=="FILE")
-    if source_is_file:
-        parent,entry=os.path.dirname(source) or "/",os.path.basename(source)
-        args=["tar","--numeric-owner","--xattrs","--acls","--hard-dereference","-czf",remote,"--transform=s,^,files/,","-C",parent,entry]
-    else:
-        # 目录模式：成员 "." 配 transform 把 "./xxx" 改写成 "files/xxx"，
-        # 与本机归档的 "files/<相对源路径>" 口径完全一致（清单与成员一一对应）。
-        # 不能省略 "."：tar 会报 "Cowardly refusing to create an empty archive"（真机实测）。
-        args=["tar","--numeric-owner","--xattrs","--acls","--hard-dereference","-czf",remote,"--transform=s,^\\./,files/,","-C",source,"."]
-    for item in (excludes or _DEFAULT_EXCLUDES):
-        raw=str(item).strip()
-        if raw.startswith("/"): raw=raw[1:]
-        if raw: args.append("--exclude="+raw)
-    command=" ".join(shlex.quote(x) for x in args)
-    result=remote_dump.remote_exec_capture(host,command,timeout=7200)
-    if result.get("returncode")!=0: raise ValueError("远程 OS 归档失败: "+(result.get("stderr") or result.get("stdout") or "")[-800:])
+    # 目录模式：成员 "." 配 transform 把 "./xxx" 改写成 "files/xxx"，
+    # 与本机归档的 "files/<相对源路径>" 口径完全一致（清单与成员一一对应）。
+    # 不能省略 "."：tar 会报 "Cowardly refusing to create an empty archive"（真机实测）。
+    flavor=_probe_tar_flavor(host)
+    args=_build_remote_tar_args(remote,source,source_is_file,_merged_excludes(excludes),flavor)
+    result,deg_notes=_exec_remote_tar(host,args,timeout=7200)
+    if result.get("returncode")!=0:
+        err=(result.get("stderr") or result.get("stdout") or "")
+        err="\n".join(l for l in err.splitlines() if "os-hb" not in l)   # 滤 checkpoint 心跳行
+        msg="远程 OS 归档失败: "+err[-800:]
+        low=err.lower()
+        if ("超时" in err) or ("timeout" in low) or ("空闲" in err):
+            msg+=("；命令长时间无输出/超时的常见原因：备份源含阻塞文件（网络挂载、"
+                  "FIFO、设备节点）或数据量超出预期，请检查目标机挂载点、"
+                  "缩小保护范围后重试（/proc /sys /dev /run 等伪文件系统已强制排除）")
+        if deg_notes: msg+="（"+"；".join(deg_notes)+"）"
+        raise ValueError(msg)
+    if deg_notes:
+        try:
+            db.execute("UPDATE os_backup_records SET message=? WHERE id=?",
+                       ("；".join(deg_notes),record_id)) if record_id else None
+        except Exception: pass
     client=None
     try:
         client=remote_dump._connect(host)
@@ -411,8 +524,9 @@ def create_remote_backup(host,source_root,label="",excludes=None,progress_cb=Non
         manifest=_archive_manifest(local)
         manifest["system_metadata"]=_remote_metadata(host)
         manifest["scope"]="full_system" if source=="/" else "directory"
-        out=_register_archive(local,label or source,host.get("host_key") or host.get("hostname") or source,
-                              manifest=manifest,record_id=record_id)
+        out=_register_archive(local,label or source,source,
+                              manifest=manifest,record_id=record_id,
+                              host_key=host.get("host_key") or host.get("hostname") or "")
         return out
     finally:
         try:
@@ -447,8 +561,9 @@ def start_backup(source_root="/",label="",excludes=None,host=None):
         p=Path(source).expanduser()
         if not p.is_dir(): raise ValueError("操作系统备份源目录不存在: "+str(p))
     started_at=db.now_iso()
-    rid=db.execute("INSERT INTO os_backup_records(kind,label,source_root,archive_path,status,created_at,started_at,message,progress_files,progress_bytes) VALUES(?,?,?,?,?,?,?,?,?,?)",
-      ("backup",label.strip() or "os",source,"","running",started_at,started_at,"备份任务已提交，等待执行",0,0))
+    hk=(host or {}).get("host_key") or (host or {}).get("hostname") or ""
+    rid=db.execute("INSERT INTO os_backup_records(kind,label,source_root,archive_path,status,created_at,started_at,message,progress_files,progress_bytes,host_key) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
+      ("backup",label.strip() or "os",source,"","running",started_at,started_at,"备份任务已提交，等待执行",0,0,str(hk)))
     def _worker():
         try:
             if host:

@@ -55,7 +55,7 @@ try:
 except Exception:
     _HAS_AES = False
 
-VERSION = "1.4.0"  # 1.4.0: 统一发布物 + 自更新（装一次即可长期跟随平台版本）
+VERSION = "1.5.0"  # 1.5.0: 新增 fs-watch（inotify 文件事件流，支撑文件 CDC）
 
 # 统一插件集（与 backup_agent.py 一起打成单文件；离线可用、零外部依赖）
 try:
@@ -71,8 +71,57 @@ except Exception:
 MAX_BODY = 16 * 1024 * 1024      # 请求体上限（JSON/分块上传均远小于此）
 MAX_SYNC_OUT = 16 * 1024 * 1024          # /exec 同步输出上限（超出建议 exec-stream）
 CHUNK = 512 * 1024                        # 流式块大小
-DEFAULT_ALLOW = ["/tmp", "/data", "/opt", "/home", "/var/tmp", "/backup",
-                 "/u01", "/pgdb", "/app"]
+# 平台标识：Windows 与 Linux/macOS 的 shell、进程树终止、路径白名单都不同
+_IS_WIN = (os.name == "nt")
+
+def _default_allow(is_windows: bool = None) -> list:
+    """平台默认的文件操作白名单目录。
+
+    Windows 给系统临时目录 + ProgramData（备份产物常用落点）；真实部署请用
+    ``--allow-dirs`` 指定业务数据盘（如 D:\\data），否则文件类操作会因
+    「路径不在白名单」被拒——这是刻意的最小权限默认值。
+    注意：``os.path.join("C:", "\\\\", "x")`` 会把盘符丢掉（第二段是绝对
+    路径），必须先拼成 ``C:\\`` 再 join，否则白名单变成 ``\\Windows\\Temp``
+    永远匹配不到。
+    """
+    if (os.name == "nt") if is_windows is None else is_windows:
+        drive = (os.environ.get("SystemDrive") or "C:").rstrip("\\")
+        root = drive + (os.sep if os.sep in ("/", "\\") else "\\")
+        return [
+            os.path.join(root, "Windows", "Temp"),
+            os.path.join(root, "ProgramData"),
+            os.environ.get("TEMP") or os.path.join(root, "Temp"),
+            os.path.join(root, "aidbm"),
+        ]
+    return ["/tmp", "/data", "/opt", "/home", "/var/tmp", "/backup",
+            "/u01", "/pgdb", "/app"]
+
+
+DEFAULT_ALLOW = _default_allow()
+
+
+def _arch() -> str:
+    """CPU 架构（Windows 无 os.uname，改用 platform.machine）。"""
+    try:
+        if hasattr(os, "uname"):
+            return os.uname().machine
+        import platform as _pl
+        return _pl.machine() or "unknown"
+    except Exception:  # noqa: BLE001
+        return "unknown"
+
+
+def _shell_argv(cmd: str) -> list:
+    """按平台选择 shell 解释命令。
+
+    此前硬编码 ``["bash", "-lc", cmd]``：Windows 上没有 bash，``Popen`` 直接
+    抛 FileNotFoundError——整个执行通道（备份/恢复/巡检都走它）在 Windows
+    上完全不可用。Windows 用 ``cmd.exe /c``（与平台侧 win_file 引擎生成的
+    命令语法一致）。
+    """
+    if _IS_WIN:
+        return ["cmd.exe", "/c", cmd]
+    return ["bash", "-lc", cmd]
 
 
 def derive_key(token: str) -> bytes:
@@ -94,6 +143,8 @@ class AgentState:
     allow_dirs = DEFAULT_ALLOW
     # 活动流式子进程注册表 pid → Popen（exec-stream 断连即杀）
     active_procs = {}
+    # 文件事件监听单例（inotify；平台按 seq 拉增量做文件 CDC）
+    watcher = None
 
     @classmethod
     def path_allowed(cls, path: str) -> bool:
@@ -102,9 +153,258 @@ class AgentState:
                    for d in cls.allow_dirs)
 
 
-def _kill_proc_group(p) -> None:
-    """终止子进程及其整个进程组（rman/xtrabackup 等孙进程一并杀，不留孤儿）。"""
+# ---------------------------------------------------------------- 文件事件监听 #
+# 为什么需要：文件"实时同步"若只靠平台定时扫描指纹，扫描间隔内的多次改写只能
+# 留下最后状态，且大目录每轮全量哈希开销高。Agent 侧用 Linux inotify 记录
+# **每一次**文件事件，平台按序拉增量即可做真正的持续保护（CDC 语义）。
+# 无 Agent 的 SSH 通道继续走指纹轮询，两条路径并存、各自如实标注能力。
+_IN_EVENTS = (
+    (0x00000002, "modify"), (0x00000004, "attrib"), (0x00000008, "close_write"),
+    (0x00000040, "moved_from"), (0x00000080, "moved_to"), (0x00000100, "create"),
+    (0x00000200, "delete"), (0x00000400, "delete_self"),
+    (0x00000800, "move_self"), (0x00008000, "ignored"),
+)
+_IN_WATCH_MASK = (0x00000002 | 0x00000004 | 0x00000008 | 0x00000040 |
+                  0x00000080 | 0x00000100 | 0x00000200)
+_IN_ISDIR = 0x40000000
+_IN_Q_OVERFLOW = 0x00004000
+_IN_CLOEXEC = 0x00080000
+_IN_NONBLOCK = 0x00000800
+
+_LIBC_CACHE = []
+
+
+def _load_libc():
+    """加载 libc 的 inotify 符号（失败返回 None → 平台侧降级轮询）。"""
+    if _LIBC_CACHE:
+        return _LIBC_CACHE[0]
+    lib = None
     try:
+        import ctypes
+        import ctypes.util
+        lib = ctypes.CDLL(ctypes.util.find_library("c") or "libc.so.6",
+                          use_errno=True)
+        lib.inotify_init1.argtypes = [ctypes.c_int]
+        lib.inotify_init1.restype = ctypes.c_int
+        lib.inotify_add_watch.argtypes = [ctypes.c_int, ctypes.c_char_p,
+                                          ctypes.c_uint32]
+        lib.inotify_add_watch.restype = ctypes.c_int
+        lib.inotify_rm_watch.argtypes = [ctypes.c_int, ctypes.c_int]
+        lib.inotify_rm_watch.restype = ctypes.c_int
+        if lib.inotify_init1(0) < 0:
+            lib = None
+    except Exception:
+        lib = None
+    _LIBC_CACHE.append(lib)
+    return lib
+
+
+class _InotifyWatcher:
+    """最小化 inotify 封装（ctypes 调 libc，零第三方依赖，离线可用）。
+
+    Agent 只负责「记录发生了什么」（seq/时间/路径/事件类型），不做业务判断；
+    平台拉增量后决定拉哪些文件、何时形成版本目录、如何对账。
+    事件按 seq 单调递增，平台用 since 续拉（进程重启后 epoch 变化，平台据此
+    做一次全量兜底，绝不假设"没拉到就等于没变化"）。
+    """
+
+    MAX_EVENTS = 50000          # ring buffer 上限，超出丢最旧并计入 dropped
+
+    def __init__(self):
+        self._lock = threading.Lock()
+        self._events = []
+        self._seq = 0
+        self._dropped = 0
+        self._fd = None
+        self._thread = None
+        self._running = False
+        self._wd_path = {}
+        self._roots = []
+        self._epoch = 0
+        self._last_error = ""
+
+    # ---- 内部 ----
+    def _add_tree(self, root):
+        lib = _load_libc()
+        if lib is None or self._fd is None:
+            return 0
+        added = 0
+        stack = [root]
+        while stack:
+            p = stack.pop()
+            if not os.path.isdir(p):
+                continue
+            wd = lib.inotify_add_watch(self._fd, p.encode("utf-8"), _IN_WATCH_MASK)
+            if wd >= 0:
+                self._wd_path[wd] = p
+                added += 1
+            try:
+                for name in os.listdir(p):
+                    fp = os.path.join(p, name)
+                    if os.path.isdir(fp) and not os.path.islink(fp):
+                        stack.append(fp)
+            except OSError:
+                continue
+        return added
+
+    def _on_event(self, wd, mask, name_bytes):
+        if mask & _IN_Q_OVERFLOW:
+            with self._lock:
+                self._dropped += 1
+            return
+        base = self._wd_path.get(wd)
+        if base is None:
+            return
+        if mask & 0x00008000:                        # IN_IGNORED：watch 被移除
+            self._wd_path.pop(wd, None)
+            return
+        name = name_bytes.decode("utf-8", "replace")
+        path = os.path.join(base, name) if name else base
+        isdir = bool(mask & _IN_ISDIR)
+        # 新目录要补挂，否则其内部后续变化看不到（递归监听的必备动作）
+        if isdir and (mask & (0x00000100 | 0x00000080)):
+            with self._lock:
+                if self._running:
+                    self._add_tree(path)
+        for bit, label in _IN_EVENTS:
+            if mask & bit and label != "ignored":
+                self._append(path, label, isdir)
+
+    def _append(self, path, label, isdir):
+        with self._lock:
+            self._seq += 1
+            self._events.append({"seq": self._seq, "ts": time.time(),
+                                 "path": path, "ev": label,
+                                 "isdir": bool(isdir)})
+            if len(self._events) > self.MAX_EVENTS:
+                drop = len(self._events) - self.MAX_EVENTS
+                del self._events[:drop]
+                self._dropped += drop
+
+    def _run(self, fd):
+        import select
+        import struct
+        while self._running:
+            try:
+                r, _, _ = select.select([fd], [], [], 0.5)
+            except Exception:
+                break
+            if not r:
+                continue
+            try:
+                data = os.read(fd, 65536)
+            except BlockingIOError:
+                continue
+            except OSError:
+                break
+            if not data:
+                break
+            off, total = 0, len(data)
+            while off + 16 <= total and self._running:
+                wd, mask, _cookie, ln = struct.unpack_from("iIII", data, off)
+                off += 16
+                name_bytes = data[off:off + ln].rstrip(b"\x00")
+                off += ln
+                self._on_event(wd, mask, name_bytes)
+
+    # ---- 对外 ----
+    def start(self, paths, epoch=None):
+        with self._lock:
+            if self._running:
+                added = 0
+                for p in paths or []:
+                    if p not in self._roots:
+                        self._roots.append(p)
+                        added += self._add_tree(p)
+                return {"running": True, "epoch": self._epoch,
+                        "roots": list(self._roots), "seq": self._seq,
+                        "watched_dirs": len(self._wd_path), "added": added}
+            roots = [p for p in (paths or []) if os.path.isdir(p)]
+            missing = [p for p in (paths or []) if p not in roots]
+        if not roots:
+            raise RuntimeError("没有可监听的目录（路径不存在或不是目录）: %s"
+                               % ", ".join(missing or ["<empty>"]))
+        lib = _load_libc()
+        if lib is None:
+            raise RuntimeError("当前系统不支持 inotify（非 Linux 或无 libc）")
+        fd = lib.inotify_init1(_IN_CLOEXEC | _IN_NONBLOCK)
+        if fd < 0:
+            raise RuntimeError("inotify_init1 失败：无法创建 inotify 实例"
+                               "（可能触达 fs.inotify.max_user_instances 上限）")
+        with self._lock:
+            self._fd = fd
+            self._roots = list(roots)
+            self._epoch = int(epoch or time.time())
+            self._running = True
+        n = self._add_tree(roots[0])
+        for p in roots[1:]:
+            n += self._add_tree(p)
+        self._thread = threading.Thread(target=self._run, args=(fd,),
+                                        name="fs-watch", daemon=True)
+        self._thread.start()
+        return {"running": True, "epoch": self._epoch, "roots": list(self._roots),
+                "seq": self._seq, "watched_dirs": n, "missing": missing}
+
+    def events(self, since=0, limit=2000):
+        since = int(since or 0)
+        limit = max(1, min(int(limit or 2000), 20000))
+        with self._lock:
+            # seq 单调递增且缓冲按序保存：按首条 seq 直接算偏移，避免大缓冲全遍历
+            if self._events:
+                first = self._events[0]["seq"]
+                start = max(0, since - first + 1)
+                out = self._events[start:start + limit]
+            else:
+                out = []
+            next_seq = out[-1]["seq"] if out else since
+            return {"epoch": self._epoch, "events": list(out), "next": next_seq,
+                    "seq": self._seq, "dropped": self._dropped,
+                    "buffered": len(self._events), "running": self._running,
+                    "roots": list(self._roots)}
+
+    def stop(self):
+        with self._lock:
+            self._running = False
+            fd = self._fd
+            self._fd = None
+            self._wd_path = {}
+        try:
+            if fd is not None:
+                os.close(fd)
+        except OSError:
+            pass
+        t = self._thread
+        if t is not None:
+            t.join(timeout=2)
+        self._thread = None
+        return {"running": False, "seq": self._seq, "roots": []}
+
+    def status(self):
+        with self._lock:
+            return {"running": self._running, "epoch": self._epoch,
+                    "roots": list(self._roots), "seq": self._seq,
+                    "dropped": self._dropped, "buffered": len(self._events),
+                    "watched_dirs": len(self._wd_path),
+                    "error": self._last_error,
+                    "supported": _load_libc() is not None}
+
+
+# 类定义后再绑定（AgentState 在 _InotifyWatcher 之前定义，无法前向引用）
+AgentState.watcher = _InotifyWatcher()
+
+
+def _kill_proc_group(p) -> None:
+    """终止子进程及其整个进程组（rman/xtrabackup 等孙进程一并杀，不留孤儿）。
+
+    Windows 没有进程组 kill（``os.killpg`` 不存在），改用 ``taskkill /T``
+    递归终止进程树，否则超时/取消时会留下孤儿进程继续写备份文件。
+    """
+    try:
+        if _IS_WIN:
+            subprocess.run(["taskkill", "/F", "/T", "/PID", str(p.pid)],
+                           stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
+                           timeout=15)
+            return
         os.killpg(p.pid, 9)
     except Exception:
         try:
@@ -115,7 +415,7 @@ def _kill_proc_group(p) -> None:
 
 def _capture_command(cmd, timeout):
     """持续排空输出但只保留有界前缀，超时回收整个进程组。"""
-    process = subprocess.Popen(["bash", "-lc", cmd], stdout=subprocess.PIPE,
+    process = subprocess.Popen(_shell_argv(cmd), stdout=subprocess.PIPE,
                                stderr=subprocess.PIPE, stdin=subprocess.DEVNULL,
                                start_new_session=True)
     output, errors = bytearray(), bytearray()
@@ -277,7 +577,7 @@ class Handler(BaseHTTPRequestHandler):
                     "chunk": CHUNK, "python": sys.version.split()[0],
                     # 能力自报：平台据此做架构/压缩协商，不虚报未实现的特性
                     "os": sys.platform,
-                    "arch": os.uname().machine if hasattr(os, "uname") else "unknown",
+                    "arch": _arch(),
                     "allow_dirs": AgentState.allow_dirs,
                     "compress": ["gzip"],
                     # 下载侧文件指纹：平台据此做端到端 sha256 对账，
@@ -285,7 +585,7 @@ class Handler(BaseHTTPRequestHandler):
                     "integrity": ["sha256"],
                     "features": ["exec", "exec-stream", "file-put", "file-get",
                                  "cancel", "resume", "fs", "fs-digest", "plugin",
-                                 "self-update"],
+                                 "self-update", "fs-watch"],
                     # 统一插件能力自报：一个 Agent 支撑多块能力（块级 CDP /
                     # BMR / 应用整机），每项带 supported 与原因，不虚报
                     "plugins": _plugin_describe(AgentState) if _HAS_PLUGINS else [],
@@ -317,6 +617,8 @@ class Handler(BaseHTTPRequestHandler):
                 self._exec_stream()
             elif path == "/fs":
                 self._fs()
+            elif path == "/watch":
+                self._watch()
             elif path == "/plugin":
                 self._plugin_invoke()
             else:
@@ -381,7 +683,7 @@ class Handler(BaseHTTPRequestHandler):
         # start_new_session：子进程独立进程组 —— 断连/取消/超时时 killpg
         # 把 rman/xtrabackup/mysqldump 等孙进程一并终止，不留孤儿（插件
         # 工程化第五关：协作式取消的服务端兜底，平台停止任务 → 关流 → 杀进程）
-        p = subprocess.Popen(["bash", "-lc", cmd],
+        p = subprocess.Popen(_shell_argv(cmd),
                              stdout=subprocess.PIPE, stderr=subprocess.PIPE,
                              stdin=subprocess.DEVNULL, start_new_session=True)
         AgentState.active_procs[str(p.pid)] = p
@@ -681,6 +983,38 @@ class Handler(BaseHTTPRequestHandler):
             self._respond(200, {"entries": entries})
         else:
             self._respond(400, {"error": "未知 op"})
+
+
+    def _watch(self):
+        """文件事件监听（inotify）：start / events / stop / status。
+
+        平台用法：开始持续保护时 start(paths)，之后按固定节奏 events(since)
+        拉增量；since 由平台保存（重启后续拉不丢），epoch 用于识别 Agent 重启
+        （epoch 变了说明缓冲已重置，平台必须做一次全量兜底）。
+        """
+        req = _open_envelope(AgentState.key, self._read_body())
+        op = (req.get("op") or "events").strip()
+        w = AgentState.watcher
+        if w is None:
+            self._respond(500, {"error": "监听器未初始化"})
+            return
+        if op == "start":
+            paths = req.get("paths") or []
+            if not isinstance(paths, list):
+                self._respond(400, {"error": "paths 必须是目录列表"})
+                return
+            for p in paths:
+                if not AgentState.path_allowed(p):
+                    raise PermissionError("路径不在白名单: %s" % p)
+            self._respond(200, w.start(paths, req.get("epoch")))
+        elif op == "events":
+            self._respond(200, w.events(req.get("since"), req.get("limit")))
+        elif op == "stop":
+            self._respond(200, w.stop())
+        elif op == "status":
+            self._respond(200, w.status())
+        else:
+            self._respond(400, {"error": "未知 op: %s" % op})
 
 
 class _ChunkedSink:

@@ -82,51 +82,70 @@ class S3StorageBackend(StorageBackend):
 
             metadata = {"storage-tier": "cold", "storage-class": self.storage_class}
 
-            # chunked=True 时使用更大的分块以优化冷存储写入
-            part_size = (64 * 1024 * 1024) if chunked else (32 * 1024 * 1024)
-            with open(file_path, "rb") as fdata:
-                fdata.seek(0, 2)
-                size_mb = fdata.tell() / (1024 * 1024)
-                fdata.seek(0)
-
-                result = client.put_object(
-                    self.bucket, full_key, fdata,
-                    length=-1,
-                    part_size=part_size,
-                    metadata=metadata,
-                )
-
+            # 流式 + 分块断点续传 + 重试（与 MinIO 后端共用同一实现）
+            from .transfer import upload_file, RetryPolicy
+            res = upload_file(
+                client, self.bucket, full_key, file_path,
+                part_size=(64 * 1024 * 1024 if chunked else None),
+                retry=RetryPolicy(attempts=self._retry_attempts()),
+                logger=self.logger, metadata=metadata,
+            )
             self.logger.info(
-                "[S3-Cold] 已归档: %s (%.1f MB, class=%s)",
-                full_key, size_mb, self.storage_class,
+                "[S3-Cold] 已归档: %s (%.1f MB, class=%s, mode=%s)",
+                full_key, res["size"] / 1048576.0, self.storage_class, res["mode"],
             )
             return True
         except Exception as e:
-            self.logger.error("[S3-Cold] 上传失败: %s", e)
+            self.logger.error(
+                "[S3-Cold] 上传失败（分块断点已保留，下次自动续传）: %s", e)
             return False
+
+    def _retry_attempts(self) -> int:
+        extra = self.config.get("extra_options")
+        if isinstance(extra, str):
+            try:
+                import json
+                extra = json.loads(extra)
+            except Exception:
+                extra = {}
+        if not isinstance(extra, dict):
+            extra = {}
+        try:
+            return max(1, min(int(extra.get("retry_attempts") or 5), 20))
+        except (TypeError, ValueError):
+            return 5
 
     def get_file(self, object_key: str, dest_path: str = None):
         try:
             client = self._get_client()
             full_key = f"{self.prefix}/{object_key}".lstrip("/") if self.prefix else object_key
 
-            response = client.get_object(self.bucket, full_key)
-            try:
-                data = response.read()
-            finally:
-                response.close()
-                response.release_conn()
-
+            # 流式 + Range 断点续传 + 重试（内存恒定，大对象可用）
+            from .transfer import download_file, RetryPolicy
             if dest_path:
-                from pathlib import Path
-                d = Path(dest_path)
-                d.parent.mkdir(parents=True, exist_ok=True)
-                d.write_bytes(data)
+                download_file(client, self.bucket, full_key, dest_path,
+                              retry=RetryPolicy(attempts=self._retry_attempts()),
+                              logger=self.logger)
                 return True
-            else:
-                return data
+            import os
+            import tempfile
+            tf = tempfile.NamedTemporaryFile(delete=False, suffix=".obj")
+            tf.close()
+            try:
+                download_file(client, self.bucket, full_key, tf.name,
+                              retry=RetryPolicy(attempts=self._retry_attempts()),
+                              logger=self.logger)
+                with open(tf.name, "rb") as f:
+                    return f.read()
+            finally:
+                try:
+                    os.unlink(tf.name)
+                except OSError:
+                    pass
         except Exception as e:
-            self.logger.error("[S3-Cold] 下载失败（可能需要从 Glacier 恢复）: %s", e)
+            self.logger.error(
+                "[S3-Cold] 下载失败（.part 残片保留，重试自动续传；"
+                "若对象在 Glacier 需先发起恢复）: %s", e)
             return None
 
     def delete_file(self, object_key: str) -> bool:
@@ -156,7 +175,12 @@ class S3StorageBackend(StorageBackend):
 
             return True, f"S3 冷存储连接正常 (bucket={self.bucket}, region={self.region}, class={self.storage_class})"
         except Exception as e:
-            return False, f"S3 连接失败: {e}"
+            from .minio import protocol_hint
+            hint = ""
+            if getattr(self, "secure", True):
+                hint = protocol_hint(self.endpoint, self.access_key, self.secret_key,
+                                     self.region, self.bucket, e)
+            return False, f"S3 连接失败: {e}{hint}"
 
     def file_exists(self, object_key: str) -> bool:
         try:

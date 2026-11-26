@@ -82,12 +82,15 @@ def test_restore_job_runs_in_background_and_verifies_content(env):
     assert (out/"etc.conf").read_text()=="restore-me"
     assert (out/"sub"/"x").read_text()=="中文内容"
 
-def _mock_remote(monkeypatch,files=("files/etc.conf",)):
+def _mock_remote(monkeypatch,files=("files/etc.conf",),flavor_out="tar (GNU tar) 1.26"):
     import core.remote_dump as rd
     import tarfile,io
     cmds=[]
     def cap(host,cmd,timeout=None,**kw):
-        cmds.append(cmd);return {"returncode":0,"stdout":"","stderr":""}
+        cmds.append(cmd)
+        if "tar --version" in cmd:   # flavor 探测
+            return {"returncode":0,"stdout":flavor_out+"\n","stderr":""}
+        return {"returncode":0,"stdout":"","stderr":""}
     monkeypatch.setattr(rd,"remote_exec_capture",cap)
     monkeypatch.setattr(rd,"_connect",lambda h:object())
     def pull(client,remote,local,**kw):
@@ -99,18 +102,35 @@ def _mock_remote(monkeypatch,files=("files/etc.conf",)):
     return cmds
 
 def test_remote_tar_command_keeps_dot_member_and_hard_dereference(env,monkeypatch):
-    """目录模式必须带 "." 成员（否则 tar 报空归档），并解引用硬链接。"""
+    """目录模式必须带 "." 成员（否则 tar 报空归档），并解引用硬链接。
+
+    2026-11-26 起按远端 tar 实现（flavor）组装命令：GNU 用 --hard-dereference，
+    bsdtar 用 -L；排除规则双形态（X 与 ./X）以覆盖 GNU/bsdtar/BusyBox 匹配差异。
+    """
     cmds=_mock_remote(monkeypatch)
     out=os_backup.create_remote_backup({"host_key":"root@test:22","hostname":"test"},"/etc","remote")
     assert out["status"]=="success"
     tar_cmds=[c for c in cmds if " -czf " in c or "-czf" in c]
     assert tar_cmds,"未捕获到远端 tar 命令：%s"%cmds
     cmd=tar_cmds[0]
-    assert "--hard-dereference" in cmd,cmd
+    assert "--hard-dereference" in cmd,cmd   # GNU flavor：链接解引用语义
     import re as _re
     assert _re.search(r" -C \S+ \.(\s|$)",cmd),cmd  # 成员 "." 单独作为一个 tar 参数（否则 tar 报空归档）
     assert "files/" in cmd,cmd
+    assert "--exclude=proc" in cmd and "--exclude=./proc" in cmd,cmd  # 排除双形态
     assert out["manifest"]["files"][0]["path"]=="etc.conf"
+
+def test_remote_tar_bsdtar_flavor_uses_L_and_no_gnu_only_flags(env,monkeypatch):
+    """bsdtar 无 --hard-dereference/--checkpoint（GNU 独有），改用 -L + --progress。"""
+    cmds=_mock_remote(monkeypatch,flavor_out="bsdtar (libarchive) 3.5")
+    out=os_backup.create_remote_backup({"host_key":"root@test:22","hostname":"test"},"/etc","remote")
+    assert out["status"]=="success"
+    cmd=[c for c in cmds if "-czf" in c][0]
+    assert "--hard-dereference" not in cmd,cmd
+    assert "--checkpoint" not in cmd,cmd
+    assert " -L" in cmd or cmd.endswith("-L"),cmd
+    assert "--progress" in cmd,cmd
+    assert "--exclude=./proc" in cmd,cmd
 
 def test_remote_background_job_updates_single_record_with_manifest(env,monkeypatch):
     """远程作业不得产生重复记录，且清单必须落到同一记录上。"""

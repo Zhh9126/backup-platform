@@ -645,6 +645,13 @@ PLUGIN_BMR = {
 # 插件 3：应用级整机容灾（app-dr）—— 文件级一致性快照 + 冻结钩子
 # ---------------------------------------------------------------------------
 def _appdr_supported(state):
+    # Windows 上冻结钩子是 Linux 专有命令（systemctl/sleep 保活会话），
+    # 事务级 quiesce 也依赖 /bin/bash —— 如实拒绝，引导到文件备份通道，
+    # 避免「插件显示支持、一调就崩」（2026-11-27 跨平台审计）。
+    if os.name != "posix":
+        return False, ("应用整机快照依赖 shell 冻结钩子（systemctl 等）与 /bin/bash "
+                       "保活会话，当前仅支持 Linux；Windows 服务器请使用「文件备份」"
+                       "通道（已支持 Windows 增量）")
     return True, "文件级一致性快照；应用冻结钩子由用户脚本提供（不做应用感知事务一致性）"
 
 

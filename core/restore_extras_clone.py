@@ -161,22 +161,22 @@ def oracle_schema_clone(src_schema: str, clone_schema: str,
 
     在数据库服务器本机（oracle 用户）执行，连接串走 127.0.0.1 回环
     （listener 对外部 IP 注册可能不稳定）。同实例 schema 克隆的行业标准做法。
+
+    执行通道与备份/恢复统一（remote_dump）：SSH 或 **Agent 代理**
+    （transport=agent，免 SSH——2026-11-26 用户诉求"不走 SSH 走 Agent 做
+    VDB 克隆"）。此前硬编码 paramiko.SSHClient 直连，Agent 通道进来会把
+    agent_token 当 SSH 密码必失败。
     """
     if not ssh_host:
-        return {"ok": False, "message": "Oracle schema 克隆需要 SSH 主机（数据库服务器）"}
-    import paramiko
-
-    client = paramiko.SSHClient()
-    client.set_missing_host_key_policy(paramiko.AutoAddPolicy())
-    client.connect(ssh_host.get("hostname"), int(ssh_host.get("port") or 22),
-                   username=ssh_host.get("username"),
-                   password=ssh_host.get("password"),
-                   timeout=15, banner_timeout=30)
+        return {"ok": False,
+               "message": ("Oracle schema 克隆需要目标主机通道（SSH 或 Agent）："
+                           "请为数据库服务器启用 Agent 或纳管 SSH 主机")}
+    from core import remote_dump
 
     def run(cmd: str, t: int = 900) -> str:
-        _, o, e = client.exec_command(cmd + " </dev/null 2>&1", timeout=t)
-        o.channel.settimeout(t)
-        return o.read().decode("utf-8", "replace")
+        r = remote_dump.remote_exec_capture(ssh_host, cmd + " </dev/null",
+                                            timeout=t)
+        return ((r.get("stdout") or "") + (r.get("stderr") or ""))
 
     conn = f"{user}/{password}@//127.0.0.1:{port}/{service}"
     ts = time.strftime("%Y%m%d_%H%M%S")
@@ -188,7 +188,6 @@ def oracle_schema_clone(src_schema: str, clone_schema: str,
         "DUMPFILE=clone_%s.dmp LOGFILE=clone_%s.log REUSE_DUMPFILES=Y\""
         % (os_user, conn, src_schema, ts, ts))
     if "successfully completed" not in out and "RC=0" not in out:
-        client.close()
         return {"ok": False,
                 "message": f"在线 expdp 导出源 schema 失败: {out[-300:]}"}
     imp = run(
@@ -196,7 +195,6 @@ def oracle_schema_clone(src_schema: str, clone_schema: str,
         "TRANSFORM=SEGMENT_ATTRIBUTES:N\""
         % (os_user, conn, ts, src_schema, clone_schema))
     ok = "RC=0" in imp or "completed" in imp.lower()
-    client.close()
     if not ok:
         return {"ok": False, "message": f"impdp 克隆导入失败: {imp[-300:]}"}
     return {"ok": True,

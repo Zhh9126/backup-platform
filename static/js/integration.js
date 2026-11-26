@@ -167,7 +167,7 @@
 
   IT.applyPreset = function () {
     var origin = window.location.origin;
-    setVal("it_endpoint", origin + "/api/v1/integration/log-source?since={{since}}&limit={{limit}}");
+    setVal("it_endpoint", origin + "/api/v1/logs");
     setVal("it_method", "GET");
     setVal("it_auth_type", "bearer");
     setVal("it_auth_secret", "");
@@ -487,8 +487,14 @@
   };
 
   IT.openSourceHelp = function () {
-    var url = window.location.origin + "/api/v1/integration/log-source?since={{since}}&limit={{limit}}";
-    $("itHelpUrl").textContent = url;
+    var TT = function (s) { return (window.T ? window.T(s) : s); };
+    var origin = window.location.origin;
+    $("itHelpUrl").textContent =
+      TT("【拉取】") + "GET " + origin + "/api/v1/logs\n" +
+      "    " + TT("零参数即可：自动从上次位置续传（每个 Token 独立水位）") + "\n" +
+      "    " + TT("可选参数：?since=水位&limit=条数&level=ERROR&q=关键词") + "\n\n" +
+      TT("【推送】") + "POST " + origin + "/api/v1/logs\n" +
+      '    {"logs": [{"ts": "2026-11-26 10:00:00", "level": "ERROR", "source": "my-app", "message": "..."}]}';
     new bootstrap.Modal($("itHelpModal")).show();
   };
 

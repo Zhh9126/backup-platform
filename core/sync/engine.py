@@ -438,7 +438,15 @@ class SyncEngine:
                             tgt_conn.rollback()
                         except Exception:
                             pass
-                        time.sleep(1)
+                        # 退避时长走配置（SYNC_RETRY_BACKOFF_SEC 此前定义了
+                        # 但从未被读取，属"配了不生效"）
+                        try:
+                            import config as _cfg
+                            _bo = float(getattr(_cfg, "SYNC_RETRY_BACKOFF_SEC", 1) or 0)
+                        except Exception:  # noqa: BLE001
+                            _bo = 1.0
+                        if _bo > 0:
+                            time.sleep(_bo)
                         written = self.writer.write_batch(
                             tgt_conn, result.records, result.columns)
                         logger.warning("[sync%s] 批次写入失败后重试成功（%s 行）: %s",
@@ -803,7 +811,13 @@ class SyncEngine:
                                 wconn.rollback()
                             except Exception:
                                 pass
-                            time.sleep(1)
+                            try:
+                                import config as _cfg
+                                _bo = float(getattr(_cfg, "SYNC_RETRY_BACKOFF_SEC", 1) or 0)
+                            except Exception:  # noqa: BLE001
+                                _bo = 1.0
+                            if _bo > 0:
+                                time.sleep(_bo)
                             written = writer.write_batch(wconn, records, columns)
                             logger.warning(
                                 "[sync%s] 批次写入失败后重试成功（%s 行）: %s",

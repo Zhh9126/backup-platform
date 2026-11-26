@@ -390,10 +390,54 @@ def _auto_discover_for_task(task: dict, operator: str = None) -> None:
                         task_id, _dexc)
 
 
+def _record_admission_block(task: dict, budget: dict) -> dict:
+    """准入拦截统一落痕迹（同步/异步两条通道共用）。
+
+    资源保护（磁盘/内存不足）是**保护性拦截**，但用户必须能看到「本次没跑、
+    为什么没跑」：留一条 failed 记录 + 任务状态置 failed。否则异步队列会显示
+    done、error 为空、记录页空白，用户以为平台吞了请求（2026-11-27 实测）。
+    """
+    reason = budget.get("reason") or "资源不足，已阻断本次备份"
+    rec = {"success": False, "status": "blocked", "message": reason,
+           "error": reason, "code": "AIDBM-9000",
+           "details": {"budget": budget}}
+    try:
+        bt = _normalize_backup_type(task.get("backup_type") or "full")
+        _ts = db.now_iso()
+        rec_id = models.create_record({
+            "task_id": task["id"], "db_type": task.get("db_type"),
+            "backup_type": bt.value,
+            "backup_mode": models.effective_backup_mode(task),
+            "started_at": _ts, "status": "running",
+        })
+        db.execute(
+            "UPDATE backup_records SET finished_at=?, duration_sec=0, "
+            "status='failed', size_bytes=0, is_simulated=0, message=? "
+            "WHERE id=?", (_ts, "[准入拦截] " + reason, rec_id))
+        models.set_task_status(task["id"], _ts, "failed")
+        rec.update({"id": rec_id, "record_id": rec_id})
+    except Exception as exc:  # noqa: BLE001
+        _logger.warning("[resource_budget] 拦截记录落库失败: %s", exc)
+    return rec
+
+
 def submit_task_now(task_id: int, backup_type: str = None, operator: str = None) -> dict:
     """Persist an execution request and let any service instance claim it."""
     task=models.get_task(task_id, include_secret=True)
     if not task: return {"accepted":False,"task_id":task_id,"error":"任务不存在"}
+    # 入队前准入：磁盘/内存不足时直接拒绝，不入队也不返回 accepted。
+    # 否则前端看到「已提交执行队列」，后台却被拦（用户视角=点了没反应）。
+    try:
+        from core import resource_budget as _rb
+        _budget = _rb.check(task)
+        if not _budget.get("ok"):
+            _logger.warning("[resource_budget] 任务 %s 入队前被阻断: %s",
+                            task_id, _budget.get("reason"))
+            _blocked = _record_admission_block(task, _budget)
+            _blocked.update({"accepted": False, "task_id": int(task_id)})
+            return _blocked
+    except Exception as _bge:  # noqa: BLE001
+        _logger.debug("[resource_budget] 入队前检查跳过: %s", _bge)
     from core import task_queue
     qid, duplicate=task_queue.enqueue(int(task_id), backup_type or task.get("backup_type") or "full", operator or "")
     _ensure_queue_worker()
@@ -464,10 +508,15 @@ def _bg_execute_backup(task: dict, backup_type: str = None,
                        lease_owner: str = None, queue_id: int = None) -> None:
     """并行队列 worker：捕获所有异常，并在 finally 释放去重标记。"""
     tid = task.get("id")
+    blocked_msg = ""
     try:
         if do_discover:
             _auto_discover_for_task(task, operator)
-        _execute_backup(task, backup_type, operator)
+        _res = _execute_backup(task, backup_type, operator)
+        # 准入拦截（磁盘/内存不足）不是「执行成功」：队列必须如实标 failed，
+        # 否则列表显示 done + error 空，用户无从得知本次根本没跑（2026-11-27）。
+        if isinstance(_res, dict) and str(_res.get("status")) == "blocked":
+            blocked_msg = _res.get("message") or "资源保护拦截，本次未执行"
     except Exception:
         _logger.exception("[concurrency] 后台任务 %s 执行异常", tid)
     finally:
@@ -483,7 +532,7 @@ def _bg_execute_backup(task: dict, backup_type: str = None,
             if queue_id:
                 try:
                     from core import task_queue
-                    task_queue.complete(queue_id, True)
+                    task_queue.complete(queue_id, not blocked_msg, blocked_msg)
                 except Exception: pass
 
 
@@ -530,7 +579,8 @@ def _execute_backup(task: dict, backup_type: str = None,
         # ERROR，把真正的错误淹没（实测出现过 0GB 可用时连续刷屏）。
         _logger.warning("[resource_budget] 任务 %s 被阻断: %s",
                         task.get("id"), budget.get("reason"))
-        return {"success": False, "status": "blocked", "message": budget.get("reason")}
+        # 拦截必须留下可追溯痕迹（见 _record_admission_block 说明）。
+        return _record_admission_block(task, budget)
 
     # 全局并发控制：限制同时执行的备份数量（缺省保守，不破坏旧串行行为）。
     # release 必须作用于 acquire 时拿到的那个信号量，配置热变更重建不串味。
@@ -1022,6 +1072,72 @@ def _materialize_from_chunk_store(rec: dict) -> dict:
         return rec
 
 
+def _materialize_from_remote_storage(rec: dict) -> dict:
+    """本地产物缺失时，从远端存储副本（remote_copies）回取到本地缓存。
+
+    存储管理的价值闭环：产物上传到 MinIO/S3/SFTP/dedup 等目标后，本地若被
+    保留策略清理或磁盘损坏，恢复入口应能自动把对象取回并校验 sha256，再
+    交给引擎恢复——否则「备份到对象存储」只是留了个副本，灾难时用不上。
+    失败时如实返回原记录（不抛异常），由后续逻辑报「产物不存在」。
+    """
+    try:
+        p = (rec or {}).get("backup_path") or ""
+        if p and os.path.exists(p):
+            return rec
+        raw = (rec or {}).get("remote_copies")
+        if not raw:
+            return rec
+        import json as _json
+        copies = _json.loads(raw) if isinstance(raw, str) else raw
+        if not isinstance(copies, list) or not copies:
+            return rec
+        from core.storage_backends import get_backend
+        cache_dir = os.path.join(getattr(config, "BACKUP_ROOT", "") or "", "fetched")
+        os.makedirs(cache_dir, exist_ok=True)
+        name = os.path.basename(p or "") or ("artifact_%s" % rec.get("id"))
+        dest = os.path.join(cache_dir, "%s_%s" % (rec.get("id"), name))
+        last_err = ""
+        for c in copies:
+            tid = c.get("target_id")
+            trow = db.query_one("SELECT * FROM storage_targets WHERE id=?", (tid,))
+            if not trow:
+                last_err = "存储目标 %s 已删除" % tid
+                continue
+            target = dict(trow)
+            if target.get("secret_key"):
+                target["secret_key"] = db.decrypt_secret(target["secret_key"])
+            try:
+                backend = get_backend(target["type"], target, _logger)
+                got = backend.get_file(c.get("object_key"), dest_path=dest)
+                if not got or not os.path.isfile(dest):
+                    last_err = "%s 取回失败（对象不存在或下载中断）" % target.get("name")
+                    continue
+                want = (rec.get("checksum") or "").strip()
+                if want:
+                    got_sum = db.sha256_file(dest)
+                    if got_sum != want:
+                        last_err = ("%s 取回的产物校验不一致（期望 %s…，实得 %s…）"
+                                    % (target.get("name"), want[:12],
+                                       (got_sum or "")[:12]))
+                        continue
+                _logger.info("[remote-fetch] 记录 %s 已从 %s 回取: %s",
+                             rec.get("id"), target.get("name"), dest)
+                rec = dict(rec)
+                rec["backup_path"] = dest
+                rec["remote_restored"] = True
+                rec["remote_source"] = "%s(%s)" % (target.get("name"), target.get("type"))
+                return rec
+            except Exception as exc:  # noqa: BLE001 - 换下一个副本继续尝试
+                last_err = "%s: %s" % (target.get("name"), exc)
+                continue
+        _logger.warning("[remote-fetch] 记录 %s 无法从远端取回（%s）",
+                        rec.get("id"), last_err or "无可用副本")
+        return rec
+    except Exception as exc:  # noqa: BLE001
+        _logger.warning("[remote-fetch] 回取异常（不阻断后续如实报错）: %s", exc)
+        return rec
+
+
 def run_restore_now(record_id: int, target_host: str = None,
                     target_host_id: int = None, target_db: str = None,
                     target_port: int = None,
@@ -1050,6 +1166,9 @@ def run_restore_now(record_id: int, target_host: str = None,
         return None
     # 分块压缩存储回填：产物已被清理但块清单仍在 → 先还原到缓存再走正常恢复
     rec = _materialize_from_chunk_store(rec)
+    # 远端副本回取：本地产物被清理/磁盘损坏时，从对象存储/NAS/去重仓库取回
+    # （与上面块存储回填同一语义，引擎侧只看到一个存在的文件路径）。
+    rec = _materialize_from_remote_storage(rec)
     # 防勒索闭环 ②：恢复统一安全门（覆盖 API / 调度 / 演练 / CLI 全部入口）。
     # 可疑/漂移/隔离产物默认拒绝；RansomwareBlocked 是 ValueError 子类，
     # 既有调用方的业务异常捕获仍生效，但会带结构化原因。

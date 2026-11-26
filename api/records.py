@@ -5,6 +5,7 @@ import json
 from collections import Counter
 from flask import request, jsonify, send_file, Response
 
+import config
 from auth import login_required, permission_required
 from core import models, db, reports
 from . import api_bp, contract, safe_download_path
@@ -563,6 +564,128 @@ def api_security_check_record(record_id):
     except Exception as e:
         return jsonify({"error": f"检测失败: {e}"}), 500
     return jsonify(res)
+
+
+@api_bp.route("/records/<int:record_id>/remote-copies", methods=["GET"])
+@login_required
+def api_record_remote_copies(record_id):
+    """列出该记录在远端存储上的副本（含目标是否仍存在、本地产物是否还在）。
+
+    存储管理「配了要能看见」：此前只有 storage_tier 一个名字（如 minio+s3），
+    用户无法知道对象键、也不知道本地删了以后还能不能恢复。
+    """
+    rec = models.get_record(record_id)
+    if not rec:
+        return jsonify({"error": "记录不存在"}), 404
+    raw = rec.get("remote_copies")
+    copies = []
+    if raw:
+        try:
+            copies = json.loads(raw) if isinstance(raw, str) else raw
+        except Exception:
+            copies = []
+    if not isinstance(copies, list):
+        copies = []
+    # 补目标在线状态（目标被删了要如实标出来，避免给用户"副本还在"的错觉）
+    targets = {}
+    for t in db.query("SELECT id,name,type,enabled FROM storage_targets") or []:
+        targets[t["id"]] = dict(t)
+    for c in copies:
+        t = targets.get(c.get("target_id"))
+        c["target_exists"] = bool(t)
+        c["target_enabled"] = bool(t and t.get("enabled"))
+        c["target_name"] = (t or {}).get("name") or c.get("target_name")
+    local_path = rec.get("backup_path") or ""
+    return jsonify({
+        "record_id": record_id,
+        "local_path": local_path,
+        "local_exists": bool(local_path and os.path.exists(local_path)),
+        "checksum": rec.get("checksum") or "",
+        "copies": copies,
+    })
+
+
+@api_bp.route("/records/<int:record_id>/fetch-from-storage", methods=["POST"])
+@login_required
+def api_record_fetch_from_storage(record_id):
+    """从远端存储副本取回产物到本地（校验 sha256）。
+
+    body: {"target_id": 可选，缺省按副本清单顺序逐个尝试}
+    取回后落在 BACKUP_ROOT/fetched/ 下，返回本地路径供恢复/下载使用。
+    这是「备份到对象存储」真正能用的前提：本地磁盘坏了也能拉回来恢复。
+    """
+    rec = models.get_record(record_id)
+    if not rec:
+        return jsonify({"error": "记录不存在"}), 404
+    data = request.get_json(silent=True) or {}
+    want_tid = data.get("target_id")
+    raw = rec.get("remote_copies")
+    copies = []
+    if raw:
+        try:
+            copies = json.loads(raw) if isinstance(raw, str) else raw
+        except Exception:
+            copies = []
+    if not isinstance(copies, list) or not copies:
+        return jsonify({"error": "该记录没有远端副本（备份时未配置启用的存储目标，"
+                                 "或复制失败）。请在存储管理中启用目标后重新备份。"}), 400
+    if want_tid:
+        try:
+            want_tid = int(want_tid)
+        except (TypeError, ValueError):
+            return jsonify({"error": "target_id 必须是整数"}), 400
+        copies = [c for c in copies if c.get("target_id") == want_tid]
+        if not copies:
+            return jsonify({"error": "该记录在指定目标上没有副本"}), 404
+
+    from core.storage_backends import get_backend
+    cache_dir = os.path.join(getattr(config, "BACKUP_ROOT", "") or "", "fetched")
+    os.makedirs(cache_dir, exist_ok=True)
+    src_name = os.path.basename(rec.get("backup_path") or "") or ("artifact_%s" % record_id)
+    dest = os.path.join(cache_dir, "%s_%s" % (record_id, src_name))
+    errors = []
+    for c in copies:
+        trow = db.query_one("SELECT * FROM storage_targets WHERE id=?",
+                            (c.get("target_id"),))
+        if not trow:
+            errors.append("目标 %s 已删除" % c.get("target_id"))
+            continue
+        target = dict(trow)
+        if target.get("secret_key"):
+            target["secret_key"] = db.decrypt_secret(target["secret_key"])
+        try:
+            backend = get_backend(target["type"], target)
+            got = backend.get_file(c.get("object_key"), dest_path=dest)
+            if not got or not os.path.isfile(dest):
+                errors.append("%s: 对象不存在或下载失败" % target.get("name"))
+                continue
+            checksum_match = None
+            want_sum = (rec.get("checksum") or "").strip()
+            if want_sum:
+                got_sum = db.sha256_file(dest)
+                checksum_match = (got_sum == want_sum)
+                if not checksum_match:
+                    errors.append("%s: 校验不一致（期望 %s…，实得 %s…）"
+                                  % (target.get("name"), want_sum[:12],
+                                     (got_sum or "")[:12]))
+                    continue
+            db.add_log("info", "storage",
+                       "记录 %s 已从 %s 取回: %s" % (record_id, target.get("name"), dest),
+                       record_id=record_id)
+            return jsonify({
+                "ok": True,
+                "record_id": record_id,
+                "target_id": target.get("id"),
+                "target_name": target.get("name"),
+                "path": dest,
+                "size": os.path.getsize(dest),
+                "checksum_match": checksum_match,
+                "message": "已取回并校验通过" if checksum_match
+                           else "已取回（记录无校验基线，未比对）",
+            })
+        except Exception as exc:  # noqa: BLE001 - 换下一个副本
+            errors.append("%s: %s" % (target.get("name"), exc))
+    return jsonify({"error": "所有副本均取回失败", "details": errors}), 502
 
 
 @api_bp.route("/records/locked", methods=["GET"])

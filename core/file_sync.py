@@ -37,6 +37,14 @@ class FileSyncError(ValueError):
 
 # ---------------------------------------------------------------- 任务 CRUD #
 
+def _normalize_mode(v) -> str:
+    """捕获方式归一：poll（指纹轮询）/ event（Agent 事件流）。"""
+    m = (v or "poll").strip().lower() if isinstance(v, str) else "poll"
+    if m not in ("poll", "event"):
+        raise FileSyncError("捕获方式只能是 poll（指纹轮询）或 event（Agent 事件流）")
+    return m
+
+
 def _parse_json_list(v, default=None):
     if isinstance(v, list):
         return v
@@ -67,16 +75,17 @@ def create_task(data: dict) -> int:
         if not ssh_hosts.get_host(int(host_id)):
             raise FileSyncError(f"纳管主机不存在: {host_id}")
     now = db.now_iso()
+    mode = _normalize_mode(data.get("mode"))
     return db.execute(
         "INSERT INTO file_sync_tasks(name, ssh_host_id, src_paths, excludes, "
-        "interval_sec, keep_versions, enabled, created_at, updated_at) "
-        "VALUES (?,?,?,?,?,?,?,?,?)",
+        "interval_sec, keep_versions, enabled, mode, created_at, updated_at) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?)",
         (name, int(host_id) if host_id else None,
          json.dumps(src_paths, ensure_ascii=False),
          json.dumps(_parse_json_list(data.get("excludes")) or [], ensure_ascii=False),
          max(30, int(data.get("interval_sec") or 60)),
          max(1, int(data.get("keep_versions") or 10)),
-         1 if data.get("enabled", False) else 0, now, now))
+         1 if data.get("enabled", False) else 0, mode, now, now))
 
 
 def update_task(task_id: int, data: dict) -> bool:
@@ -107,6 +116,13 @@ def update_task(task_id: int, data: dict) -> bool:
         params.append(max(1, int(data["keep_versions"])))
     if "enabled" in data:
         sets.append("enabled=?"); params.append(1 if data["enabled"] else 0)
+    if "mode" in data:
+        mode = _normalize_mode(data.get("mode"))
+        sets.append("mode=?"); params.append(mode)
+        if mode != (row.get("mode") or "poll"):
+            # 切换捕获方式：重置事件位点，避免用旧的 seq/epoch 误判
+            sets.append("watch_seq=?"); params.append(0)
+            sets.append("watch_epoch=?"); params.append(0)
     if not sets:
         return False
     sets.append("updated_at=?"); params.append(db.now_iso())
@@ -146,8 +162,15 @@ def _decorate(row: dict) -> dict:
 
 # ---------------------------------------------------------------- 同步执行 #
 
-def _ssh_client(task: dict):
-    """SSH 通道：纳管主机；未配置 → 本机（SSH 127.0.0.1 密钥，与本机 E2E 语义一致）。"""
+def _ssh_client(task: dict, transport=None):
+    """传输通道：Agent（优先，装了就不用开 SSH）/ SSH / 本机。
+
+    ``transport`` 传入时直接用 Agent 兼容客户端（事件模式已建立 Agent 连接，
+    文件拉取复用同一通道，数据库服务器无需开放 SSH）。
+    """
+    if transport is not None:
+        from core.agent_client import AgentSSHClient
+        return AgentSSHClient(transport)
     import paramiko
     if task.get("ssh_host_id"):
         from core import ssh_hosts
@@ -219,13 +242,231 @@ def _diff(old: dict, new: dict) -> tuple:
     return changed, deleted
 
 
+def _agent_transport(task: dict):
+    """按纳管主机 IP 匹配在线 Agent（需 1.5.0+ 的 fs-watch 能力）。
+
+    返回 (transport, 原因)。取不到时 reason 说明具体缺什么（主机未装 Agent /
+    版本过低 / 不可达），平台据此如实回退轮询，不静默假装有事件流。
+    """
+    hid = task.get("ssh_host_id")
+    if not hid:
+        return None, "本机任务未指定纳管主机（事件模式需要目标机安装 Agent）"
+    from core import ssh_hosts as _sh
+    h = _sh.get_host(int(hid), include_secret=True)
+    if not h:
+        return None, "纳管主机不存在"
+    ip = (h.get("hostname") or "").strip()
+    if not ip:
+        return None, "纳管主机缺少地址"
+    from core import agent_hosts as _ah
+    rec = _ah.get_by_host(ip, "")
+    if not rec:
+        return None, ("该主机未注册 Agent（在「Agent 管理」安装后即可启用事件模式；"
+                      "未安装时请用指纹轮询）")
+    try:
+        from core.agent_client import AgentTransport
+        t = AgentTransport(rec["hostname"], int(rec.get("port") or 8466),
+                           _ah.get_token(rec), timeout=10)
+        caps = t.capabilities() or {}       # 不可达会在此抛错，与能力不足区分开
+        if "fs-watch" not in (caps.get("features") or []):
+            return None, ("Agent 版本过低（当前 %s），不支持文件事件流"
+                          "（需 1.5.0+，请在「Agent 管理」升级后重试）"
+                          % (caps.get("version") or "未知"))
+        return t, ""
+    except Exception as exc:  # noqa: BLE001
+        return None, "Agent 不可达: %s" % str(exc)[:160]
+
+
+def event_capability(task: dict) -> dict:
+    """事件模式可用性探测（前端提示/任务详情用）：如实返回可用或缺失原因。"""
+    t, why = _agent_transport(task)
+    out = {"supported": t is not None, "reason": why}
+    if t is not None:
+        try:
+            out["watch"] = t.fs_watch("status")
+        except Exception as exc:  # noqa: BLE001
+            out["supported"] = False
+            out["reason"] = "Agent 事件接口异常: %s" % str(exc)[:160]
+    return out
+
+
+def _save_watch_state(task_id: int, seq: int, epoch: int) -> None:
+    db.execute("UPDATE file_sync_tasks SET watch_seq=?, watch_epoch=? WHERE id=?",
+               (int(seq), int(epoch), task_id))
+
+
+def _sync_event_once(task_id: int, task: dict) -> dict:
+    """事件驱动的一轮同步（Agent inotify）。
+
+    与轮询的本质差异：只处理「本轮真的发生过事件的文件」，不再对整棵目录做
+    哈希扫描——因此扫描间隔内的多次改写都能逐次留痕（真 CDC 语义）。
+    Agent 重启（epoch 变）或首次订阅时做一次全量基线兜底，之后按 seq 续拉。
+    """
+    transport, why = _agent_transport(task)
+    if transport is None:
+        raise FileSyncError("事件模式不可用：%s" % why)
+    started = time.time()
+    src_paths = task.get("src_paths") or []
+    excludes = task.get("excludes") or []
+    st = transport.fs_watch("start", paths=src_paths)
+    epoch = int(st.get("epoch") or 0)
+    prev_epoch = int(task.get("watch_epoch") or 0)
+    # 首次订阅 / Agent 重启：缓冲已重置，必须全量兜底（绝不假设没事件=没变化）
+    if prev_epoch != epoch:
+        res = _sync_poll_once(task_id, task)
+        _save_watch_state(task_id, 0, epoch)
+        if isinstance(res, dict):
+            res["mode_actual"] = "poll_baseline"
+            res["note"] = ("首次订阅或 Agent 重启：已做一次全量基线，"
+                           "后续按事件增量同步")
+        return res
+
+    since = int(task.get("watch_seq") or 0)
+    ev = transport.fs_watch("events", since=since, limit=20000)
+    events = ev.get("events") or []
+    next_seq = int(ev.get("next") or since)
+    dropped = int(ev.get("dropped") or 0)
+    if not events:
+        _save_state(task_id, "no_change", {
+            "new": 0, "changed": 0, "deleted": 0, "bytes": 0,
+            "total_files": len(_flatten_manifest(task.get("manifest") or {})
+                               or {})},
+            task.get("manifest"), round(time.time() - started, 2))
+        _save_watch_state(task_id, next_seq, epoch)
+        return {"status": "no_change", "events": 0, "mode_actual": "event"}
+
+    # 事件 → 受影响路径（同文件多次事件合并，保留是否已删除）
+    touched, deleted_hint = {}, set()
+    for e in events:
+        if e.get("isdir"):
+            continue
+        p = e.get("path") or ""
+        if not p or _excluded(p, excludes):
+            continue
+        touched[p] = e.get("ev")
+        if e.get("ev") in ("delete", "moved_from"):
+            deleted_hint.add(p)
+        else:
+            deleted_hint.discard(p)
+
+    client = _ssh_client(task, transport=transport)
+    version_dir = None
+    try:
+        sftp = client.open_sftp()
+        root = os.path.join(config.BACKUP_ROOT, "file_sync", str(task_id))
+        os.makedirs(root, exist_ok=True)
+        version_dir = os.path.join(root, time.strftime("%Y%m%d_%H%M%S"))
+        os.makedirs(version_dir, exist_ok=True)
+
+        manifest = task.get("manifest") or {}
+        flat_old = _flatten_manifest(manifest, excludes)
+        flat_new = dict(flat_old)
+        prefix_bn = {}
+        for src in (manifest.get("sources") or []):
+            sp = (src.get("src_path") or "").rstrip("/")
+            prefix_bn[sp] = os.path.basename(sp) or "root"
+
+        pulled, failed, total_bytes, deleted = 0, 0, 0, []
+        for path in sorted(touched):
+            rel = None
+            for sp, bn in prefix_bn.items():
+                if path.startswith(sp + "/"):
+                    rel = bn + "/" + path[len(sp) + 1:]
+                    break
+            if rel is None:
+                rel = os.path.basename(path)
+            local_path = os.path.join(version_dir, rel)
+            try:
+                rstat = sftp.stat(path)
+            except Exception:
+                # 已不存在（删除/改名走掉）→ 记删除
+                if path in flat_new:
+                    flat_new.pop(path, None)
+                deleted.append(path)
+                continue
+            try:
+                os.makedirs(os.path.dirname(local_path), exist_ok=True)
+                sftp.get(path, local_path)
+                local_sha = _sha256(local_path)
+                flat_new[path] = {"sha": local_sha,
+                                  "size": os.path.getsize(local_path),
+                                  "local_rel": rel}
+                pulled += 1
+                total_bytes += os.path.getsize(local_path)
+            except Exception as e:  # noqa: BLE001
+                failed += 1
+                db.get_logger("file_sync").warning(
+                    "[fsync] task=%s 事件拉取失败 %s: %s", task_id, path, e)
+
+        if deleted:
+            with open(os.path.join(version_dir, ".deleted.txt"), "w",
+                      encoding="utf-8") as f:
+                for p in sorted(deleted):
+                    f.write(p + "\n")
+
+        # 基线：按本轮变更增量更新（保留未涉及的旧项，便于回退轮询）
+        new_manifest = {"sources": manifest.get("sources") or [], "files": {}}
+        grouped = {}
+        for path, meta in flat_new.items():
+            for sp in prefix_bn:
+                if path.startswith(sp + "/"):
+                    grouped.setdefault(sp, {})[path[len(sp) + 1:]] = {
+                        "sha": meta.get("sha"), "size": meta.get("size"),
+                        "mtime": meta.get("mtime")}
+                    break
+        new_manifest["sources"] = [
+            {"src_path": sp, "files": grouped.get(sp, {})}
+            for sp in (prefix_bn or {})] or (manifest.get("sources") or [])
+
+        summary = {"new": pulled, "changed": pulled, "deleted": len(deleted),
+                   "bytes": total_bytes, "failed": failed,
+                   "events": len(events), "dropped": dropped,
+                   "total_files": len(flat_new)}
+        _save_state(task_id, "failed" if failed and not pulled else "synced",
+                    summary, new_manifest, round(time.time() - started, 2))
+        _save_watch_state(task_id, next_seq, epoch)
+        _apply_retention(root, int(task.get("keep_versions") or 10))
+        out = {"status": "synced", "version_dir": version_dir, "mode_actual": "event",
+               **summary}
+        if dropped:
+            out["warning"] = ("Agent 事件缓冲已丢弃 %d 条（超出上限），"
+                              "建议缩短同步间隔" % dropped)
+        return out
+    finally:
+        try:
+            client.close()
+        except Exception:
+            pass
+
+
 def sync_once(task_id: int, force: bool = False) -> dict:
-    """执行一轮同步（可被调度 tick 或手动触发调用）。"""
-    from core.dedup_source import remote_file_manifest as _rfm
+    """执行一轮同步（可被调度 tick 或手动触发调用）。
+
+    ``mode=poll``：平台扫指纹 diff——无需 Agent，但扫描间隔内的多次改写只
+    保留最后状态；``mode=event``：Agent inotify 事件流，逐事件捕获（真 CDC
+    语义），Agent 不可用时如实回退轮询并把原因写进 last_error。
+    """
     row = db.query_one("SELECT * FROM file_sync_tasks WHERE id=?", (task_id,))
     if not row:
         raise FileSyncError(f"同步任务不存在: {task_id}")
     task = _decorate(dict(row))
+    if (task.get("mode") or "poll") == "event":
+        try:
+            return _sync_event_once(task_id, task)
+        except FileSyncError as exc:
+            db.get_logger("file_sync").warning(
+                "[fsync] task=%s 事件模式不可用，本轮回退指纹轮询: %s", task_id, exc)
+            res = _sync_poll_once(task_id, task)
+            if isinstance(res, dict):
+                res["mode_fallback"] = str(exc)[:300]
+                res["mode_actual"] = "poll"
+            return res
+    return _sync_poll_once(task_id, task)
+
+
+def _sync_poll_once(task_id: int, task: dict) -> dict:
+    """指纹轮询实现（原 sync_once 主体，无 Agent 也能用的基线通道）。"""
+    from core.dedup_source import remote_file_manifest as _rfm
     started = time.time()
     # Windows 主机：指纹扫描用的是 find+sha256sum+stat（Linux 语法），cmd /
     # PowerShell 不认 —— 此前会一路跑到命令执行才报奇怪错误。如实拒绝并指路：

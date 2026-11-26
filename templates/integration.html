@@ -169,8 +169,8 @@
           <div class="col-md-12">
             <label class="form-label small">接口地址 <span class="text-danger">*</span></label>
             <input class="form-control form-control-sm" id="it_endpoint"
-                   placeholder="http://10.55.144.233:8080/api/v1/integration/log-source?since={{since}}&limit={{limit}}">
-            <div class="form-text">支持占位符 since（上次水位）与 limit（单次上限）</div>
+                   placeholder="http://10.55.144.233:8080/api/v1/logs">
+            <div class="form-text">极简地址：GET 拉取（水位自动续传）/ POST 推送，可选 since 与 limit 参数显式控制</div>
           </div>
           <div class="col-md-3">
             <label class="form-label small">请求方法</label>
@@ -323,11 +323,11 @@
         <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
       </div>
       <div class="modal-body">
-        <p class="small mb-2">本平台内置日志对外拉取接口，任何带 Token 的系统都可按水位增量拉取</p>
+        <p class="small mb-2">一个地址同时支持「拉」与「推」，任何带 Token 的系统都能对接：</p>
         <pre class="small p-2 bg-light border rounded" id="itHelpUrl"></pre>
-        <p class="small mb-2">鉴权方式二选一：创建 API Token 后用 Bearer 请求头，或用 AccessKey 签名</p>
-        <p class="small mb-2">返回结构：<code>{"success": true, "data": {"logs": [...], "count": N, "next_since": "..."}}</code></p>
-        <p class="small mb-2">在另一台 AIDBM 的接口对接中心新建任务：认证类型选 Bearer Token，JSONPath 填 <code>$.data.logs[*]</code></p>
+        <p class="small mb-2">鉴权：请求头 <code>Authorization: Bearer &lt;Token&gt;</code>（在「API 令牌」创建）</p>
+        <p class="small mb-2">拉取返回：<code>{"success": true, "data": {"logs": [...], "count": N, "next_since": "..."}}</code>，零参数调用自动从上次位置续传</p>
+        <p class="small mb-2">在日志平台建采集任务：方法 GET、地址填上面的拉取地址、JSONPath 填 <code>$.data.logs[*]</code>、定时执行即可</p>
         <p class="small text-muted mb-0">日志写入时已脱敏（口令/密钥被掩码），可安全外发</p>
       </div>
     </div>
@@ -336,5 +336,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="/static/js/integration.js?v=2026112501"></script>
+<script src="/static/js/integration.js?v=2026112601"></script>
 {% endblock %}

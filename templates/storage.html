@@ -354,11 +354,24 @@
               <div class="col-md-6">
                 <label class="form-label">Endpoint *</label>
                 <input type="text" class="form-control font-code" id="st_endpoint_s3"
-                       placeholder="minio.example.com:9000 或 s3.amazonaws.com">
+                       placeholder="http://192.168.1.10:9000 或 s3.amazonaws.com">
+                <div class="form-text">
+                  内网自建 MinIO 多为 HTTP，请写成 <code>http://host:9000</code>；
+                  公网 S3 留空协议走 HTTPS。协议也可用下方「传输协议」开关指定。
+                </div>
               </div>
               <div class="col-md-6">
                 <label class="form-label">Region</label>
                 <input type="text" class="form-control" id="st_region" placeholder="us-east-1 或留空">
+              </div>
+              <div class="col-md-6">
+                <label class="form-label">传输协议</label>
+                <select class="form-select" id="st_s3_scheme">
+                  <option value="auto">自动（按 Endpoint 前缀，未写则 HTTPS）</option>
+                  <option value="https">HTTPS（加密，公网/云对象存储）</option>
+                  <option value="http">HTTP（明文，内网自建 MinIO 常用）</option>
+                </select>
+                <div class="form-text">选择 HTTP 等价于让平台不走 TLS；连接测试会按此协议真实握手。</div>
               </div>
               <div class="col-md-6">
                 <label class="form-label">Access Key</label>
@@ -402,9 +415,10 @@
                 </select>
               </div>
               <div class="col-md-6">
-                <div class="form-check mt-4">
-                  <input class="form-check-input" type="checkbox" id="st_insecure">
-                  <label class="form-check-label" for="st_insecure">跳过 TLS 校验</label>
+                <label class="form-label">连不上怎么办</label>
+                <div class="form-text mt-0 pt-2">
+                  连接测试失败时，平台会自动试一次 HTTP 并给出提示；
+                  确认协议与端口后保存即可。内网对象存储通常是 <code>http://</code> + 9000 端口。
                 </div>
               </div>
             </div>

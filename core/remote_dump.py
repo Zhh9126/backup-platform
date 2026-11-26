@@ -465,11 +465,16 @@ def _connect(ssh_host: dict):
                            private_key=ssh_host.get("private_key") or "")
 
 
-def remote_exec_capture(ssh_host: dict, shell: str, timeout: int = 1800) -> dict:
+def remote_exec_capture(ssh_host: dict, shell: str, timeout: int = 1800,
+                        idle_timeout: int = 0) -> dict:
     """在远端执行一条 shell 命令，捕获 stdout/stderr/returncode。
 
     供 plugin_installer 远端安装/验证复用。shell 会被 _wrap_login 包裹
     （bash -lc），保证加载 /etc/profile 后 PATH 可用。
+
+    idle_timeout: 数据流空闲超时（秒，0=不限）。命令把产物写远端文件、
+    stdout/stderr 长时间无输出时（如 tar 读阻塞在 FIFO/网络挂载），
+    用于快速判定卡死而不是干等满 timeout。stderr 心跳可刷新空闲计时。
 
     返回: {"returncode": int, "stdout": str, "stderr": str}
     """
@@ -479,7 +484,8 @@ def remote_exec_capture(ssh_host: dict, shell: str, timeout: int = 1800) -> dict
     try:
         client = _connect(ssh_host)
         out, err, rc = _ssh_exec_pipe(
-            client, _wrap_login(shell), timeout=timeout)
+            client, _wrap_login(shell), timeout=timeout,
+            idle_timeout=idle_timeout)
         stdout = out.decode("utf-8", "replace") if isinstance(out, bytes) else str(out or "")
         return {"returncode": rc, "stdout": stdout, "stderr": err or ""}
     except Exception as e:
@@ -865,6 +871,20 @@ def _resolve_remote_bin(client, tool: str, extra_paths: str = None) -> str | Non
         # 通用自部署目录
         "/usr/local/*/bin /data/*/bin /data/*/*/bin /app/*/bin"
     )
+    # config.TOOL_DIRS_LINUX 里声明的额外目录：此前该配置**从未被读取**，
+    # 而达梦等目录在这里另写了一份硬编码，导致"改了配置不生效"。
+    # 现在以配置为增量补充（默认值与下面硬编码一致，故行为不变）。
+    try:
+        import config as _cfg
+        _extra_dirs = set()
+        for _dirs in (getattr(_cfg, "TOOL_DIRS_LINUX", {}) or {}).values():
+            for _d in (_dirs or []):
+                if _d:
+                    _extra_dirs.add(str(_d))
+        if _extra_dirs:
+            common_dirs = common_dirs + " " + " ".join(sorted(_extra_dirs))
+    except Exception:  # noqa: BLE001 - 配置不可用不影响工具发现
+        pass
     # 单条命令：先 command -v，再用 find 兜底（find 只在声明过的候选目录中找，
     # 绝不硬编码任何单一安装路径 —— 全部以 glob/枚举动态发现）
     tp = extra_paths or ""

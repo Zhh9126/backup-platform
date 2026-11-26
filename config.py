@@ -225,8 +225,12 @@ CLONE_AUTO_APPROVE = os.environ.get("CLONE_AUTO_APPROVE", "true").lower() != "fa
 SCHEDULER_ENABLED = os.environ.get("SCHEDULER_ENABLED", "true").lower() == "true"
 
 # ---------- 保留策略默认值 ----------
-DEFAULT_RETENTION_DAYS = int(os.environ.get("DEFAULT_RETENTION_DAYS", "30"))
-DEFAULT_RETENTION_COUNT = int(os.environ.get("DEFAULT_RETENTION_COUNT", "50"))
+# 全局默认保留策略（任务自身未配置 retention_days/retention_count 时生效）。
+# 默认 0 = 不清理——与历史行为一致，避免升级后"突然按 30 天删掉老备份"。
+# 需要统一保留时设环境变量 DEFAULT_RETENTION_DAYS / DEFAULT_RETENTION_COUNT。
+# （2026-11-27 修复：该配置此前只定义、清理引擎从不读取，属"配了不生效"）
+DEFAULT_RETENTION_DAYS = int(os.environ.get("DEFAULT_RETENTION_DAYS", "0"))
+DEFAULT_RETENTION_COUNT = int(os.environ.get("DEFAULT_RETENTION_COUNT", "0"))
 COMPRESS_BY_DEFAULT = os.environ.get("COMPRESS_BY_DEFAULT", "true").lower() == "true"
 
 # ---------- 支持的数据库类型 ----------
@@ -332,13 +336,10 @@ NOTIFY_DEFAULTS = {
     "channels": [],  # [{"type":"webhook|dingtalk|wechat|feishu|email", ...}]
 }
 
-# ---------- 远程存储默认 ----------
-REMOTE_DEFAULTS = {
-    "type": "local",           # local | sftp
-    "sftp_host": "", "sftp_port": 22,
-    "sftp_user": "", "sftp_password": "", "sftp_key": "",
-    "sftp_path": "/backups",
-}
+# ---------- 远程存储默认已移除 ----------
+# 2026-11-27 审计：REMOTE_DEFAULTS 全仓库零引用（远端落点统一由
+# storage_targets 表 + pool_chains 管理），保留只会让读者以为"这里能配远端"，
+# 实际改了不起任何作用。已删除。
 
 # ---------- 准 CDP 实时备份（Phase RT） ----------
 # 总开关：关闭后 RtSupervisor 不抢锁、不起 worker，平台其余功能不受影响
@@ -382,9 +383,11 @@ RT_PG_CREATE_SLOT = os.environ.get("RT_PG_CREATE_SLOT", "true").lower() == "true
 RT_ALLOW_SIMULATED_FALLBACK = (
     os.environ.get("RT_ALLOW_SIMULATED_FALLBACK", "false").lower() == "true")
 
-# 上云聚合（缓解对象存储写放大）
+# 上云聚合（缓解对象存储写放大）：bundle 大小上限，repo.py 真实使用。
 RT_UPLOAD_BATCH_MB = int(os.environ.get("RT_UPLOAD_BATCH_MB", "64"))
-RT_UPLOAD_INTERVAL_MIN = int(os.environ.get("RT_UPLOAD_INTERVAL_MIN", "15"))
+# 注：RT_UPLOAD_INTERVAL_MIN 已于 2026-11-27 移除——审计确认"按间隔把日志段
+# 聚合上传到对象存储"这一功能并未实现（journal.mark_uploaded 无调用方），
+# 保留配置只会让人误以为已经开启上云聚合。
 
 # ========== AI 智能助手（自然语言 Agent）执行策略 ==========
 # auto（默认）：按风险分级授权——备份、快速巡检等低风险操作由用户自然语言指令直接执行，

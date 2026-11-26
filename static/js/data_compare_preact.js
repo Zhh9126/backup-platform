@@ -296,9 +296,27 @@ function TaskModal({ state, onSave, onClose }) {
                 <div class="col-md-3">
                   <label class="form-label">类型 *</label>
                   <select class="form-select" value=${f[side + "_db_type"]} onChange=${set(side + "_db_type")}>
-                    <option value="mysql">MySQL / MariaDB</option>
-                    <option value="postgresql">PostgreSQL / Kingbase</option>
-                    <option value="oracle">Oracle</option>
+                    <optgroup label="MySQL 协议族">
+                      <option value="mysql">MySQL</option>
+                      <option value="mariadb">MariaDB</option>
+                      <option value="tidb">TiDB</option>
+                      <option value="oceanbase">OceanBase（MySQL 租户）</option>
+                    </optgroup>
+                    <optgroup label="PostgreSQL 协议族">
+                      <option value="postgresql">PostgreSQL</option>
+                      <option value="kingbase">金仓 KingbaseES</option>
+                      <option value="opengauss">openGauss</option>
+                      <option value="panwei">磐维 PanWeiDB</option>
+                      <option value="highgo">瀚高 HighGo</option>
+                      <option value="uxdb">优炫 UXDB</option>
+                    </optgroup>
+                    <optgroup label="Oracle 协议族">
+                      <option value="oracle">Oracle</option>
+                      <option value="dameng">达梦 DM8</option>
+                    </optgroup>
+                    <optgroup label="Microsoft SQL Server">
+                      <option value="sqlserver">SQL Server</option>
+                    </optgroup>
                   </select>
                 </div>
                 <div class="col-md-3">

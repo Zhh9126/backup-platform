@@ -3172,6 +3172,15 @@ def verify_api_token(token: str) -> Optional[dict]:
     return row
 
 
+def update_api_token_watermark(token_id: int, since) -> None:
+    """记录 Token 的日志拉取水位（GET /api/v1/logs 自动续传用）。"""
+    try:
+        db.execute("UPDATE api_tokens SET last_since=? WHERE id=?",
+                   (str(since or ""), int(token_id)))
+    except Exception:
+        pass
+
+
 # ------------------------- 虚拟机备份（core/vm） -------------------------
 _VM_HV_FIELDS = ["name", "provider", "endpoint", "username", "password",
                  "token_id", "token_secret", "verify_ssl", "extra_config",

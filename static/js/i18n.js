@@ -2057,6 +2057,37 @@ window.I18N = (function () {
   });
 
   Object.assign(EN, { "点击\"一键安装\"即可在服务端拉取并安装，过程可在弹窗中查看日志": "Click Install to fetch and install server-side; logs visible in the dialog" });
+  /* ===== 接口对接简化 + OS 备份列表（2026-11-26） ===== */
+  Object.assign(EN, {
+    "一个地址同时支持「拉」与「推」，任何带 Token 的系统都能对接：": "One endpoint supports both pull and push — any system with a Token can integrate:",
+    "鉴权：请求头": "Auth: request header",
+    "（在「API 令牌」创建）": " (create one under \"API Tokens\")",
+    "拉取返回：": "Pull response: ",
+    "，零参数调用自动从上次位置续传": "; zero-parameter calls auto-resume from the last position",
+    "在日志平台建采集任务：方法 GET、地址填上面的拉取地址、JSONPath 填": "Create a collection task in your log platform: method GET, endpoint above, JSONPath ",
+    "、定时执行即可": ", then schedule it to run periodically",
+    "极简地址：GET 拉取（水位自动续传）/ POST 推送，可选 since 与 limit 参数显式控制": "Simple endpoint: GET to pull (auto-resume from watermark) / POST to push; optional since and limit parameters for explicit control",
+    "【拉取】": "[Pull] ",
+    "【推送】": "[Push] ",
+    "零参数即可：自动从上次位置续传（每个 Token 独立水位）": "No parameters needed: auto-resumes from the last position (independent watermark per Token)",
+    "可选参数：?since=水位&limit=条数&level=ERROR&q=关键词": "Optional: ?since=<watermark>&limit=<n>&level=ERROR&q=<keyword>",
+    "去重统计加载中…": "Loading dedup stats…",
+    "去重：逻辑": "Dedup: logical",
+    "节省": "saves",
+    "块": "chunks",
+    "释放": "freed",
+    "压实": "Compact",
+    "压实回收孤儿块（快照已删除的块）": "Compact and reclaim orphan chunks (removed from snapshots)",
+    "压实完成：回收": "Compacted: reclaimed",
+    "压实失败": "Compact failed",
+    "受保护": "Protected",
+    "已标记为受保护：该主机将禁止作为恢复/演练目标（防误恢复覆盖生产数据）": "Marked as protected: this host cannot be used as a restore/drill target (prevents accidental overwrite of production data)",
+    "已解除保护：恢复/演练可以此主机为目标": "Protection removed: this host can be used as a restore/drill target again",
+    "克隆库拉起位置。Oracle 建议直接填数据库服务器（经 Agent 或 SSH 通道，用服务器自带 impdp，平台零安装、免平台侧客户端）；填本机则平台侧需有 Oracle 客户端与本地实例。": "Where the clone is provisioned. For Oracle, use the database server (via Agent or SSH channel, importing with the server's own impdp — zero install, no client needed on the platform). Using localhost requires Oracle client and a local instance on the platform.",
+    "常见失败「imp 客户端不可用 / impdp 客户端不可用」= 克隆落在平台本机执行且平台侧没有 Oracle 客户端。处置（按推荐顺序）：① 为数据库服务器启用 Agent（免 SSH，克隆用服务器自带工具）；② 在「纳管主机」登记服务器 SSH；③ 在平台侧装 Instant Client 并配置工具路径。": "Common failure \"imp/impdp client unavailable\" = the clone runs on the platform host without an Oracle client. Fixes (in order of preference): (1) enable Agent on the database server (no SSH needed, uses server-side tools); (2) register the server under Managed Hosts via SSH; (3) install Instant Client on the platform and configure the tool path.",
+    "平台侧安装 Oracle Instant Client（impdp/imp/sqlplus）+ 本机有 Oracle 实例承载 CLONE_N schema（不推荐，优先选数据库服务器）": "Install Oracle Instant Client (impdp/imp/sqlplus) on the platform + a local Oracle instance to host the CLONE_N schema (not recommended — prefer the database server)",
+    "服务器已启用 Agent（推荐，免 SSH）或已纳管 SSH，impdp 由平台在服务器侧自动解析（服务器自带工具，零安装）": "Agent enabled on the server (recommended, no SSH) or SSH registered; impdp is auto-resolved on the server side (server's own tools, zero install)"
+  });
   /* ===== v3 页面全量覆盖（2026-10-12 自动生成，勿手改） ===== */
   Object.assign(EN, {
     "&lt;该路径&gt;/&lt;数据库类型&gt;/&lt;任务ID_任务名&gt;/": "&lt;path&gt;/&lt;db-type&gt;/&lt;task-id_task-name&gt;/",
@@ -5449,6 +5480,40 @@ window.I18N = (function () {
     "克隆库拉起位置。Oracle 建议直接填数据库服务器（走 SSH 用服务器自带 impdp，平台零安装）；填本机则平台侧需有 Oracle 客户端与本地实例。": "Where the clone DB is launched. For Oracle fill in the database server directly (SSH with the server's own impdp, zero install on the platform); the localhost option requires an Oracle client and a local instance on the platform.",
     "申请时间": "Requested at",
     "留空 = 当前登录用户": "Leave blank = current user",
+  });
+
+  // 存储管理：对象存储传输协议（HTTP/HTTPS）与连接排障文案
+  Object.assign(EN, {
+    "传输协议": "Transport protocol",
+    "自动（按 Endpoint 前缀，未写则 HTTPS）": "Auto (from the Endpoint prefix; HTTPS if omitted)",
+    "HTTPS（加密，公网/云对象存储）": "HTTPS (encrypted, public cloud object storage)",
+    "HTTP（明文，内网自建 MinIO 常用）": "HTTP (plaintext, common for self-hosted MinIO)",
+    "选择 HTTP 等价于让平台不走 TLS；连接测试会按此协议真实握手。": "Choosing HTTP means no TLS is used; the connection test handshakes with the selected protocol.",
+    "http://192.168.1.10:9000 或 s3.amazonaws.com": "http://192.168.1.10:9000 or s3.amazonaws.com",
+    "内网自建 MinIO 多为 HTTP，请写成": "Self-hosted MinIO is usually HTTP; write the endpoint as",
+    "；\n                  公网 S3 留空协议走 HTTPS。协议也可用下方「传输协议」开关指定。": "; for public S3 omit the scheme to use HTTPS. You can also pick the protocol in the Transport protocol selector below.",
+    "连不上怎么办": "If it cannot connect",
+    "连接测试失败时，平台会自动试一次 HTTP 并给出提示；\n                  确认协议与端口后保存即可。内网对象存储通常是": "When the test fails, the platform retries once over HTTP and reports the result; verify the protocol and port, then save. Internal object storage is usually",
+    "+ 9000 端口。": "with port 9000.",
+  });
+
+  // Agent 安装命令（Linux systemd / Windows 计划任务）
+  Object.assign(EN, {
+    "安装命令": "Install command",
+    "生成手工安装命令：Linux(systemd) / Windows(计划任务)": "Generate manual install command: Linux (systemd) / Windows (scheduled task)",
+  });
+
+  // 自动刷新开关（列表 / 定时任务数据）
+  Object.assign(EN, {
+    "自动刷新（每 30 秒；打开弹窗时自动暂停）": "Auto refresh (every 30s; paused while a dialog is open)",
+    "自动刷新": "Auto refresh",
+    "已暂停": "Paused",
+  });
+
+  // 侧边栏：克隆库（VDB）入口——此前页面存在但全站无链接
+  Object.assign(EN, {
+    "克隆库": "Clone DBs",
+    "克隆库（VDB）：已拉起的隔离克隆实例、连接串与快照回滚": "Clone DBs (VDB): running isolated clones, connection strings and snapshot rollback",
   });
 
   return {

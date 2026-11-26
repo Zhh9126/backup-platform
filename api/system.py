@@ -1134,8 +1134,38 @@ def sched_reload():
 
 
 @api_bp.route("/logs", methods=["GET"])
-@login_required
 def logs():
+    """日志查询（双模式，2026-11-26 接口简化）。
+
+    - 外部拉取模式（Bearer/X-API-Token）：水位续传契约
+      {"success": true, "data": {"logs", "count", "next_since"}}，
+      零参数按 Token 水位自动续传（GET /api/v1/logs 即可，无需占位符）。
+    - 会话模式：日志页数据源响应不变（鉴权由 API 全局安全钩子兜底，
+      钩子已要求已登录或持有效令牌，故不再重复装饰 login_required，
+      否则纯 Token 调用会被会话闸误拦）。
+    """
+    try:
+        from auth import _extract_bearer_token
+        trow = models.verify_api_token(_extract_bearer_token())
+    except Exception:
+        trow = None
+    if trow:
+        from core import integration as _integration
+        explicit = str(request.args.get("since") or request.args.get("since_id") or "").strip()
+        since = explicit
+        try:
+            nlimit = int(request.args.get("limit") or 500)
+        except (TypeError, ValueError):
+            nlimit = 500
+        if not since:
+            since = str(trow.get("last_since") or "").strip()
+        data = _integration.log_source(
+            since=since, level=str(request.args.get("level") or "").strip(),
+            keyword=str(request.args.get("q") or "").strip(), limit=nlimit)
+        if not explicit:
+            # 显式 since 由调用方掌控水位；零参数模式成功后自动推进
+            models.update_api_token_watermark(trow["id"], data.get("next_since") or since)
+        return jsonify({"success": True, "data": data})
     limit = min(int(request.args.get("limit", 200)), 1000)
     level = (request.args.get("level") or "").strip().upper()
     source = (request.args.get("source") or "").strip()
@@ -1540,7 +1570,8 @@ def api_create_token():
     name = (data.get("name") or "").strip()
     if not name:
         return jsonify({"error": "令牌名称必填"}), 400
-    plain = models.create_api_token(name, created_by=session.get("user") or "system")
+    from auth import current_operator
+    plain = models.create_api_token(name, created_by=current_operator())
     return jsonify({"success": True, "token": plain,
                     "warning": "令牌明文仅此一次展示，请立即保存；平台仅存哈希"}), 201
 

@@ -134,6 +134,18 @@ def oracle_system_schema(name: str) -> bool:
         return True
     return any(n.startswith(p) for p in ORACLE_SYSTEM_SCHEMA_PREFIXES)
 
+# ---- 协议兼容家族（2026-11-27）----
+# 信创库/分布式库大多与四大方言同协议。把它们并入原生直连，才能走
+# 「平台侧零安装客户端」通道；此前只认主库型，用户选 highgo/tidb 时
+# 数据对比/同步会直接报「暂不支持直连类型」，功能等于没做。
+_PG_PROTOCOL = ("postgresql", "kingbase", "opengauss", "panwei", "highgo", "uxdb")
+_MYSQL_PROTOCOL = ("mysql", "mariadb", "tidb", "oceanbase")
+
+for _t in ("highgo", "uxdb"):
+    NATIVE_CONFIG.setdefault(_t, dict(NATIVE_CONFIG["postgresql"]))
+for _t in ("tidb", "oceanbase"):
+    NATIVE_CONFIG.setdefault(_t, dict(NATIVE_CONFIG["mysql"]))
+
 NATIVE_DB_TYPES = tuple(NATIVE_CONFIG.keys())
 
 
@@ -216,10 +228,11 @@ def _probe_driver(db_type: str) -> Tuple[bool, str, str]:
 
 def _import_driver(db_type: str):
     """按 db_type 惰性导入原生驱动模块。"""
-    if db_type in ("mysql", "mariadb"):
+    if db_type in _MYSQL_PROTOCOL:
+        # MySQL 协议：MySQL/MariaDB/TiDB/OceanBase(MySQL 租户)
         import pymysql
         return pymysql
-    if db_type == "postgresql":
+    if db_type in ("postgresql", "highgo", "uxdb"):
         import psycopg2
         return psycopg2
     if db_type == "kingbase":
@@ -270,7 +283,7 @@ def connect(db_type, host, port, db, user, password, timeout=10):
         raise DriverUnavailable(
             f"{db_type} 原生驱动不可用: {_driver_hint(db_type, e)}") from e
 
-    if db_type in ("mysql", "mariadb"):
+    if db_type in _MYSQL_PROTOCOL:
         try:
             return mod.connect(
                 host=host, port=port or 3306, user=user or "", password=password or "",
@@ -279,7 +292,7 @@ def connect(db_type, host, port, db, user, password, timeout=10):
         except Exception as e:
             last_err = e
 
-    elif db_type in ("postgresql", "kingbase", "opengauss", "panwei"):
+    elif db_type in _PG_PROTOCOL:
         dbname = db or NATIVE_CONFIG[db_type]["default_db"] or "postgres"
         try:
             conn = mod.connect(

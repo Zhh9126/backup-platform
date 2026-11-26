@@ -1272,8 +1272,16 @@ class DamengEngine(BackupEngine):
 
         client = remote_dump._connect(ssh_host)
         ts = self._timestamp()
-        remote_tmp = "{0}/dm_verify_{1}".format(
-            remote_dump.task_stage_dir(self.task), ts)
+        # dmrman CHECK BACKUPSET 不接受 /tmp 下的备份集目录（2026-11-27 170
+        # 实测：/tmp/... 恒报 SBT[-127] 无效的备份集目录 + MML[-10001]
+        # 设置第三方MM属性失败；同内容移到达梦 OS 用户家目录即校验通过）。
+        # 物理深度校验统一放在达梦用户 HOME 下，逻辑校验沿用原暂存目录。
+        _dm_user = self._resolve_check_user(ssh_host)
+        if backup_path.endswith(".tar.gz"):
+            remote_tmp = "/home/{0}/.aidbm_dm_verify_{1}".format(_dm_user, ts)
+        else:
+            remote_tmp = "{0}/dm_verify_{1}".format(
+                remote_dump.task_stage_dir(self.task), ts)
         try:
             if backup_path.endswith(".dmp"):
                 return self._verify_logical_remote(client, ssh_host, record,
@@ -1369,7 +1377,10 @@ class DamengEngine(BackupEngine):
                          "无法执行 CHECK BACKUPSET 深度校验"))
         ts = self._timestamp()
         remote_pkg = "{0}/{1}.tar.gz".format(remote_tmp, ts)
-        unpack_dir = "{0}/unpack".format(remote_tmp)
+        # 备份集必须直接位于校验目录内（与 dmrman 自身产出的备份集同构）。
+        # 2026-11-27 170 实测：多一层 `unpack/` 子目录时，dmrman 报
+        # RMAN[-8273] 无效的备份集目录；同文件直接放校验目录即校验通过。
+        unpack_dir = remote_tmp
         try:
             _ssh_exec_pipe(client, remote_dump._wrap_login(
                 f"mkdir -p {unpack_dir} && chown {_dm_os_user} {remote_tmp} {unpack_dir}"),
@@ -1383,6 +1394,11 @@ class DamengEngine(BackupEngine):
                                 message="校验产物推送远端失败: " + str(e)[:200])
         out, _e, rc = _ssh_exec_pipe(client, remote_dump._wrap_login(
             f"tar xzf {remote_pkg} -C {unpack_dir} && "
+            # 解包产物属主是执行用户（root），dmrman 以达梦 OS 用户运行会
+            # 读不到备份片，报 SBT[-127] 无效的备份集目录（2026-11-27 170
+            # 实测：产物结构正常但 CHECK BACKUPSET 恒失败）——解包后必须
+            # 递归改属主。
+            f"chown -R {_dm_os_user} {unpack_dir} && "
             f"find {unpack_dir} -type f \\( -name '*.meta' -o -name '*.bak' \\) "
             f"| head -3"), timeout=600)
         listing = ((out.decode("utf-8", "replace")

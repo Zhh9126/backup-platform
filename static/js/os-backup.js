@@ -30,7 +30,7 @@
     }catch(e){}
   }
   function render(){
-    if(!rows.length){$("osRows").innerHTML="<tr><td colspan=\"10\">"+T("暂无操作系统备份记录")+"</td></tr>";return;}
+    if(!rows.length){$("osRows").innerHTML="<tr><td colspan=\"13\">"+T("暂无操作系统备份记录")+"</td></tr>";return;}
     $("osRows").innerHTML=rows.map(function(x,i){
       const running=x.status==="running";
       const prog=running?'<div class="small text-muted">'+T("已处理")+" "+(x.progress_files||0)+" "+T("个文件")+" · "+size(x.progress_bytes||0)+"</div>":"";
@@ -38,9 +38,13 @@
       const kind=x.kind==="restore"?'<span class="badge bg-light text-dark border">'+T("恢复")+"</span>":'<span class="badge bg-light text-dark border">'+T("备份")+"</span>";
       const act=(x.status==="success"&&x.archive_path)?'<button class="btn btn-sm btn-outline-primary" data-os="'+i+'">'+T("恢复")+"</button>":'<span class="text-muted small">-</span>';
       const ck=x.checksum?'<code class="small">'+esc(String(x.checksum).slice(0,12))+"</code>":'<span class="text-muted small">-</span>';
+      const host=x.host_key?esc(x.host_key):T("本机");
       return "<tr>"+
-        "<td>"+kind+" "+esc(x.label)+"</td>"+
-        '<td class="small"><code class="small d-inline-block text-truncate" style="max-width:190px" title="'+esc(x.source_root||"-")+'">'+esc(x.source_root||"-")+"</code></td>"+
+        "<td>"+(i+1)+"</td>"+
+        "<td>"+kind+"</td>"+
+        "<td>"+esc(x.label)+"</td>"+
+        '<td class="small">'+host+"</td>"+
+        '<td class="small"><code class="small d-inline-block text-truncate" style="max-width:170px" title="'+esc(x.source_root||"-")+'">'+esc(x.source_root||"-")+"</code></td>"+
         "<td>"+badge(x.status)+prog+err+"</td>"+
         '<td class="small">'+esc(tm(x.started_at||x.created_at))+"</td>"+
         '<td class="small">'+esc(x.finished_at?tm(x.finished_at):"-")+"</td>"+

@@ -418,6 +418,44 @@ def api_test_target(target_id):
         return jsonify({"ok": False, "message": str(e)})
 
 
+@api_bp.route("/storage/targets/<int:target_id>/dedup-stats", methods=["GET"])
+@login_required
+def api_storage_dedup_stats(target_id):
+    """去重仓库统计：逻辑占用 vs 物理占用（真实节省率）。
+
+    注意函数名不可与 api/dedup.py 的 api_dedup_stats 同名（Flask endpoint
+    按函数名注册，蓝图双前缀注册时同名即冲突）。
+    """
+    row = db.query_one("SELECT * FROM storage_targets WHERE id=?", (target_id,))
+    if not row:
+        return jsonify({"error": "存储目标不存在"}), 404
+    if (row["type"] or "").lower() != "dedup":
+        return jsonify({"error": "该存储目标不是去重仓库类型"}), 400
+    try:
+        from core.dedup_repo import DedupRepo
+        stats = DedupRepo(row["endpoint"] or "").stats()
+        return jsonify({"ok": True, "stats": stats})
+    except Exception as exc:
+        return jsonify({"error": str(exc)[:300]}), 400
+
+
+@api_bp.route("/storage/targets/<int:target_id>/dedup-gc", methods=["POST"])
+@login_required
+def api_storage_dedup_gc(target_id):
+    """去重仓库压实回收：删除孤儿块（快照已不引用），重写 bundle。"""
+    row = db.query_one("SELECT * FROM storage_targets WHERE id=?", (target_id,))
+    if not row:
+        return jsonify({"error": "存储目标不存在"}), 404
+    if (row["type"] or "").lower() != "dedup":
+        return jsonify({"error": "该存储目标不是去重仓库类型"}), 400
+    try:
+        from core.dedup_repo import DedupRepo
+        result = DedupRepo(row["endpoint"] or "").gc()
+        return jsonify({"ok": True, "result": result})
+    except Exception as exc:
+        return jsonify({"error": str(exc)[:300]}), 400
+
+
 @api_bp.route("/storage/targets/<int:target_id>/default", methods=["POST"])
 @login_required
 def api_set_default(target_id):

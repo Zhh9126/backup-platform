@@ -64,12 +64,20 @@ def delete_host(host_id):
 @api_bp.route("/hosts/<int:host_id>/protect", methods=["POST"])
 @login_required
 def protect_host(host_id):
-    """资源受保护标记（P0-2）：受保护主机禁止作为恢复/复制/演练目标。"""
+    """资源受保护标记（P0-2）：受保护主机禁止作为恢复/复制/演练目标。
+
+    body.protected 显式 true/false=按值设置；缺省=切换（按钮 toggle 语义）。
+    2026-11-26 修复：此前只认显式值、前端传空 body 恒设 False——点「保护」
+    等于静默解除，表现为"点了没反应"。
+    """
     data = request.get_json(silent=True) or {}
-    if not ssh_hosts.set_protected(host_id, bool(data.get("protected")),
-                                   data.get("note") or ""):
+    if "protected" in data:
+        want = bool(data.get("protected"))
+    else:
+        want = not bool(ssh_hosts.is_protected(host_id))    # 切换
+    if not ssh_hosts.set_protected(host_id, want, data.get("note") or ""):
         return jsonify({"error": "主机不存在"}), 404
-    return jsonify({"ok": True, "protected": bool(data.get("protected"))})
+    return jsonify({"ok": True, "protected": want})
 
 
 @api_bp.route("/hosts/<int:host_id>/test", methods=["POST"])

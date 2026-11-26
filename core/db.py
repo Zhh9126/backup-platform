@@ -57,6 +57,11 @@ _ACTIVE = {"backend": (config.META_BACKEND or {}).get("backend", "sqlite"),
 _MYSQL_RESERVED = {
     "key", "usage", "order", "group", "condition", "rows", "rank", "groups",
     "system", "default", "values", "option", "interval", "type", "zones",
+    # 2026-11-27 迁移实测补入：backup_objects.schema 直接被 MySQL 当关键字，
+    # 建表报 1064 语法错误。下面是一批常见的「列名撞保留字」候选。
+    "schema", "database", "table", "column", "index", "source", "limit",
+    "like", "desc", "asc", "match", "partition", "lock", "mode", "offset",
+    "window", "end", "read", "write", "share", "release", "signal",
 }
 
 
@@ -90,6 +95,49 @@ def _is_dup_error(exc: Exception) -> bool:
     msg = str(exc).lower()
     return ("already exists" in msg or "duplicate" in msg
             or "已存在" in msg)
+
+
+def _is_create_index(stmt: str) -> bool:
+    """语句是否为建索引（MySQL 上这类语句差异多，失败只影响性能）。"""
+    return bool(re.search(r"(?is)^\s*CREATE\s+(?:UNIQUE\s+)?INDEX\b", stmt or ""))
+
+
+def _fix_index_prefix_cursor(cur, stmt: str, err: Exception) -> bool:
+    """MySQL 的 CREATE INDEX 若索引 TEXT 列会报 1170：给该列加前缀长度重试。
+
+    用「报错驱动」而不是静态分析：索引与表定义可能分散在不同 SQL 段落，
+    静态分析拿不到完整列类型（实测漏过 category / scanned_at 等多列）。
+    """
+    try:
+        msg = str(err)
+        if "used in key specification" not in msg:
+            return False
+        if not re.search(r"(?is)CREATE\s+(?:UNIQUE\s+)?INDEX", stmt):
+            return False
+        m = re.search(r"column '([^']+)' used in key", msg)
+        if not m:
+            return False
+        col = m.group(1)
+        # 列名可能已被加反引号（`category`），此时 \b 单词边界不成立，
+        # 不能再依赖 \b —— 直接匹配可选的成对反引号（2026-11-27 实测漏修）。
+        pat = re.compile(r"(?i)(`?%s`?)(\s*(?:ASC|DESC)?)(?=\s*[,)])"
+                         % re.escape(col))
+        new = pat.sub(lambda mm: mm.group(1) + "(191)" + mm.group(2), stmt, count=1)
+        if new == stmt:
+            return False
+        cur.execute(new)
+        conn = getattr(cur, "connection", None)
+        if conn is not None:
+            conn.commit()
+        return True
+    except Exception:  # noqa: BLE001
+        try:
+            conn = getattr(cur, "connection", None)
+            if conn is not None:
+                conn.rollback()
+        except Exception:  # noqa: BLE001
+            pass
+        return False
 
 
 # ---- 表名 -> 主键列 映射（解析 SCHEMA，供 PG RETURNING 取自增 id） ----
@@ -173,7 +221,35 @@ class _MetaCursor:
                 if pk:
                     sql2 = sql2.rstrip().rstrip(";") + f" RETURNING {pk}"
                     returning = True
-        self._cur.execute(sql2, args)
+        try:
+            self._cur.execute(sql2, args)
+        except Exception as _exc:  # noqa: BLE001
+            # DDL 幂等：补丁式 CREATE INDEX / ALTER 重复执行在 MySQL 上会报
+            # 1061 "Duplicate key name"、PG 上 42P07；语义上等价于「已就绪」，
+            # 不应让启动/迁移失败（此前只有 executescript 路径容忍）。
+            if is_ddl and _is_dup_error(_exc):
+                # 必须补提交：跳过下面的 is_ddl 提交分支会导致 ALTER 的加列
+                # 没落库，后续查询报 "column ... does not exist"（实测回归）
+                try:
+                    self._conn._raw.commit()
+                except Exception:  # noqa: BLE001
+                    pass
+                return self
+            # MySQL：CREATE INDEX 引用 TEXT 列 → 加前缀长度后就地重试；
+            # 仍建不起来则跳过该索引（索引只影响查询性能，不应阻断建库/迁移），
+            # 但必须留下日志，不能静默丢掉。
+            if (is_ddl and self._conn._backend == "mysql"
+                    and _is_create_index(sql2)):
+                if not _fix_index_prefix_cursor(self._cur, sql2, _exc):
+                    logging.getLogger(__name__).warning(
+                        "[db] MySQL 索引未建立（已跳过，仅影响性能）: %s",
+                        sql2.strip().splitlines()[0][:120])
+                try:
+                    self._conn._raw.commit()
+                except Exception:  # noqa: BLE001
+                    pass
+                return self
+            raise
         if returning:
             row = self._cur.fetchone()
             self.lastrowid = row[0] if row else None
@@ -244,8 +320,18 @@ class _MetaConn:
                 self._raw.commit()
             except Exception as e:
                 self._raw.rollback()
-                if not _is_dup_error(e):
-                    raise
+                if _is_dup_error(e):
+                    continue
+                # MySQL 不允许在 TEXT 列上直接建索引（1170）。索引是性能优化，
+                # 不能因为一条 CREATE INDEX 让整库建表失败（迁移会直接卡住）。
+                # 先尝试给该列加前缀长度重试，仍不行则记日志跳过。
+                if _fix_index_prefix_cursor(cur, stmt, e):
+                    continue
+                if _is_create_index(stmt):
+                    logging.getLogger(__name__).warning("[db] MySQL 索引建不起来（已跳过，仅影响性能）: %s",
+                                stmt.strip().splitlines()[0][:120])
+                    continue
+                raise
             finally:
                 try:
                     cur.close()
@@ -305,6 +391,78 @@ def open_backend_conn(cfg: dict) -> _MetaConn:
     raise ValueError(f"不支持的元数据库后端: {backend}")
 
 
+# MySQL 不允许 TEXT/BLOB 带字面量默认值（Error 1101）。列名含这些语义词的
+# 视为长文本：去掉 DEFAULT 与 NOT NULL（严格模式下省略列会报错，改为允许 NULL）；
+# 其余短字段转 VARCHAR(255) 保留原默认值语义。
+_SHORT_DEFAULT_HINTS = ("mode", "status", "type", "flag", "enabled", "level",
+                        "kind", "algo", "policy", "role", "label", "state",
+                        "category", "class", "code", "source")
+_LONG_TEXT_HINTS = ("msg", "message", "detail", "log", "desc", "content",
+                    "data", "sql", "script", "json", "path", "cmd", "out",
+                    "err", "body", "text", "note", "hint", "reason", "summary",
+                    "manifest", "stack", "trace", "result", "payload")
+
+
+def _fix_mysql_text_defaults(out: str) -> str:
+    """把 ``TEXT DEFAULT 'x'`` 改成 MySQL 合法写法（否则整表建不出来）。"""
+    pat = re.compile(r"(?i)\bTEXT((?:\s+NOT\s+NULL)?)\s+DEFAULT\s+'([^']*)'")
+
+    def _repl(m):
+        col_part = out[max(0, m.start() - 40):m.start()]
+        col_name = ""
+        hit = re.findall(r"([A-Za-z_][A-Za-z0-9_]*)`?\s*$", col_part)
+        if hit:
+            col_name = hit[-1].lower()
+        val = m.group(2)
+        # 只有「默认值很短 + 列名是枚举/模式词」才敢降级成 VARCHAR（保留默认值）；
+        # 其余一律保持 TEXT 去默认 —— 否则 precheck 这种 JSON 长文本会被
+        # VARCHAR(255) 截断（2026-11-27 实测 1406 Data too long）。
+        enum_like = (len(val) <= 16
+                     and any(h in col_name for h in _SHORT_DEFAULT_HINTS))
+        if any(h in col_name for h in _LONG_TEXT_HINTS) or not enum_like:
+            return "TEXT"
+        return "VARCHAR(255)" + m.group(1) + " DEFAULT '" + val + "'"
+
+    out = pat.sub(_repl, out)
+    # TEXT 也不能用 CURRENT_TIMESTAMP 作默认值（MySQL 只允许 TIMESTAMP/DATETIME，
+    # 否则报 1067 Invalid default value）。时间戳列本就该是 DATETIME。
+    pat2 = re.compile(r"(?i)\bTEXT((?:\s+NOT\s+NULL)?)\s+DEFAULT\s+"
+                      r"(CURRENT_TIMESTAMP(?:\(\d*\))?)")
+    # 不能转成 DATETIME：源库存的是 ISO8601 带时区字符串
+    # （2026-11-14T03:08:14+08:00），DATETIME 列会 1292 Incorrect datetime value。
+    # 保留为长文本、只去掉 MySQL 不接受的默认值，数据与读取语义完全不变。
+    return pat2.sub(lambda m: "LONGTEXT", out)
+
+
+def _fix_mysql_text_index(out: str) -> str:
+    """MySQL 要求索引列有长度：TEXT 列参与主键/唯一约束会报 1170
+    "BLOB/TEXT column used in key specification without a key length"。
+
+    三类写法都要覆盖（SQLite 全都允许）：
+    1. 行内 ``col TEXT UNIQUE``
+    2. 行内 ``col TEXT PRIMARY KEY``
+    3. 表级 ``UNIQUE(a, b)`` / ``PRIMARY KEY (a)`` —— 先收集列名再回改列定义
+    统一降为 ``VARCHAR(191)``（utf8mb4 下 191*4=764 < 767 字节，兼容 MySQL 5.7
+    的旧索引长度限制）。
+    """
+    col_re = r"\b`?[A-Za-z_][A-Za-z0-9_]*`?\s+"
+    # 1、2：行内约束
+    inline = re.compile(r"(?i)(%s)TEXT((?:\s+NOT\s+NULL)?)(\s+(?:UNIQUE|PRIMARY\s+KEY)\b)"
+                        % col_re)
+    out = inline.sub(lambda m: m.group(1) + "VARCHAR(191)" + m.group(2) + m.group(3), out)
+    # 3：表级约束里的列名
+    idx_cols = set()
+    for m in re.finditer(r"(?i)(?:PRIMARY\s+KEY|UNIQUE)\s*\(([^)]*)\)", out):
+        for c in m.group(1).split(","):
+            c = c.strip().strip("`\"[] ")
+            if c and re.match(r"^[A-Za-z_][A-Za-z0-9_]*$", c):
+                idx_cols.add(c)
+    for c in idx_cols:
+        out = re.sub(r"(?i)(\b`?%s`?\s+)TEXT\b" % re.escape(c),
+                     r"\1VARCHAR(191)", out)
+    return out
+
+
 def _translate_schema_ddl(schema_sql: str, backend: str) -> str:
     """把 SQLite DDL 翻译为目标后端 DDL。同时把新见到的表主键并入 _TABLE_PK
     （init_schema 里有多段内联 DDL，同样要支持 PG RETURNING 取自增 id）。"""
@@ -318,17 +476,249 @@ def _translate_schema_ddl(schema_sql: str, backend: str) -> str:
                                  "INT PRIMARY KEY AUTO_INCREMENT")
         # MySQL 不支持 CREATE INDEX IF NOT EXISTS：去掉 IF NOT EXISTS，
         # 重复执行由 executescript 的容错（Duplicate key name）兜住。
-        out = re.sub(r"CREATE INDEX IF NOT EXISTS", "CREATE INDEX", out, flags=re.I)
+        # SQLite 的 INTEGER 是 64 位，MySQL 的 INT 只有 32 位：字节数/毫秒时间戳
+        # 这类大值列（quota_bytes DEFAULT 214748364800）会直接 1067 建不出来。
+        out = re.sub(r"(?i)\bINTEGER\b", "BIGINT", out)
+        # 容忍空格差异与 UNIQUE 修饰：MySQL 不支持 CREATE [UNIQUE] INDEX IF NOT EXISTS
+        out = re.sub(r"(?i)(CREATE\s+(?:UNIQUE\s+)?INDEX\s+)IF\s+NOT\s+EXISTS\s+",
+                     r"\1", out)
         # MySQL 保留字列名加反引号（仅处理行首列定义与索引列引用）
-        out = re.sub(r"(?m)^(\s*)(\w+)(\s+(?:INTEGER|TEXT|INT)\b)",
-                     lambda m: f"{m.group(1)}`{m.group(2)}`{m.group(3)}" if m.group(2).lower() in _MYSQL_RESERVED else m.group(0),
-                     out)
-        out = re.sub(r"(?m)(CREATE INDEX \w+ ON \w+)\(([^)]*)\)",
-                     lambda m: m.group(1) + "(" + ",".join(
-                         f"`{c.strip()}`" if c.strip().lower() in _MYSQL_RESERVED else c.strip()
-                         for c in m.group(2).split(",")) + ")", out)
+        # MySQL 下给**所有列名**统一加反引号：保留字逐个人工维护永远补不全
+        # （实测依次撞上 schema / key / databases），而 MySQL 允许任意列名加
+        # 反引号。仅作用于「列名 + 类型」形态，不会误伤 PRIMARY KEY(...) 等约束。
+        _col_type = (r"(INTEGER|INT|BIGINT|TEXT|BLOB|REAL|NUMERIC|BOOLEAN|"
+                     r"DATETIME|TIMESTAMP|VARCHAR|CHAR|DOUBLE|FLOAT|DECIMAL)")
+        # 注意 lookbehind 必须包含 "("：紧跟 CREATE TABLE ( 的**第一列**若撞
+        # 保留字（backup_objects.schema），只匹配行首/逗号会漏掉（单测已固化）。
+        _col_pat = re.compile(
+            r"(?m)((?<=[,(])|^)(\s*)(`?)([A-Za-z_][A-Za-z0-9_]*)"
+            r"(`?)(\s+)" + _col_type)
+
+        def _col_repl(m):
+            return "%s%s`%s`%s%s" % (m.group(1), m.group(2), m.group(4),
+                                     m.group(6), m.group(7))
+
+        out = _col_pat.sub(_col_repl, out)
+
+        # 表级约束 UNIQUE(a,b) / PRIMARY KEY(a) 里的列名同样要加反引号，
+        # 否则撞保留字（databases）会 1064 整表建不出来。
+        def _constraint_cols(m):
+            head, cols = m.group(1), m.group(2)
+            parts = []
+            for raw_col in cols.split(","):
+                t = raw_col.strip()
+                mm = re.match(r"(?i)^`?([A-Za-z_][A-Za-z0-9_]*)`?(.*)$", t)
+                if mm:
+                    parts.append("`%s`%s" % (mm.group(1), mm.group(2)))
+                else:
+                    parts.append(t)
+            return head + "(" + ", ".join(parts) + ")"
+
+        out = re.sub(r"(?is)(\b(?:UNIQUE|PRIMARY\s+KEY)\s*)\(([^)]*)\)",
+                     _constraint_cols, out)
+        def _idx_cols(m):
+            head, cols = m.group(1), m.group(2)
+            parts = []
+            for raw_col in cols.split(","):
+                t = raw_col.strip()
+                mm = re.match(r"(?i)^`?([A-Za-z_][A-Za-z0-9_]*)`?(.*)$", t)
+                if not mm:
+                    parts.append(t)
+                    continue
+                tail = mm.group(2).strip()
+                # 索引列同样统一加反引号（databases/source 等撞保留字会 1064）；
+                # 已带前缀长度的 (191) 直接贴紧，ASC/DESC 用空格隔开。
+                if tail.startswith("("):
+                    parts.append("`%s`%s" % (mm.group(1), tail))
+                else:
+                    parts.append("`%s`%s" % (mm.group(1),
+                                              (" " + tail) if tail else ""))
+            return head + "(" + ", ".join(parts) + ")"
+
+        out = re.sub(
+            r"(?is)(CREATE\s+(?:UNIQUE\s+)?INDEX\s+\w+\s+ON\s+\w+)\s*\(([^)]*)\)",
+            _idx_cols, out)
+        # TEXT 带字面量默认值在 MySQL 上直接建表失败（Error 1101），必须改写
+        out = _fix_mysql_text_defaults(out)
+        # TEXT 列参与行内 UNIQUE 索引时 MySQL 要求长度（Error 1170）
+        out = _fix_mysql_text_index(out)
+        # 独立 CREATE INDEX 引用 TEXT 列同样报 1170 → 加前缀长度
+        out = _fix_mysql_index_statements(out)
+        # MySQL 的 TEXT 上限 64KB，而 SQLite 的 TEXT 几乎无上限：预检结果这类
+        # JSON 列实测超过 64KB 直接 1406 Data too long（数据搬不过去）。
+        # 统一提升为 LONGTEXT（4GB），保证「源库能存的目标库也能存」。
+        out = re.sub(r"(?i)\bTEXT\b", "LONGTEXT", out)
         return out
     return schema_sql
+
+
+def _try_mysql_index_prefix(conn, stmt: str, err: Exception) -> bool:
+    """MySQL 的 CREATE INDEX 若索引 TEXT 列会报 1170。
+
+    先给该列加前缀长度重试（时间戳/短字段语义不变）；仍失败则放弃该索引
+    并记日志——索引缺失只影响查询性能，不该阻断整个元数据库迁移。
+    """
+    try:
+        if getattr(conn, "_conn", None) is None:
+            return False
+        if getattr(conn._conn, "_backend", "") != "mysql":
+            return False
+        msg = str(err)
+        if "used in key specification" not in msg:
+            return False
+        if not stmt.lstrip().upper().startswith("CREATE INDEX"):
+            return False
+        m = re.search(r"column '([^']+)' used in key", msg)
+        if not m:
+            return False
+        col = m.group(1)
+        pat = re.compile(r"(?i)(\b`?%s`?\b)(\s*(?:ASC|DESC)?)(?=\s*[,)])"
+                         % re.escape(col))
+        new = pat.sub(lambda mm: mm.group(1) + "(191)" + mm.group(2), stmt, count=1)
+        if new == stmt:
+            return False
+        cur = conn._raw.cursor()
+        try:
+            cur.execute(new)
+            conn._raw.commit()
+            return True
+        except Exception:  # noqa: BLE001
+            try:
+                conn._raw.rollback()
+            except Exception:  # noqa: BLE001
+                pass
+            return False
+        finally:
+            try:
+                cur.close()
+            except Exception:  # noqa: BLE001
+                pass
+    except Exception:  # noqa: BLE001
+        return False
+
+
+def _fix_mysql_index_statements(schema: str) -> str:
+    """给引用 TEXT 列的 ``CREATE INDEX`` 加前缀长度（MySQL 报 1170）。
+
+    列定义在 CREATE TABLE 里，索引在另一条语句里，靠错误信息逐句修不了——
+    这里在**整段 SCHEMA** 上做：某列在 schema 中被定义为 TEXT，则索引中
+    该列写作 ``col(191)``。前缀长度只影响索引选择性（性能），不改数据语义；
+    对时间戳这类固定短串列完全等价。
+    """
+    idx = re.compile(
+        r"(?is)(\bCREATE\s+(?:UNIQUE\s+)?INDEX\s+(?:IF\s+NOT\s+EXISTS\s+)?"
+        r"\w+\s+ON\s+\w+\s*)\(([^)]*)\)")
+
+    def _repl(m):
+        head, cols = m.group(1), m.group(2)
+        out_cols = []
+        for raw_col in cols.split(","):
+            s = raw_col.strip()
+            name = re.sub(r"(?i)\s+(ASC|DESC)$", "", s).strip("`\"[] ")
+            is_text = bool(name) and "(" not in s and re.search(
+                r"(?i)\b`?%s`?\s+TEXT\b" % re.escape(name), schema)
+            if is_text:
+                tail = re.sub(r"(?is)^.*?\b%s\b" % re.escape(name), "", s)
+                # 列名可能带反引号，替换后残留的 ` 必须去掉，否则拼出
+                # "`col`(191)` DESC" 这种非法片段（实测 1064）
+                tail = tail.replace("`", "").strip()
+                out_cols.append("`%s`(191)%s" % (name, (" " + tail) if tail else ""))
+            else:
+                out_cols.append(s)
+        return head + "(" + ", ".join(out_cols) + ")"
+
+    return idx.sub(_repl, schema)
+
+
+def _repair_mysql_ddl(ddl: str, err: str) -> tuple:
+    """按 MySQL 的报错自动修正 DDL，返回 (新DDL, 是否修正过)。
+
+    为什么用「报错驱动」而不是一次性静态转换：MySQL 的方言限制分散在
+    索引长度、默认值合法性、保留字等多处，静态规则永远补不全（实测
+    修完 TEXT 默认值又冒出 1170 索引长度、1067 非法默认值）。直接读
+    MySQL 的错误信息做定点修正，定点且不会误伤其他语句。
+    """
+    m = re.search(r"column '([^']+)' used in key specification", err)
+    if m:
+        col = m.group(1)
+        # 同样不做行首锚定：该列可能出现在表级 UNIQUE(...)/PRIMARY KEY(...) 中
+        pat = re.compile(r"(?i)(\b`?%s`?\s+)TEXT\b" % re.escape(col))
+        new = pat.sub(r"\1VARCHAR(191)", ddl, count=1)
+        return new, new != ddl
+    m = re.search(r"Invalid default value for '([^']+)'", err)
+    if m:
+        col = m.group(1)
+        pat = re.compile(
+            r"(?im)(`?%s`?\s+[A-Za-z]+(?:\(\d+\))?)(?:\s+NOT\s+NULL)?"
+            r"\s+DEFAULT\s+[^,\n]+" % re.escape(col))
+        new = pat.sub(r"\1", ddl, count=1)
+        return new, new != ddl
+    return ddl, False
+
+
+def clone_schema_from_sqlite(src_conn, dst_conn, dst_backend: str) -> tuple:
+    """按源 SQLite 的**实际表结构**在目标库建表（幂等）。返回 (created, failed)。
+
+    为什么需要：部分表（runbooks / task_execution_queue / dr_sites /
+    dr_inspections / dr_failover_candidates）的建表语句分散在业务模块里，
+    模块被导入时才执行；迁移工具只调 init_schema，目标库就会缺这些表，
+    切过去后对应功能直接报表不存在（2026-11-27 实测：6 张表缺失，迁移
+    校验直接失败）。以源库结构为准补齐，保证「源库有什么表，目标库就有
+    什么表」，不依赖各模块的建表时机。
+    """
+    created, failed = [], []
+    # 每条 DDL 独立事务：PG 里某条建表失败后事务会进入 aborted 状态，
+    # 后续语句全部报 "current transaction is aborted"，真实原因被掩盖，
+    # 且会导致剩余 37 张表连锁失败（2026-11-27 实测）。
+    raw_dst = getattr(dst_conn, "_raw", dst_conn)
+    try:
+        if hasattr(raw_dst, "autocommit"):
+            raw_dst.autocommit = True      # 建表阶段保持自动提交，失败不污染后续
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        rows = src_conn.execute(
+            "SELECT name, sql FROM sqlite_master WHERE type='table' "
+            "AND name NOT LIKE 'sqlite_%'").fetchall()
+    except Exception as exc:  # noqa: BLE001
+        return created, [("*", "读取源库结构失败: %s" % str(exc)[:100])]
+    for row in rows:
+        try:
+            name, sql = row[0], row[1]
+        except Exception:  # noqa: BLE001
+            continue
+        if not sql:
+            continue
+        ddl = _translate_schema_ddl(sql, dst_backend)
+        ok, last_msg = False, ""
+        for _attempt in range(6):
+            try:
+                dst_conn.execute(ddl)
+                dst_conn.commit()
+                ok = True
+                break
+            except Exception as exc:  # noqa: BLE001
+                msg = str(exc)
+                low = msg.lower()
+                if "already exists" in low or "duplicate" in low:
+                    ok = True               # 已存在 = 目标已就绪（幂等）
+                    break
+                last_msg = msg
+                if dst_backend == "mysql":
+                    ddl2, fixed = _repair_mysql_ddl(ddl, msg)
+                    if fixed:
+                        ddl = ddl2          # 按报错定点修正后重试
+                        continue
+                try:
+                    dst_conn.rollback()
+                except Exception:  # noqa: BLE001
+                    pass
+                break
+        if ok:
+            created.append(name)
+        else:
+            failed.append((name, last_msg[:140]))
+    return created, failed
 
 
 def switch_backend(cfg: dict, persist: bool = True) -> None:
@@ -556,6 +946,7 @@ CREATE TABLE IF NOT EXISTS backup_records (
     verified      INTEGER DEFAULT 0,
     verify_msg    TEXT,
     storage_tier  TEXT DEFAULT 'local',          -- local | minio | s3 | multi
+    remote_copies TEXT,                          -- 远端副本清单(JSON)：[{target_id,type,name,object_key,size,checksum,at}]
     locked        INTEGER DEFAULT 0,             -- 保留锁定（不可变备份）
     locked_at     TEXT,
     retention_until TEXT,                        -- 锁到期时间（到期前禁止删除）
@@ -1027,6 +1418,7 @@ CREATE TABLE IF NOT EXISTS api_tokens (
     created_by    TEXT,
     created_at    TEXT,
     last_used_at  TEXT,
+    last_since    TEXT DEFAULT '',           -- /api/v1/logs 拉取水位（每 Token 独立，自动续传）
     revoked       INTEGER DEFAULT 0
 );
 
@@ -1749,6 +2141,11 @@ def init_schema(conn=None, backend: str = None, close_conn: bool = None) -> None
                 conn.execute("ALTER TABLE clone_requests ADD COLUMN purpose TEXT DEFAULT 'test'")
             except Exception:
                 pass  # 列已存在
+            # 迁移（接口对接简化）：Token 级日志拉取水位（GET /api/v1/logs 自动续传）
+            try:
+                conn.execute("ALTER TABLE api_tokens ADD COLUMN last_since TEXT DEFAULT ''")
+            except Exception:
+                pass  # 列已存在
             try:
                 if backend == "sqlite":
                     # SQLite 无法 DROP 约束 → 检测单列唯一索引并重建表
@@ -1860,6 +2257,12 @@ def init_schema(conn=None, backend: str = None, close_conn: bool = None) -> None
             # 迁移：storage_tier 列
             try:
                 conn.execute("ALTER TABLE backup_records ADD COLUMN storage_tier TEXT DEFAULT 'local'")
+            except Exception:
+                pass
+            # 迁移：远端副本清单（JSON）。本地产物被清理后，恢复可据此从对象
+            # 存储/NAS 回取——此前只记 storage_tier 名字，取不回也追溯不到键名。
+            try:
+                conn.execute("ALTER TABLE backup_records ADD COLUMN remote_copies TEXT")
             except Exception:
                 pass
             # 迁移：分块压缩存储清单（产物被 GC 后可由此回填还原）
@@ -1990,9 +2393,23 @@ def init_schema(conn=None, backend: str = None, close_conn: bool = None) -> None
                     "last_summary TEXT, "                    # JSON {new,changed,deleted,bytes}
                     "manifest TEXT, "                        # 上轮指纹清单 JSON（diff 基线）
                     "last_error TEXT, "
+                    # 捕获方式：poll=平台定时扫指纹；event=Agent inotify 事件流
+                    # （真正的 CDC 语义，间隔内的每次变更都有记录）
+                    "mode TEXT DEFAULT 'poll', "
+                    "watch_seq INTEGER DEFAULT 0, "          # 事件流已消费位点
+                    "watch_epoch INTEGER DEFAULT 0, "        # Agent 监听会话标识（重启即变）
                     "created_at TEXT, updated_at TEXT)")
             except Exception:
                 pass
+            # 迁移：文件同步捕获方式与事件位点（老库补列）
+            for _col, _def in (("mode", "TEXT DEFAULT 'poll'"),
+                               ("watch_seq", "INTEGER DEFAULT 0"),
+                               ("watch_epoch", "INTEGER DEFAULT 0")):
+                try:
+                    conn.execute(
+                        "ALTER TABLE file_sync_tasks ADD COLUMN %s %s" % (_col, _def))
+                except Exception:
+                    pass
             # 迁移：AI 工作负载保护计划（跨层一致性组，七层状态模型）
             try:
                 conn.execute(

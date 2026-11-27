@@ -2465,7 +2465,7 @@ def _start_remote_dump(client, sftp, spec: dict, stage: str, sh_path: str,
 def _sftp_pull_incremental(sftp, remote_path: str, rc_path: str, local_path: str,
                            meta: dict, p: dict, label: str = "",
                            rate_kbps: int = 0, has_rc: bool = True,
-                           stable_secs: float = None) -> int:
+                           stable_secs: float = None, tee_writer=None) -> int:
     """按 offset 增量拉取远端文件：边导出边传，中断后从断点继续。
 
     has_rc: 远端是否有「完成标记」（rc 文件）。逻辑备份产物由 dump 脚本写 rc；
@@ -2550,6 +2550,9 @@ def _sftp_pull_incremental(sftp, remote_path: str, rc_path: str, local_path: str
                         if not chunk:
                             break
                         lf.write(chunk)
+                        if tee_writer is not None:
+                            # 边拉边切块入池：与写本地文件同一份字节，零二次读盘
+                            tee_writer.write(chunk)
                         offset += len(chunk)
                         idle_since = _t.time()
                         # 平台侧限速（KB/s）：按"应耗时"补 sleep，不依赖远端 pv。
@@ -3019,7 +3022,8 @@ def sftp_pull_resumable(client, remote_path: str, local_path: str, *,
                         task: dict, key: str = "", db_type: str = "fixed",
                         host_key: str = "", has_rc: bool = False,
                         rc_path: str = "", stable_secs: float = None,
-                        label: str = "", min_size: int = 0) -> dict:
+                        label: str = "", min_size: int = 0,
+                        tee_writer=None) -> dict:
     """固定产物的断点续传拉回（中断后从已传字节继续，**不重跑备份**）。
 
     has_rc=True 时按 rc 标记判定结束（逻辑备份形态），否则按 stable_secs 判定。
@@ -3028,6 +3032,9 @@ def sftp_pull_resumable(client, remote_path: str, local_path: str, *,
     """
     p = transfer_params(task)
     resume = bool(p.get("resume"))
+    if tee_writer is not None:
+        # 流式入池时切块依赖完整字节流（缺前缀 → 块边界全错），因此必须整趟重拉
+        resume = False
     os.makedirs(os.path.dirname(local_path) or ".", exist_ok=True)
     part_path = _resume_part_path(local_path, task, db_type, key=key)
     meta = _meta_read(part_path) if resume else {}
@@ -3084,7 +3091,8 @@ def sftp_pull_resumable(client, remote_path: str, local_path: str, *,
             _sftp_pull_incremental(
                 sftp, remote_path, rc_path, part_path, meta, p,
                 label=label or db_type, rate_kbps=int(p.get("rate_kbps") or 0),
-                has_rc=bool(has_rc), stable_secs=stable_secs)
+                has_rc=bool(has_rc), stable_secs=stable_secs,
+                tee_writer=tee_writer)
             size = os.path.getsize(part_path)
             if int(sftp.stat(remote_path).st_size) != size or not _sftp_prefix_matches(
                     sftp, remote_path, part_path, size):
@@ -3202,6 +3210,121 @@ def sftp_pull_files_parallel(ssh_host: dict, items: list, *,
             i, path, size = fu.result()
             out[i] = (path, size)
     return out
+
+
+class StreamDumpUnsupported(RuntimeError):
+    """该库型 / 产物形态暂不支持流式直采（调用方回退普通通道并如实提示）。"""
+
+
+def remote_db_dump_stream_to_file(task: dict, ssh_host: dict, db_type: str,
+                                  final_path: str, compress: int = 0,
+                                  extra_args: str = "", tee_writer=None,
+                                  timeout: int = 7200) -> dict:
+    """远端 dump 的 stdout **直连**平台文件（可同时 tee 入去重池）。
+
+    与 ``remote_db_dump_to_file`` 的差别：不再「远端先落 stage、平台再增量拉回」，
+    而是 ``mysqldump ... | zstd`` 直接流到平台——**被备份主机不产生任何中间
+    文件**（旧通道把完整产物写进客户机 /tmp，大库直接把客户端磁盘打满）。
+
+    代价：流式产物无法从中间续传（压缩流丢前缀即损坏），断连只能整趟重传。
+
+    返回 dict(path, size, compressed, fmt, suffix, sha256, resumed=False, streamed=True)。
+    """
+    _dt = (db_type or "").lower()
+    _mysql_family = _dt in ("mysql", "mariadb", "tidb", "oceanbase")
+    _pg_family = _dt in ("postgresql", "kingbase", "opengauss", "panwei",
+                         "highgo", "uxdb")
+    if not (_mysql_family or _pg_family):
+        raise StreamDumpUnsupported(
+            "流式直采暂不支持 %s（MySQL 系 / PG 系之外请用普通通道）" % db_type)
+    if _pg_family:
+        # PG 系：_pg_family_dump_shell 返回的 shell 本身就是把产物写到 stdout
+        # （-Fd 分支在远端收尾成 tar 流），直接接 SSH 流即可。
+        _client, _shell, _fmt = _pg_family_dump_shell(task, ssh_host, _dt, compress)
+        if not _shell or _fmt != "single":
+            raise StreamDumpUnsupported("该 PG 导出形态（%s）不支持流式直采" % _fmt)
+        from core.engines.file import _ssh_exec_pipe_to_file
+        _part = str(final_path) + ".part"
+        r = _ssh_exec_pipe_to_file(
+            _client, _wrap_login(_shell), _part, timeout=timeout, resume=False,
+            tee_writer=tee_writer, label="%s 流式直采" % _PG_FAMILY_TOOLING[_dt]["label"])
+        if int(r.get("rc") or 0) != 0:
+            if tee_writer is not None:
+                try:
+                    tee_writer.abort(RuntimeError("dump rc=%s" % r.get("rc")))
+                except Exception:
+                    pass
+            try:
+                os.unlink(_part)
+            except OSError:
+                pass
+            raise RuntimeError("远程 %s 失败(rc=%s): %s" % (
+                _PG_FAMILY_TOOLING[_dt]["label"], r.get("rc"),
+                str(r.get("err") or "").strip()[-400:]))
+        if tee_writer is not None:
+            tee_writer.finish()
+        os.replace(_part, final_path)
+        return {"path": final_path, "size": os.path.getsize(final_path),
+                "compressed": True, "fmt": "single", "suffix": "",
+                "resumed": False, "streamed": True,
+                "sha256": db.sha256_file(final_path)}
+    client = _connect(ssh_host)
+    sftp = client.open_sftp()
+    cnf_local = tempfile.mktemp(suffix=".cnf")
+    user = task.get("username") or "root"
+    pw = db.decrypt_secret(task.get("password") or "")
+    fd = os.open(cnf_local, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "wb") as f:
+        f.write(("[client]\nuser=%s\npassword=%s\n" % (user, pw)).encode("utf-8"))
+    remote_cnf = "/tmp/bk_rdump.cnf"
+    part = str(final_path) + ".part"
+    try:
+        sftp.put(cnf_local, remote_cnf)
+        try:
+            sftp.chmod(remote_cnf, 0o600)
+        except Exception:
+            pass
+        mysqldump_bin = _resolve_mysql_dump_bin(client, task, remote_cnf)
+        spec = _build_mysql_dump_shell(client, task, ssh_host, mysqldump_bin,
+                                       remote_cnf, compress, extra_args)
+        if spec.get("fmt") != "single" or not spec.get("shell"):
+            raise StreamDumpUnsupported("全实例（逐库 tar）产物不支持流式直采")
+        from core.engines.file import _ssh_exec_pipe_to_file
+        r = _ssh_exec_pipe_to_file(
+            client, _wrap_login(spec["shell"]), part, timeout=timeout,
+            resume=False, tee_writer=tee_writer, label="mysqldump 流式直采")
+        if int(r.get("rc") or 0) != 0:
+            if tee_writer is not None:
+                try:
+                    tee_writer.abort(RuntimeError("mysqldump rc=%s" % r.get("rc")))
+                except Exception:
+                    pass
+            try:
+                os.unlink(part)
+            except OSError:
+                pass
+            raise RuntimeError("远程 mysqldump 失败(rc=%s): %s" % (
+                r.get("rc"), str(r.get("err") or "").strip()[-400:]))
+        if tee_writer is not None:
+            tee_writer.finish()      # 池入库必须成功，否则本次备份判失败
+        os.replace(part, final_path)
+        return {"path": final_path, "size": os.path.getsize(final_path),
+                "compressed": bool(spec.get("enable")), "fmt": "single",
+                "suffix": spec.get("suffix") or "", "resumed": False,
+                "streamed": True, "sha256": db.sha256_file(final_path)}
+    finally:
+        try:
+            sftp.remove(remote_cnf)
+        except Exception:
+            pass
+        try:
+            os.remove(cnf_local)
+        except OSError:
+            pass
+        try:
+            sftp.close()
+        except Exception:
+            pass
 
 
 def _remote_mysql_dump_to_file(task: dict, ssh_host: dict, final_path: str,
@@ -3345,7 +3468,8 @@ def _remote_mysql_dump_to_file(task: dict, ssh_host: dict, final_path: str,
 
 def _remote_stage_pull_to_file(client, ssh_host: dict, task: dict, shell: str,
                                final_path: str, *, label: str, stage_key: str,
-                               min_size: int = 1, reuse_hours: float = 24.0) -> dict:
+                               min_size: int = 1, reuse_hours: float = 24.0,
+                               tee_writer=None) -> dict:
     """通用「远端 shell stdout → stage 落盘 → 断点续传拉回」通道。
 
     所有远端 dump（PG 系/Redis/MongoDB/MySQL 等同构）的通用三能力底座：
@@ -3410,11 +3534,32 @@ def _remote_stage_pull_to_file(client, ssh_host: dict, task: dict, shell: str,
     else:
         _rm_remote(err_file)
 
-    res = sftp_pull_resumable(
-        client, stage, final_path, task=task,
-        key=stage_key, db_type="fixed",
-        host_key=(ssh_host or {}).get("host_key", ""),
-        has_rc=False, label=label, min_size=min_size)
+    if tee_writer is not None:
+        # 流式直采（2026-11-27）：`cat stage` 直接流进平台，边收边切块写入去重池。
+        # 注意 tee 必须收到**完整字节流**（切块依赖前缀），所以这里不用本地断点续传；
+        # 断点续传落在池侧块边界上（A 类通道已有），中断则整趟重拉。
+        from core.engines.file import _ssh_exec_pipe_to_file
+        _tp = transfer_params(task)
+        _r = _ssh_exec_pipe_to_file(
+            client, "cat %s" % shlex.quote(stage), final_path,
+            timeout=_tp["cmd_timeout"], resume=False,
+            tee_writer=tee_writer, label=label)
+        if int(_r.get("rc") or 0) != 0:
+            raise RuntimeError("拉取远端产物失败(rc=%s): %s"
+                               % (_r.get("rc"),
+                                  str(_r.get("err") or "").strip()[-400:]))
+        _size = os.path.getsize(final_path) if os.path.exists(final_path) else 0
+        if _size < int(min_size or 1):
+            raise RuntimeError("远端产物为空或过小（%d 字节）" % _size)
+        res = {"path": final_path, "size": _size,
+               "sha256": _r.get("sha256") or "", "resumed": False,
+               "streamed": True}
+    else:
+        res = sftp_pull_resumable(
+            client, stage, final_path, task=task,
+            key=stage_key, db_type="fixed",
+            host_key=(ssh_host or {}).get("host_key", ""),
+            has_rc=False, label=label, min_size=min_size)
     # 拉回成功后清 stage 残件：下次备份源可能已变化，防续到过期数据
     _rm_remote(stage, rc_file, err_file)
     res["dumped"] = dumped
@@ -3422,9 +3567,68 @@ def _remote_stage_pull_to_file(client, ssh_host: dict, task: dict, shell: str,
     return res
 
 
+# 这些库型由各自引擎/上层通道自行处理流式（stdout 直出或引擎内建 tee），
+# 统一入口不再自建 tee，避免同一产物入库两次
+_STREAM_OWNED_BY_ENGINE = {
+    "mysql", "mariadb", "tidb", "oceanbase",
+    "postgresql", "kingbase", "opengauss", "panwei", "highgo", "uxdb",
+}
+
+
+def _task_extra(task: dict) -> dict:
+    """宽松解析任务 extra_options（调用方可能传 dict 或 JSON 字符串）。"""
+    import json as _json
+    raw = (task or {}).get("extra_options")
+    if isinstance(raw, dict):
+        return raw
+    try:
+        return _json.loads(raw or "{}") or {}
+    except Exception:
+        return {}
+
+
+
+def pull_artifact_streaming(client, remote_path: str, local_path: str, *,
+                            task: dict, label: str = "", key: str = "",
+                            db_type: str = "fixed", host_key: str = "",
+                            has_rc: bool = False, rc_path: str = "",
+                            stable_secs: float = None, min_size: int = 0) -> dict:
+    """拉取远端固定产物，**同时**流式切块写入去重池（2026-11-27）。
+
+    适用所有"远端工具必须先把产物写成文件"的通道：Oracle expdp .dmp /
+    达梦 .dmp / SQLServer .bak / xtrabackup 目录 tar / VM 导出文件。
+    与旧路径的差别：不再"拉成完整本地文件 → 备份完成后再整份搬进池"，
+    而是拉取循环里同一份字节直接切块入池；入池失败会让备份失败（不静默）。
+
+    返回底层结果 + ``pool_copy``（未开启流式直采时不含该键）。
+    """
+    from core import stream_pool as _sp
+    extra = _task_extra(task)
+    tee, _pname = _sp.pool_tee_for_task(
+        task, extra, os.path.basename(local_path), logging.getLogger(__name__))
+    try:
+        res = sftp_pull_resumable(
+            client, remote_path, local_path, task=task, key=key,
+            db_type=db_type, host_key=host_key, has_rc=has_rc,
+            rc_path=rc_path, stable_secs=stable_secs, label=label,
+            min_size=min_size, tee_writer=tee)
+    except BaseException:
+        if tee is not None:
+            try:
+                tee.abort()
+            except Exception:
+                pass
+        raise
+    if tee is not None:
+        snap = tee.finish()
+        res["pool_copy"] = _sp.snapshot_pool_copy(tee, res.get("sha256") or "")
+        res["pool_copy"]["snapshot_id"] = snap.get("id")
+        res["streamed"] = True
+    return res
+
 def remote_db_dump_to_file(task: dict, ssh_host: dict, db_type: str, final_path: str,
                            compress: int = 0, extra_args: str = "",
-                           resume: bool = True) -> dict:
+                           resume: bool = True, tee_writer=None) -> dict:
     """统一入口：把远端 dump **直接落盘**到 final_path（内存恒定，可断点续传）。
 
     与旧 remote_db_dump 的差别：不再把整个产物（可能 10GB）攒在内存里再写盘。
@@ -3433,6 +3637,38 @@ def remote_db_dump_to_file(task: dict, ssh_host: dict, db_type: str, final_path:
     其余类型保持 bytes 回退。
     返回 dict(path, size, compressed, fmt, suffix, sha256, resumed, dumped)。
     """
+    # 2026-11-27 流式直采统一挂载点：未自建 tee 的库型（Oracle/达梦/SQLServer/
+    # MongoDB/Redis/Neo4j/向量库…）在这里自动获得「边拉边切块入池」，引擎侧
+    # 无需逐个改造；MySQL 系与 PG 系由各自通道处理（避免入库两次）。
+    from core import stream_pool as _sp
+    _extra = _task_extra(task)
+    _own_tee = False
+    _tee = tee_writer
+    if (_tee is None and str(db_type or "").lower() not in _STREAM_OWNED_BY_ENGINE
+            and _sp.stream_enabled(_extra)):
+        _tee, _pname = _sp.pool_tee_for_task(
+            task, _extra, os.path.basename(final_path),
+            logging.getLogger(__name__))
+        _own_tee = _tee is not None
+    try:
+        res = _remote_db_dump_dispatch(task, ssh_host, db_type, final_path,
+                                       compress, extra_args, resume, _tee)
+    except BaseException:
+        if _own_tee and _tee is not None:
+            try:
+                _tee.abort()
+            except Exception:
+                pass
+        raise
+    if _own_tee and _tee is not None:
+        snap = _tee.finish()        # 入池失败必须让备份失败，不能默默只留本地
+        res["pool_copy"] = _sp.snapshot_pool_copy(_tee, res.get("sha256") or "")
+        res["pool_copy"]["snapshot_id"] = snap.get("id")
+    return res
+
+
+def _remote_db_dump_dispatch(task, ssh_host, db_type, final_path, compress,
+                             extra_args, resume, _tee) -> dict:
     if (db_type or "").lower() in ("mysql", "mariadb", "tidb", "oceanbase"):
         return _remote_mysql_dump_to_file(task, ssh_host, final_path, compress,
                                           extra_args, resume)
@@ -3441,7 +3677,7 @@ def remote_db_dump_to_file(task: dict, ssh_host: dict, db_type: str, final_path:
         res = _remote_stage_pull_to_file(
             client, ssh_host, task, shell, final_path,
             label=_PG_FAMILY_TOOLING[db_type]["label"] + " 逻辑导出",
-            stage_key=f"dump_{db_type}")
+            stage_key=f"dump_{db_type}", tee_writer=_tee)
         res["compressed"] = bool(compress) and fmt == "single"
         res["fmt"] = fmt
         res["suffix"] = ""
@@ -3450,7 +3686,7 @@ def remote_db_dump_to_file(task: dict, ssh_host: dict, db_type: str, final_path:
         client, shell = _remote_redis_dump_shell(task, ssh_host)
         res = _remote_stage_pull_to_file(
             client, ssh_host, task, shell, final_path,
-            label="Redis RDB 导出", stage_key="dump_redis")
+            label="Redis RDB 导出", stage_key="dump_redis", tee_writer=_tee)
         res["compressed"] = False
         res["fmt"] = "single"
         res["suffix"] = ""
@@ -3459,7 +3695,7 @@ def remote_db_dump_to_file(task: dict, ssh_host: dict, db_type: str, final_path:
         client, shell, compressed = _remote_mongodb_dump_shell(task, ssh_host, compress)
         res = _remote_stage_pull_to_file(
             client, ssh_host, task, shell, final_path,
-            label="MongoDB 归档导出", stage_key="dump_mongodb")
+            label="MongoDB 归档导出", stage_key="dump_mongodb", tee_writer=_tee)
         res["compressed"] = compressed
         res["fmt"] = "single"
         res["suffix"] = ""

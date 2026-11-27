@@ -305,6 +305,10 @@ class BackupResult:
     # 派生对象引用（虚拟机克隆 / 恢复验证拉起的目标 VM，用于后续回收）
     target_ref: str = ""
     target_name: str = ""
+    # 流式直采的去重池副本（2026-11-27）：{"target_id","target_name","object_key",
+    # "snapshot_id","logical_bytes","new_bytes","sha256"}。由调度器写入
+    # backup_records.remote_copies，恢复时本地产物缺失即自动从池里回取。
+    pool_copy: Optional[dict] = None
 
 
 class BackupEngine:
@@ -1083,6 +1087,40 @@ class BackupEngine:
             archive_guard.safe_extract_tar(tar, dest_dir)
         return dest_dir
 
+    def _stream_to_pool_enabled(self) -> bool:
+        """任务是否开启「流式直采」（extra_options.stream_to_pool）。
+
+        各引擎（物理备份/对象存储等）用它决定走 stdout 直出 + 边传边入池。
+        """
+        try:
+            from core import stream_pool as _sp
+            extra = (self._parse_extra_options()
+                     if hasattr(self, "_parse_extra_options") else
+                     (getattr(self, "extra", None) or {}))
+            return _sp.stream_enabled(extra)
+        except Exception:
+            return False
+
+    def _attach_pool_copy(self, result, dump_res):
+        """把远端 dump/拉取通道的「流式直采」结果挂到备份结果上。
+
+        2026-11-27：所有库型的备份产物都会在传输过程中边收边切块写进去重池，
+        这里把副本信息（池 id / 对象 key / 快照 id / 新块字节）搬到
+        ``BackupResult.pool_copy``，调度器据此写 backup_records.remote_copies，
+        三级复制随之跳过该池、恢复时本地产物缺失可自动回取。
+        """
+        try:
+            pc = (dump_res or {}).get("pool_copy")
+            if pc and getattr(result, "pool_copy", None) is None:
+                result.pool_copy = pc
+                result.message = (result.message or "") + \
+                    "；已直采入去重池「%s」（新块 %s）" % (
+                        pc.get("target_name") or "",
+                        db.human_size(pc.get("new_bytes") or 0))
+        except Exception:
+            pass
+        return result
+
     def _new_dump_path(self, backup_type: BackupType, ext: str) -> str:
         """生成产物落盘路径（与 _write_dump_file 命名规则一致，供流式落盘复用）。
 
@@ -1172,8 +1210,30 @@ class BackupEngine:
                 ext = ".dir.tar.gz"
             fmt, calgo = "single", ("zlib" if comp else "none")
         out_path = self._new_dump_path(backup_type, ext)
-        res_d = remote_dump.remote_db_dump_to_file(
-            task_for_dump, ssh_host, db_type, out_path, comp)
+        # 2026-11-27 流式直采：远端 dump 直接流到平台，同时切块入去重池。
+        # 被备份主机零暂存（旧通道先在客户机落完整产物再增量拉回）。
+        from core import stream_pool as _sp
+        _tee = None
+        if _sp.stream_enabled(extra0) and fmt == "single":
+            _tee, _pname = _sp.pool_tee_for_task(
+                self.task, extra0, os.path.basename(out_path), self.logger)
+        res_d = None
+        if _tee is not None:
+            try:
+                res_d = remote_dump.remote_db_dump_stream_to_file(
+                    task_for_dump, ssh_host, db_type, out_path, comp,
+                    tee_writer=_tee)
+            except remote_dump.StreamDumpUnsupported as _exc:
+                try:
+                    _tee.abort(_exc)
+                except Exception:
+                    pass
+                _tee = None
+                self.logger.warning("[%s] %s → 本次回退普通通道",
+                                    self.task_name, _exc)
+        if res_d is None:
+            res_d = remote_dump.remote_db_dump_to_file(
+                task_for_dump, ssh_host, db_type, out_path, comp)
         size = int(res_d.get("size") or 0)
         notes = []
         if res_d.get("resumed"):
@@ -1185,7 +1245,7 @@ class BackupEngine:
         note = ("（" + "，".join(notes) + "）") if notes else ""
         hk = (ssh_host or {}).get("host_key", "remote")
         label = dumpall_label if fmt == "dumpall" and dumpall_label else single_label
-        return BackupResult(
+        _res = BackupResult(
             success=True, status=BackupStatus.SUCCESS,
             backup_path=out_path, size_bytes=size, duration_sec=0.0,
             checksum=res_d.get("sha256") or "",
@@ -1193,6 +1253,16 @@ class BackupEngine:
             message=(f"通过 SSH 在数据库服务器({hk})执行 {label} 成功 | "
                      f"{db.human_size(size)}{note}{par_note}"),
         )
+        if _tee is not None:
+            try:
+                _res.pool_copy = _sp.snapshot_pool_copy(_tee, res_d.get("sha256") or "")
+                _res.message = (_res.message or "") + "；已直采入去重池「%s」（新块 %s）" % (
+                    _res.pool_copy.get("target_name") or "",
+                    db.human_size(_res.pool_copy.get("new_bytes") or 0))
+            except Exception as _exc2:      # noqa: BLE001
+                self.logger.warning("[%s] 直采副本信息整理失败: %s",
+                                    self.task_name, _exc2)
+        return _res
 
     # ---------------- 远程优先回退策略 ----------------
     def _try_remote_then_local(self, remote_fn, local_fn, label: str) -> BackupResult:
@@ -1793,7 +1863,7 @@ class BackupEngine:
                 local_path = os.path.join(out_dir, fname)
                 # 断点续传拉回：网络/隧道断开后重试从已传字节继续，脚本无需重跑
                 try:
-                    _r = remote_dump.sftp_pull_resumable(
+                    _r = remote_dump.pull_artifact_streaming(
                         client, f"{artifact_dir}/{fname}", local_path,
                         task=self.task, key=fname,
                         db_type=f"{self.db_type}_custom",

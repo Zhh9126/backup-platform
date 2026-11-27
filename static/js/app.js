@@ -4728,8 +4728,30 @@
     }
   }
 
+  // 流式直采的目标池下拉：只列「内容寻址去重仓库」类型且已启用的存储目标
+  async function _fillDedupPoolSelect() {
+    const sel = $("f_pool_target_id");
+    if (!sel) return;
+    const keep = sel.value;
+    try {
+      const rows = await api("GET", "/api/storage/targets");
+      const list = (rows && (rows.items || rows.data || rows)) || [];
+      const pools = (Array.isArray(list) ? list : []).filter(
+        (t) => String(t.type || "") === "dedup" && String(t.enabled ?? 1) !== "0");
+      sel.innerHTML = '<option value="">自动（第一个已启用的去重池）</option>' +
+        pools.map((t) => `<option value="${esc(String(t.id))}">${esc(t.name || t.id)}</option>`).join("");
+      if (keep) sel.value = keep;
+      if (!pools.length) {
+        sel.innerHTML += '<option value="" disabled>（存储管理里还没有去重池）</option>';
+      }
+    } catch (e) {
+      /* 池列表失败不阻塞建任务：后端会退化为「仅落本地产物」并如实提示 */
+    }
+  }
+
   function _openFileTaskModalInner(task) {
     $("fileTaskForm").reset();
+    _fillDedupPoolSelect();
     if (task) {
       $("fileTaskModalTitle").textContent = "编辑任务";
       $("f_id").value = task.id;
@@ -4746,6 +4768,8 @@
       $("f_exclude_patterns").value = (extra.exclude_patterns || []).join("\n");
       if ($("f_mirror_mode")) $("f_mirror_mode").checked = !!extra.file_mirror;
       if ($("f_source_dedup")) $("f_source_dedup").checked = !!extra.source_dedup;
+      if ($("f_stream_to_pool")) $("f_stream_to_pool").checked = !!extra.stream_to_pool;
+      if ($("f_pool_target_id")) $("f_pool_target_id").value = extra.pool_target_id || "";
       if ($("f_dedup_scope")) $("f_dedup_scope").value = extra.dedup_scope || "global";
       if ($("f_mirror_full_tree")) $("f_mirror_full_tree").checked = !!extra.mirror_full_tree;
       if ($("f_win_hash_verify")) $("f_win_hash_verify").checked = !!extra.win_hash_verify;
@@ -4825,6 +4849,9 @@
       exclude_patterns: $("f_exclude_patterns").value.split("\n").map((s) => s.trim()).filter(Boolean),
       file_mirror: !!($("f_mirror_mode") && $("f_mirror_mode").checked),
       source_dedup: !!($("f_source_dedup") && $("f_source_dedup").checked),
+      // 流式直采：传输过程中边收边切块写入去重池（不落完整中间产物）
+      stream_to_pool: !!($("f_stream_to_pool") && $("f_stream_to_pool").checked),
+      pool_target_id: ($("f_pool_target_id") ? ($("f_pool_target_id").value || "") : ""),
       dedup_scope: ($("f_dedup_scope") ? $("f_dedup_scope").value : "global"),
       mirror_full_tree: !!($("f_mirror_full_tree") && $("f_mirror_full_tree").checked),
       win_hash_verify: !!($("f_win_hash_verify") && $("f_win_hash_verify").checked),
@@ -8301,7 +8328,9 @@
         el.innerHTML = '<i class="bi bi-box-seam me-1"></i>' + window.T("去重：逻辑") + ' ' + BKP.humanSize(s.logical_bytes || 0) +
           ' · ' + window.T("物理") + ' ' + BKP.humanSize(s.physical_bytes || 0) +
           ' <span class="text-success fw-semibold">' + window.T("节省") + ' ' + (s.saved_pct || 0) + '%</span>' +
-          ' <a href="#" class="text-muted ms-1" onclick="dedupGc(' + tid + ');return false;" title="' + window.T("压实回收孤儿块（快照已删除的块）") + '">' + window.T("压实") + '</a>';
+          ' <a href="#" class="text-muted ms-1" onclick="dedupGc(' + tid + ');return false;" title="' + window.T("压实回收孤儿块（快照已删除的块）") + '">' + window.T("压实") + '</a>' +
+          ' <a href="#" class="text-muted ms-1" onclick="dedupVerify(' + tid + ');return false;" title="' + window.T("仓库自检：块可达性 + 快照引用 + 逐块 SHA-256 内容校验") + '">' + window.T("自检") + '</a>' +
+          ' <a href="#" class="text-muted ms-1" onclick="dedupReplicate(' + tid + ');return false;" title="' + window.T("块级复制到另一个去重池：只传缺失块且不重新压缩") + '">' + window.T("块级复制") + '</a>';
       }).catch(function () { el.innerHTML = ""; });
     });
   }
@@ -8313,6 +8342,53 @@
       toast(window.T("压实完成：回收") + " " + (r.orphan_chunks || 0) + " " + window.T("块") + " / " + window.T("释放") + " " + BKP.humanSize(r.freed_bytes || 0), "success");
       if (window.__refreshStorage) window.__refreshStorage();
     } catch (e) { toast(window.T("压实失败") + ": " + e.message, "danger"); }
+  };
+
+  window.dedupVerify = async function (tid) {
+    try {
+      toast(window.T("仓库自检中（逐块校验，大库需要时间）…"), "info");
+      const d = await api("POST", "/api/storage/targets/" + tid + "/dedup-verify", { deep: true });
+      const r = d.result || {};
+      if (r.ok) {
+        toast(window.T("自检通过：") + (r.checked_chunks || 0) + " " + window.T("块 /") + " " +
+              (r.snapshots || 0) + " " + window.T("个快照均完好"), "success");
+      } else {
+        const first = (r.issues || [{}])[0] || {};
+        toast(window.T("自检发现") + " " + (r.issues || []).length + " " + window.T("项问题，首个：") +
+              (first.type || "-"), "danger");
+      }
+    } catch (e) { toast(window.T("自检失败") + ": " + e.message, "danger"); }
+  };
+
+  window.dedupReplicate = async function (tid) {
+    try {
+      const d = await api("GET", "/api/storage/targets");
+      const all = d.items || d.targets || d.data || [];
+      const peers = all.filter(function (t) {
+        return String(t.type || "").toLowerCase() === "dedup" && String(t.id) !== String(tid);
+      });
+      if (!peers.length) {
+        toast(window.T("没有其它去重池可作为复制目标（需先新建一个 dedup 类型存储池）"), "warning");
+        return;
+      }
+      let peerId = peers[0].id;
+      if (peers.length > 1) {
+        const lines = peers.map(function (p, i) { return (i + 1) + ". " + p.name + " (#" + p.id + ")"; }).join("\n");
+        const ans = prompt(window.T("块级复制到哪个去重池？（输入编号）") + "\n" + lines,
+                           window.T("1"));
+        if (!ans) return;
+        const idx = parseInt(ans, 10) - 1;
+        if (!peers[idx]) { toast(window.T("编号无效"), "warning"); return; }
+        peerId = peers[idx].id;
+      }
+      toast(window.T("块级复制中（只传目标缺失块，不重压缩）…"), "info");
+      const r2 = await api("POST", "/api/storage/targets/" + tid + "/dedup-replicate", { target_id: peerId });
+      const x = r2.result || {};
+      toast(window.T("块级复制完成：传输") + " " + (x.chunks_transferred || 0) + " " + window.T("块") +
+            " / " + BKP.humanSize(x.bytes_transferred || 0) + window.T("，跳过（目标已有）") + " " +
+            (x.chunks_skipped || 0) + " " + window.T("块"), "success");
+      if (window.__refreshStorage) window.__refreshStorage();
+    } catch (e) { toast(window.T("块级复制失败") + ": " + e.message, "danger"); }
   };
 
   function updateTierOverview(targets) {
@@ -10025,6 +10101,8 @@
     if (_qRec > 0) await window.openCloneModal(_qRec);
 
     await loadClones();
+    // 2026-11-27 合并：克隆库（VDB）列表并入本页，原「克隆库」菜单已移除
+    await initVdb();
   }
 
   // ======================= 容灾链路 HA（Phase 3 / T10） =======================
@@ -11933,7 +12011,11 @@
       tasks: () => (typeof loadTasks === "function" ? loadTasks() : null),
       records: () => (typeof loadRecords === "function" ? loadRecords() : null),
       restore_records: () => (typeof loadRestores === "function" ? loadRestores() : null),
-      clone: () => (window.loadClones ? window.loadClones() : null),
+      // 克隆服务页已合并克隆库（VDB）列表：一次刷新两个表
+      clone: () => {
+        if (window.loadClones) window.loadClones();
+        if (window.loadVdbs) window.loadVdbs();
+      },
       vdb: () => (window.loadVdbs ? window.loadVdbs() : null),
       drills: () => (window.loadDrills ? window.loadDrills() : null),
       file_backup: () => (typeof loadFileTasks === "function" ? loadFileTasks() : null),

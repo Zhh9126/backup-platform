@@ -418,7 +418,9 @@ def _build_remote_tar_args(remote,source,source_is_file,excludes,flavor):
         args+=["--numeric-owner","--xattrs","--acls","-L","--progress"]
     else:
         args+=["--numeric-owner"]
-    args+=["-czf",remote]
+    # remote="-" → 输出到 stdout（流式直采）；此时必须是**未压缩**裸 tar，
+    # 否则无法从中间 tail 续传（压缩交给去重池按块做）
+    args += ["-cf", "-"] if str(remote) == "-" else ["-czf", remote]
     for item in excludes:
         raw=str(item).strip()
         if raw.startswith("/"): raw=raw[1:]
@@ -484,56 +486,95 @@ def create_remote_backup(host,source_root,label="",excludes=None,progress_cb=Non
     from core import remote_dump
     host=dict(host or {});source=str(source_root or "").strip()
     if not source or not source.startswith("/"): raise ValueError("远程源路径必须是绝对路径")
-    name="aidbm-os-"+uuid.uuid4().hex+".tar.gz";remote="/tmp/"+name
+    # 2026-11-27 流式直采：远端 tar 直接出 stdout，平台边收边写（可同时切块入池）。
+    # 旧实现先在客户机 /tmp 落完整 tar.gz 再 SFTP 拉回——大目录会把被保护主机
+    # 磁盘打满，正是用户反馈的痛点。
+    from core.engines.file import _ssh_exec_pipe_to_file
+    from core import stream_pool as _sp, stream_resume as _sres
+    name="aidbm-os-"+uuid.uuid4().hex+".tar"
     local_root=_root();local_root.mkdir(parents=True,exist_ok=True);local=local_root/name
-    source_is_file=False
     probe=remote_dump.remote_exec_capture(host,"test -f "+shlex.quote(source)+" && echo FILE || echo DIR",timeout=30)
     source_is_file=(probe.get("returncode")==0 and probe.get("stdout","").strip()=="FILE")
-    # 目录模式：成员 "." 配 transform 把 "./xxx" 改写成 "files/xxx"，
-    # 与本机归档的 "files/<相对源路径>" 口径完全一致（清单与成员一一对应）。
-    # 不能省略 "."：tar 会报 "Cowardly refusing to create an empty archive"（真机实测）。
+    # 目录模式：成员 "." 配 transform 把 "./xxx" 改写成 "files/xxx"，与清单口径一致。
     flavor=_probe_tar_flavor(host)
-    args=_build_remote_tar_args(remote,source,source_is_file,_merged_excludes(excludes),flavor)
-    result,deg_notes=_exec_remote_tar(host,args,timeout=7200)
-    if result.get("returncode")!=0:
-        err=(result.get("stderr") or result.get("stdout") or "")
-        err="\n".join(l for l in err.splitlines() if "os-hb" not in l)   # 滤 checkpoint 心跳行
-        msg="远程 OS 归档失败: "+err[-800:]
-        low=err.lower()
-        if ("超时" in err) or ("timeout" in low) or ("空闲" in err):
-            msg+=("；命令长时间无输出/超时的常见原因：备份源含阻塞文件（网络挂载、"
-                  "FIFO、设备节点）或数据量超出预期，请检查目标机挂载点、"
-                  "缩小保护范围后重试（/proc /sys /dev /run 等伪文件系统已强制排除）")
-        if deg_notes: msg+="（"+"；".join(deg_notes)+"）"
-        raise ValueError(msg)
-    if deg_notes:
+    args=_build_remote_tar_args("-",source,source_is_file,_merged_excludes(excludes),flavor)
+    cmd=" ".join(shlex.quote(a) for a in args)
+    task_stub={"id":record_id or 0,"name":(label or source)[:40],"db_type":"os"}
+    fp=_sres.source_fingerprint([host.get("host_key") or "",source,cmd])
+    st=_sres.load(task_stub,"full",fp)
+    tee,_pname=_sp.pool_tee_for_task(task_stub,{"stream_to_pool":1},local.name)
+    offset=0
+    if tee is not None and st and tee.snap_id:
         try:
-            db.execute("UPDATE os_backup_records SET message=? WHERE id=?",
-                       ("；".join(deg_notes),record_id)) if record_id else None
-        except Exception: pass
-    client=None
+            _live=tee.backend._repo().load_partial(tee.snap_id) or {}
+            offset=int(_live.get("total") or st.get("offset") or 0)
+        except Exception:
+            offset=int(st.get("offset") or 0)
+    client=remote_dump._connect(host)
+
+    def _save_resume():
+        if tee is None or not tee.snap_id:
+            return
+        try:
+            _p=tee.backend._repo().load_partial(tee.snap_id) or {}
+            _off=int(_p.get("total") or 0)
+            if _off>0:
+                _sres.save(task_stub,"full",snap_id=tee.snap_id,offset=_off,
+                           object_key=tee.object_key,fingerprint=fp)
+        except Exception:
+            pass
+
     try:
-        client=remote_dump._connect(host)
-        pulled=remote_dump.sftp_pull_resumable(client,remote,str(local),
-          task={"id":0,"extra_options":{"transfer_resume":True,"transfer_retry_max":3}},
-          host_key=host.get("host_key") or "",db_type="os",label=label or source)
-        if int(pulled.get("size") or 0)<=0: raise ValueError("远程 OS 归档为空")
+        r=_ssh_exec_pipe_to_file(client,cmd,str(local),timeout=7200,resume=False,
+                                 tee_writer=tee,
+                                 append_from=(offset if (st and offset) else None),
+                                 label=label or source)
+        rc=int(r.get("rc") or 0)
+        err="\n".join(l for l in str(r.get("err") or "").splitlines() if "os-hb" not in l)
+        if rc!=0:
+            _save_resume()
+            if tee is not None:
+                try: tee.abort()
+                except Exception: pass
+            msg="远程 OS 归档失败: "+(err[-800:] or ("tar rc=%s"%rc))
+            low=msg.lower()
+            if ("超时" in msg) or ("timeout" in low) or ("空闲" in msg):
+                msg+=("；命令长时间无输出/超时的常见原因：备份源含阻塞文件（网络挂载、"
+                      "FIFO、设备节点）或数据量超出预期，请检查目标机挂载点、"
+                      "缩小保护范围后重试（/proc /sys /dev /run 等伪文件系统已强制排除）")
+            raise ValueError(msg)
+        if int(r.get("written") or 0)<=0: raise ValueError("远程 OS 归档为空")
+        if tee is not None:
+            snap=tee.finish()
+            _sres.clear(task_stub,"full")
+            # 续传是"两段流拼一个快照"，必须校验拼接结果与本地产物一致
+            if st and local.is_file():
+                _tmp=str(local)+".resume-verify"
+                try:
+                    tee.backend._repo().materialize(snap["id"],_tmp)
+                    if db.sha256_file(_tmp)!=db.sha256_file(str(local)):
+                        raise ValueError("OS 归档断点续传校验失败，已作废（下次整趟重传）")
+                finally:
+                    try:
+                        if os.path.exists(_tmp): os.unlink(_tmp)
+                    except Exception: pass
         if record_id:
             db.execute("UPDATE os_backup_records SET message=?,progress_bytes=? WHERE id=?",
-                       ("远程 OS 归档已拉回，正在生成清单",int(pulled.get("size") or 0),record_id))
+                       ("远程 OS 流式归档完成，正在生成清单",int(local.stat().st_size),record_id))
         manifest=_archive_manifest(local)
         manifest["system_metadata"]=_remote_metadata(host)
         manifest["scope"]="full_system" if source=="/" else "directory"
-        out=_register_archive(local,label or source,source,
-                              manifest=manifest,record_id=record_id,
-                              host_key=host.get("host_key") or host.get("hostname") or "")
-        return out
+        return _register_archive(local,label or source,source,
+                                 manifest=manifest,record_id=record_id,
+                                 host_key=host.get("host_key") or host.get("hostname") or "")
+    except BaseException:
+        _save_resume()
+        if tee is not None:
+            try: tee.abort()
+            except Exception: pass
+        raise
     finally:
-        try:
-            remote_dump.remote_exec_capture(host,"rm -f "+shlex.quote(remote),timeout=60)
-        except Exception: pass
-        try:
-            if client: client.close()
+        try: client.close()
         except Exception: pass
 
 # ------------------------- 异步作业（长任务不占用 HTTP 请求） -------------------------

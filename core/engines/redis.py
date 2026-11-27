@@ -102,11 +102,12 @@ class RedisEngine(BackupEngine):
         size = int(res_d.get("size") or 0)
         note = "（断点续传拉回）" if res_d.get("resumed") else ""
         self.logger.info("[%s] Redis 远程备份完成: %s (%d bytes)", self.task_name, rdb_path, size)
-        return BackupResult(
+        _res = BackupResult(
             success=True, status=BackupStatus.SUCCESS,
             backup_path=rdb_path, size_bytes=size, duration_sec=duration,
             simulated=False, checksum=res_d.get("sha256") or "",
             message="Redis RDB 远程快照备份成功" + note)
+        return self._attach_pool_copy(_res, res_d)
 
     def _backup_local(self, backup_type: BackupType) -> BackupResult:
         """本机执行 Redis 备份（RDB 快照）。"""

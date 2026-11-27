@@ -66,7 +66,7 @@ class ChromaEngine(BackupEngine):
                                             message=f"远端打包失败 rc={rc}: "
                                                     f"{(err or b'').decode('utf-8','replace')[:200]}")
                     # 断点续传拉回
-                    res = remote_dump.sftp_pull_resumable(
+                    res = remote_dump.pull_artifact_streaming(
                         client, local_path, local_path, task=self.task,
                         key=os.path.basename(local_path), db_type="chroma",
                         host_key=ssh_host.get("host_key", ""), has_rc=False,

@@ -112,12 +112,13 @@ class MongoEngine(BackupEngine):
                 "mongodump 或认证失败。请在数据库主机安装 mongodb-database-tools "
                 "（或在「备份插件」页一键安装），或确认任务已填写正确的认证库。" % size)
         note = "（断点续传拉回）" if res_d.get("resumed") else ""
-        return BackupResult(
+        _res = BackupResult(
             success=True, status=BackupStatus.SUCCESS,
             backup_path=archive_path, size_bytes=size, duration_sec=duration,
             compress_algo="zstd" if compress else "none",
             simulated=False, checksum=res_d.get("sha256") or "",
             message="MongoDB 远程归档备份成功(mongodump --archive)" + note)
+        return self._attach_pool_copy(_res, res_d)
 
     def _backup_local(self, backup_type: BackupType) -> BackupResult:
         """本机执行 MongoDB 逻辑备份。"""

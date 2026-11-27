@@ -25,7 +25,8 @@ _logger = db.get_logger("tier_replication")
 
 def replicate_to_tiers(backup_path: str, task: dict, record_id: int,
                        logger: logging.Logger = None,
-                       manual: bool = False) -> dict:
+                       manual: bool = False,
+                       skip_target_ids=None) -> dict:
     """对已完成的备份执行三级复制（根据用户配置的策略）。
 
     Args:
@@ -90,6 +91,25 @@ def replicate_to_tiers(backup_path: str, task: dict, record_id: int,
             time.sleep(delay_secs)
 
     targets = _get_enabled_targets(log)
+    # 2026-11-27：流式直采（备份过程中边传边切块）已经写过的池，跳过整文件复制——
+    # 否则同一个池会在备份完成后再被整份搬运一遍，正是用户反馈的"备份完再拉取"。
+    try:
+        import json as _json
+        _row = db.query_one(
+            "SELECT remote_copies FROM backup_records WHERE id=?", (record_id,)) or {}
+        _streamed = set(skip_target_ids or ())
+        if _row.get("remote_copies"):
+            for c in (_json.loads(_row["remote_copies"]) or []):
+                if isinstance(c, dict) and c.get("source") == "stream_direct":
+                    _streamed.add(c.get("target_id"))
+        if _streamed:
+            kept = [t for t in targets if t.get("id") not in _streamed]
+            if len(kept) != len(targets):
+                log.info("[TierReplicate] 记录 %s 已流式直采入池 %s → 跳过该池整文件复制",
+                         record_id, sorted(x for x in _streamed if x is not None))
+            targets = kept
+    except Exception:
+        pass
     if not targets:
         log.info("[TierReplicate] 无已启用的存储目标，仅保留本地转储 (L1 前置)")
         _update_record_tier(record_id, "local")
@@ -237,13 +257,33 @@ def _note_copy(copies: list, target: dict, object_key: str, ok: bool,
 
 
 def _flush_remote_copies(record_id: int, copies: list) -> None:
-    """把副本清单写入 backup_records.remote_copies（恢复回取的依据）。"""
+    """把副本清单写入 backup_records.remote_copies（恢复回取的依据）。
+
+    2026-11-27 改为**合并**语义：流式直采在备份过程中就写了 stream_direct 副本，
+    三级复制随后再 flush 一次若是整体覆盖，会把直采那份记录冲掉（恢复时就没有
+    回取依据了）。按 (target_id, object_key) 去重合并，两类副本共存。
+    """
     if not record_id:
         return
     try:
         import json as _json
+        row = db.query_one("SELECT remote_copies FROM backup_records WHERE id=?",
+                           (record_id,)) or {}
+        existing = []
+        if row.get("remote_copies"):
+            try:
+                existing = _json.loads(row["remote_copies"]) or []
+            except Exception:
+                existing = []
+        merged = {}
+        for c in existing:
+            if isinstance(c, dict):
+                merged[(c.get("target_id"), c.get("object_key"))] = c
+        for c in (copies or []):
+            if isinstance(c, dict):
+                merged[(c.get("target_id"), c.get("object_key"))] = c
         db.execute("UPDATE backup_records SET remote_copies=? WHERE id=?",
-                   (_json.dumps(copies, ensure_ascii=False), record_id))
+                   (_json.dumps(list(merged.values()), ensure_ascii=False), record_id))
     except Exception as e:  # noqa: BLE001
         _logger.warning("[TierReplicate] 写 remote_copies 失败: %s", e)
 
@@ -323,11 +363,18 @@ def _update_record_tier(record_id: int, tier_value: str) -> None:
 
 
 def replicate_async(backup_path: str, task: dict, record_id: int,
-                    logger: logging.Logger = None) -> None:
-    """异步执行三级复制（不阻塞备份主流程）。"""
+                    logger: logging.Logger = None,
+                    skip_target_ids=None) -> None:
+    """异步执行三级复制（不阻塞备份主流程）。
+
+    ``skip_target_ids``：已由「流式直采」在备份过程中写入的存储池 id。必须由
+    调用方显式传入——异步线程启动时记录里的 remote_copies 可能还没写进去，
+    只靠查库会漏判，导致同一个池又被整文件读一遍（2026-11-27 实测：每个产物
+    都多出一次全量切块，new_bytes=0 但白烧 CPU）。
+    """
     t = threading.Thread(
         target=replicate_to_tiers,
-        args=(backup_path, task, record_id, logger),
+        args=(backup_path, task, record_id, logger, False, skip_target_ids),
         daemon=True,
         name=f"tier-rep-{record_id}",
     )

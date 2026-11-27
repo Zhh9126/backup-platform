@@ -498,7 +498,7 @@ class DamengEngine(BackupEngine):
 
             out_dir = self._output_dir()
             os.makedirs(out_dir, exist_ok=True)
-            pulled = remote_dump.sftp_pull_resumable(
+            pulled = remote_dump.pull_artifact_streaming(
                 client, remote_tar, os.path.join(out_dir, f"dm_backup_{ts}.tar.gz"),
                 task=self.task, key="dm.tar.gz", db_type=f"{self.db_type}_phys",
                 host_key=ssh_host.get("host_key", ""), has_rc=False,

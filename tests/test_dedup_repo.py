@@ -90,3 +90,85 @@ def test_chunk_consistency_across_repos(tmp_path):
     s1 = r1.ingest_file(str(src), "x")
     s2 = r2.ingest_file(str(src), "x")
     assert s1["files"][0]["chunks"] == s2["files"][0]["chunks"]
+
+
+# ---------------------------------------------------------------------------
+# 2026-11-27 优化轮：库间块级免传复制 / fsck / 并行压缩入库 / 统计增强
+# ---------------------------------------------------------------------------
+
+def test_replicate_to_transfers_only_missing_chunks(tmp_path):
+    """块级复制：目标已有块免传，且不做重压缩（zbackup 特性 10）。"""
+    src_repo = DedupRepo(tmp_path / "src")
+    tgt_repo = DedupRepo(tmp_path / "tgt")
+    src = tmp_path / "a.sql"
+    _mk_sql(src, n=60000)
+    s1 = src_repo.ingest_file(str(src), "v1")
+    src_repo.map_key("k1", s1["id"])
+    # 目标仓库先放同一份内容：复制应当 0 传输
+    tgt_repo.ingest_file(str(src), "pre")
+    res = src_repo.replicate_to(tgt_repo, snap_ids=[s1["id"]])
+    assert res["recompressed"] is False
+    assert res["chunks_transferred"] == 0
+    assert res["chunks_skipped"] > 0
+    assert res["bytes_transferred"] == 0
+    # 尾部追加产生新块后复制：只传新增块
+    _mk_sql(src, n=60000, tail="INSERT INTO t VALUES (999999, '追加', 1.0);\n" * 800)
+    s2 = src_repo.ingest_file(str(src), "v2")
+    res2 = src_repo.replicate_to(tgt_repo, snap_ids=[s2["id"]])
+    assert res2["chunks_transferred"] > 0
+    assert res2["bytes_transferred"] > 0
+    # 目标侧能字节精确重组，且 keymap 随快照同步
+    out = tmp_path / "replicated.out"
+    tgt_repo.materialize(s2["id"], str(out))
+    assert hashlib.sha256(out.read_bytes()).hexdigest() == s2["files"][0]["sha256"]
+    assert tgt_repo.verify(deep=True)["ok"] is True
+
+
+def test_verify_detects_corrupted_chunk(tmp_path):
+    """fsck：浅校验只查可达性，深校验能抓出内容损坏。"""
+    repo = DedupRepo(tmp_path / "repo")
+    src = tmp_path / "a.sql"
+    _mk_sql(src, n=40000)
+    snap = repo.ingest_file(str(src), "v1")
+    assert repo.verify(deep=True)["ok"] is True
+    # 篡改活跃 bundle 的中间字节（保持长度不变）
+    bnd = sorted((tmp_path / "repo" / "bundles").glob("*.bnd"))[0]
+    data = bytearray(bnd.read_bytes())
+    data[len(data) // 2] ^= 0xFF
+    bnd.write_bytes(bytes(data))
+    shallow = repo.verify(deep=False)
+    assert shallow["ok"] is True             # 长度未变，浅校验看不出来
+    deep = repo.verify(deep=True)
+    assert deep["ok"] is False
+    assert any(i["type"] in ("corrupt_chunk", "unreadable_chunk") for i in deep["issues"])
+
+
+def test_parallel_ingest_matches_serial(tmp_path, monkeypatch):
+    """并行压缩流水线与串行入库的块序列必须完全一致（快照可互通）。"""
+    import core.dedup_repo as dr
+    src = tmp_path / "p.bin"
+    src.write_bytes(b"".join(os.urandom(4096) for _ in range(400)) + b"XYZ" * 80000)
+    monkeypatch.setattr(dr, "_COMPRESS_WORKERS", 1)
+    serial = DedupRepo(tmp_path / "serial").ingest_file(str(src), "x")
+    monkeypatch.setattr(dr, "_COMPRESS_WORKERS", 4)
+    parallel = DedupRepo(tmp_path / "parallel").ingest_file(str(src), "x")
+    assert serial["files"][0]["chunks"] == parallel["files"][0]["chunks"]
+    assert serial["files"][0]["sha256"] == parallel["files"][0]["sha256"]
+
+
+def test_stats_extended_metrics(tmp_path):
+    """统计增强：平均块大小 / 去重比 / 块尺寸分布 / 活块物理占用。"""
+    repo = DedupRepo(tmp_path / "repo")
+    src = tmp_path / "a.sql"
+    _mk_sql(src, n=50000)
+    s1 = repo.ingest_file(str(src), "v1")
+    repo.ingest_file(str(src), "v1-copy")
+    st = repo.stats()
+    assert st["dedup_ratio"] > 1.5                 # 两份相同内容 → 逻辑是唯一块的 2 倍
+    assert st["avg_chunk_bytes"] > 0
+    assert sum(st["chunk_size_histogram"].values()) == st["referenced_chunks"]
+    assert st["physical_live_bytes"] <= st["physical_bytes"]
+    assert st["comp_saved_bytes"] >= 0
+    out = tmp_path / "o"
+    repo.materialize(s1["id"], str(out))
+    assert hashlib.sha256(out.read_bytes()).hexdigest() == s1["files"][0]["sha256"]

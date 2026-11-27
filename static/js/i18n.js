@@ -238,6 +238,14 @@ window.I18N = (function () {
     "数据同步": "Data Sync",
     "容灾链路": "DR Links",
     "克隆服务": "Clone",
+    "克隆服务：从备份记录拉起隔离克隆库（VDB）、校验使用、快照回滚与销毁": "Clone Service: provision isolated clone databases (VDB) from a backup record, verify and use, snapshot/rollback and destroy",
+    "已拉起的克隆库（VDB）": "Provisioned Clone Databases (VDB)",
+    "隔离副本，可直接连接使用；支持快照与一键回滚，到期自动销毁": "Isolated replicas ready to connect; snapshots and one-click rollback included, auto-destroyed on expiry",
+    "克隆库快照": "Clone Database Snapshot",
+    "流式直采入去重池（推荐）：传输过程中边收边切块写入去重仓库，被备份主机不落完整暂存文件、平台也不留中间大文件，备份完成即可在池内恢复": "Stream directly into the dedup repository (recommended): data is chunked into the repository while it is transferred, so neither the source host nor this platform keeps a full intermediate file. The backup is restorable from the pool as soon as it finishes.",
+    "目标去重池": "Target dedup pool",
+    "自动（第一个已启用的去重池）": "Auto (first enabled dedup pool)",
+    "仅在目标为「内容寻址去重仓库」时生效；没有去重池时仍按普通方式落本地产物": "Only applies when the target is a content-addressed dedup repository; without a dedup pool the artifact is stored locally as usual.",
     "虚拟机备份": "VM Backup",
     "运维运营分析": "Operations",
     "巡检": "Inspection",
@@ -5514,6 +5522,28 @@ window.I18N = (function () {
   Object.assign(EN, {
     "克隆库": "Clone DBs",
     "克隆库（VDB）：已拉起的隔离克隆实例、连接串与快照回滚": "Clone DBs (VDB): running isolated clones, connection strings and snapshot rollback",
+  });
+
+  // 去重仓库：仓库自检（fsck）与库间块级复制（zBackup 对标优化轮）
+  Object.assign(EN, {
+    "仓库自检：块可达性 + 快照引用 + 逐块 SHA-256 内容校验": "Repository self-check: chunk reachability + snapshot references + per-chunk SHA-256",
+    "自检": "Self-check",
+    "块级复制": "Chunk-level copy",
+    "块级复制到另一个去重池：只传缺失块且不重新压缩": "Chunk-level copy to another dedup pool: transfer only missing chunks without recompression",
+    "仓库自检中（逐块校验，大库需要时间）…": "Checking repository (per-chunk verification; large repos take a while)…",
+    "自检通过：": "Self-check passed: ",
+    "块 /": "chunks /",
+    "个快照均完好": "snapshots all intact",
+    "自检发现": "Self-check found ",
+    "项问题，首个：": "issue(s), first: ",
+    "自检失败": "Self-check failed",
+    "没有其它去重池可作为复制目标（需先新建一个 dedup 类型存储池）": "No other dedup pool to copy into (create another dedup-type storage pool first)",
+    "块级复制到哪个去重池？（输入编号）": "Copy chunks into which dedup pool? (enter the number)",
+    "编号无效": "Invalid number",
+    "块级复制中（只传目标缺失块，不重压缩）…": "Copying chunks (only missing ones, no recompression)…",
+    "块级复制完成：传输": "Chunk-level copy done: transferred ",
+    "，跳过（目标已有）": ", skipped (already present) ",
+    "块级复制失败": "Chunk-level copy failed",
   });
 
   return {

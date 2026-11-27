@@ -550,7 +550,9 @@ def create_app() -> Flask:
     @app.route("/vdb")
     @login_required
     def vdb_page():
-        return render_template("vdb.html", page="vdb")
+        # 2026-11-27 合并到克隆服务页：克隆库（VDB）列表已并入 /clone 下方区块，
+        # 旧入口保留 302 兼容书签与外部链接，不再单独占一个菜单。
+        return redirect("/clone")
 
     @app.route("/drills")
     @login_required

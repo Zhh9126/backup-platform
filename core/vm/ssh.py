@@ -97,7 +97,7 @@ def pull_file(client, remote_path: str, local_path: str, task: dict = None,
         host_key = client.get_transport().getpeername()[0] if client.get_transport() else ""
     except Exception:
         host_key = ""
-    return remote_dump.sftp_pull_resumable(
+    return remote_dump.pull_artifact_streaming(
         client, remote_path, local_path,
         task=task or {}, key=os.path.basename(remote_path)[:60],
         db_type="vm_fixed", host_key=str(host_key),

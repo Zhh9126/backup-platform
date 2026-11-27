@@ -424,14 +424,25 @@ def precheck_restore(record: dict, target_host_info: dict = None,
     # 4) 恢复目标通道
     if target_host_info:
         try:
-            client = remote_dump._connect(target_host_info)
+            _thi = target_host_info
+            if not _thi.get("host_key"):
+                # 未纳管主机（直接输入 user/host/port）没有 host_key：这里补齐，
+                # 否则 _connect 抛 KeyError('host_key')，预检只会输出
+                # 「不可达: 'host_key'」这种用户无法行动的信息（2026-11-27 实测）
+                _thi = dict(_thi)
+                _thi["host_key"] = "%s@%s:%s" % (
+                    _thi.get("username") or "root",
+                    _thi.get("hostname") or _thi.get("host") or "",
+                    _thi.get("port") or 22)
+            client = remote_dump._connect(_thi)
             client.close()
             _add(items, "target_channel", "pass",
-                 "恢复目标 SSH 主机连通（%s）"
-                 % target_host_info.get("host_key"))
+                 "恢复目标 SSH 主机连通（%s）" % _thi.get("host_key"))
         except Exception as e:
             _add(items, "target_channel", "fail",
-                 "恢复目标 SSH 主机不可达: %s" % str(e)[:120])
+                 "恢复目标 SSH 主机不可达: %s（%s）"
+                 % (str(e)[:100], (target_host_info.get("host_key")
+                                   or target_host_info.get("hostname") or "")))
     else:
         _add(items, "target_channel", "pass",
              "恢复目标=平台本机（无需 SSH）")

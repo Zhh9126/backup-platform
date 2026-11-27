@@ -41,6 +41,14 @@ class _Handler(BaseHTTPRequestHandler):
         self.wfile.write(body)
 
     def do_GET(self):
+        if self.path.startswith("/same-ts"):
+            # 3 条同一时间戳：通用 HTTP 对端常见的时间精度不足场景
+            self._send({"data": {"logs": [
+                {"ts": "2026-11-27T10:00:00", "level": "INFO", "message": "同一秒 1"},
+                {"ts": "2026-11-27T10:00:00", "level": "INFO", "message": "同一秒 2"},
+                {"ts": "2026-11-27T10:00:00", "level": "INFO", "message": "同一秒 3"},
+            ]}})
+            return
         if self.path.startswith("/fail"):
             self.send_response(500)
             self.send_header("Content-Length", "2")
@@ -257,3 +265,69 @@ def test_api_endpoints_contract():
     assert r.status_code == 200 and "接口对接中心" in r.get_data(as_text=True)
     r = client.delete("/api/v1/integration-tasks/%d" % tid)
     assert r.status_code == 200
+
+
+# --------------------------------------------------------------------------- #
+# 2026-11-27 E2E 暴露的三个真实问题（回归保护）
+# --------------------------------------------------------------------------- #
+def test_jsonpath_without_wildcard_is_unwrapped():
+    """用户按直觉写 $.data.logs（漏 [*]）时，应展开为 N 条而不是「1 条空记录」。"""
+    payload = json.dumps({"data": {"logs": [
+        {"ts": "2026-11-27T10:00:00", "message": "a"},
+        {"ts": "2026-11-27T10:00:01", "message": "b"},
+    ]}}, ensure_ascii=False)
+    rows = I._parse_payload({"parse_type": "json", "json_path": "$.data.logs"}, payload)
+    assert len(rows) == 2 and rows[0]["message"] == "a"
+    # 显式 [*] 行为不变
+    rows2 = I._parse_payload({"parse_type": "json", "json_path": "$.data.logs[*]"}, payload)
+    assert rows2 == rows
+    # 单条对象不能被误展开
+    one = I._parse_payload({"parse_type": "json", "json_path": "$.data.logs[0]"},
+                           payload)
+    assert len(one) == 1 and one[0]["message"] == "a"
+
+
+def test_push_first_run_takes_latest_rows():
+    """push 首轮只推最近 N 条（旧实现从 id=1 追赶几万条历史）。"""
+    for i in range(5):
+        _db.execute(
+            "INSERT INTO system_logs(ts, level, source, message) VALUES (?,?,?,?)",
+            (_db.now_iso(), "INFO", "e2e_first_run", "marker %d" % i))
+    cfg = _base(name="push-first-run", direction="push", method="POST",
+                endpoint="http://127.0.0.1:%d/push" % _PORT, body="",
+                include_keywords="e2e_first_run", max_items=10)
+    tid = I.create_task(cfg)
+    try:
+        r1 = I.run_task(tid)
+        assert r1["ok"] and r1["first_run"] is True
+        assert r1["pushed"] == 5, r1
+        assert all(x.get("source") == "e2e_first_run" for x in r1["samples"])
+
+        _db.execute(
+            "INSERT INTO system_logs(ts, level, source, message) VALUES (?,?,?,?)",
+            (_db.now_iso(), "INFO", "e2e_first_run", "marker new"))
+        r2 = I.run_task(tid)
+        assert r2["ok"] and r2["first_run"] is False
+        assert r2["pushed"] == 1, r2
+        assert r2["samples"][0]["message"] == "marker new"
+    finally:
+        I.delete_task(tid)
+
+
+def test_pull_watermark_stuck_is_reported():
+    """对端时间戳精度不足导致水位不前进时，必须如实告警而不是静默空转。"""
+    cfg = _base(name="stuck", endpoint="http://127.0.0.1:%d/same-ts" % _PORT,
+                json_path="$.data.logs[*]", max_items=2, alarm_keywords="")
+    tid = I.create_task(cfg)
+    try:
+        r1 = I.run_task(tid)
+        assert r1["ok"] and not r1.get("watermark_stuck"), r1
+        r2 = I.run_task(tid)
+        assert r2["ok"] and r2.get("watermark_stuck") is True, r2
+        # 告警留痕（system_logs 有 WARNING）
+        row = _db.query_one(
+            "SELECT message FROM system_logs WHERE source='integration'"
+            " AND message LIKE '%水位未前进%' ORDER BY id DESC LIMIT 1")
+        assert row and "水位边界" in row["message"]
+    finally:
+        I.delete_task(tid)

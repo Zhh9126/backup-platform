@@ -337,7 +337,7 @@ class OracleEngine(BackupEngine):
                                     message="在线热备产物为空（远端打包异常）")
             local_path = os.path.join(self.storage_root,
                                       "hotcopy_%s_%s.tar.gz" % ((self.task.get("db_name") or "orcl"), ts))
-            pulled = remote_dump.sftp_pull_resumable(
+            pulled = remote_dump.pull_artifact_streaming(
                 client, work + ".tar.gz", local_path, task=self.task,
                 db_type="oracle", label="oracle_hot_copy")
             final = (pulled or {}).get("path") or local_path
@@ -1565,7 +1565,7 @@ class OracleEngine(BackupEngine):
                 for fname in names:
                     remote_path = f"{remote_dir}/{fname}"
                     local_path = os.path.join(out_dir, fname)
-                    res = remote_dump.sftp_pull_resumable(
+                    res = remote_dump.pull_artifact_streaming(
                         client, remote_path, local_path, task=self.task, key=fname,
                         db_type=f"{self.db_type}_rman",
                         host_key=ssh_host.get("host_key", ""),
@@ -1819,7 +1819,7 @@ class OracleEngine(BackupEngine):
             out_dir = self._output_dir()
             os.makedirs(out_dir, exist_ok=True)
             # 断点续传拉回 dmp（中断后从已传字节继续，不重跑导出）
-            res = remote_dump.sftp_pull_resumable(
+            res = remote_dump.pull_artifact_streaming(
                 client, remote_dmp, os.path.join(out_dir, f"{ts}.dmp"),
                 task=self.task, key="expdp.dmp", db_type=f"{self.db_type}_dmp",
                 host_key=ssh_host.get("host_key", ""), has_rc=False,
@@ -1827,7 +1827,7 @@ class OracleEngine(BackupEngine):
             local_dmp = res["path"]
             local_log = os.path.join(out_dir, f"{ts}.log")
             try:
-                remote_dump.sftp_pull_resumable(
+                remote_dump.pull_artifact_streaming(
                     client, remote_log, local_log, task=self.task,
                     key="expdp.log", db_type=f"{self.db_type}_dmp",
                     host_key=ssh_host.get("host_key", ""), has_rc=False,

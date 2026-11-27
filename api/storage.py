@@ -456,6 +456,67 @@ def api_storage_dedup_gc(target_id):
         return jsonify({"error": str(exc)[:300]}), 400
 
 
+@api_bp.route("/storage/targets/<int:target_id>/dedup-verify", methods=["POST"])
+@login_required
+def api_storage_dedup_verify(target_id):
+    """去重仓库自检（fsck）：块可达性 + 快照引用 + 可选逐块 SHA-256 内容校验。
+
+    deep=false 只查偏移越界（毫秒级，适合每次打开页面跑）；
+    deep=true 逐块解压复算哈希（真正确认内容未损坏，与大库成正比）。
+    """
+    row = db.query_one("SELECT * FROM storage_targets WHERE id=?", (target_id,))
+    if not row:
+        return jsonify({"error": "存储目标不存在"}), 404
+    if (row["type"] or "").lower() != "dedup":
+        return jsonify({"error": "该存储目标不是去重仓库类型"}), 400
+    payload = request.get_json(silent=True) or {}
+    deep = payload.get("deep", True)
+    try:
+        from core.dedup_repo import DedupRepo
+        result = DedupRepo(row["endpoint"] or "").verify(deep=bool(deep))
+        return jsonify({"ok": True, "result": result})
+    except Exception as exc:
+        return jsonify({"error": str(exc)[:300]}), 400
+
+
+@api_bp.route("/storage/targets/<int:target_id>/dedup-replicate", methods=["POST"])
+@login_required
+def api_storage_dedup_replicate(target_id):
+    """块级复制到另一个去重池：只传目标缺失块且不重新压缩（zbackup 特性 10）。
+
+    面向「存量仓库补建」与「异地仓库追平」：同一份内容在目标池已有块时
+    完全免传，传输量=缺失块的压缩后大小。
+    """
+    row = db.query_one("SELECT * FROM storage_targets WHERE id=?", (target_id,))
+    if not row:
+        return jsonify({"error": "存储目标不存在"}), 404
+    if (row["type"] or "").lower() != "dedup":
+        return jsonify({"error": "该存储目标不是去重仓库类型"}), 400
+    payload = request.get_json(silent=True) or {}
+    peer_id = payload.get("target_id")
+    if not peer_id:
+        return jsonify({"error": "需要 target_id（目标去重池）"}), 400
+    if int(peer_id) == int(target_id):
+        return jsonify({"error": "源池与目标池不能是同一个"}), 400
+    peer = db.query_one("SELECT * FROM storage_targets WHERE id=?", (peer_id,))
+    if not peer:
+        return jsonify({"error": "目标存储池不存在"}), 404
+    if (peer["type"] or "").lower() != "dedup":
+        return jsonify({"error": "目标池也必须是去重仓库类型"}), 400
+    snap_ids = payload.get("snap_ids") or None
+    try:
+        from core.storage_backends import get_backend
+        be = get_backend("dedup", dict(row))
+        result = be.replicate_peer(dict(peer), snap_ids=snap_ids)
+        db.add_log("info", "storage",
+                   "去重仓库块级复制 target=%s -> %s：传 %d 块 / %.1f KB" % (
+                       target_id, peer_id, result.get("chunks_transferred", 0),
+                       (result.get("bytes_transferred") or 0) / 1024.0))
+        return jsonify({"ok": True, "result": result})
+    except Exception as exc:
+        return jsonify({"error": str(exc)[:300]}), 400
+
+
 @api_bp.route("/storage/targets/<int:target_id>/default", methods=["POST"])
 @login_required
 def api_set_default(target_id):

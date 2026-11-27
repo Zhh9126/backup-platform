@@ -128,8 +128,7 @@
         <div class="nav-group-label">灾备管理</div>
         <a class="nav-link {% if page=='migration' %}active{% endif %}" href="/migration" title="数据迁移" data-perm="dr.migration.manage"><i class="bi bi-arrow-repeat"></i> <span class="nav-label">数据迁移</span></a>
         <a class="nav-link {% if page=='sync' %}active{% endif %}" href="/sync" title="数据同步" data-perm="dr.sync.manage"><i class="bi bi-arrow-left-right"></i> <span class="nav-label">数据同步</span></a>
-        <a class="nav-link {% if page=='clone' %}active{% endif %}" href="/clone" title="克隆服务" data-perm="dr.clone.manage"><i class="bi bi-layers"></i> <span class="nav-label">克隆服务</span></a>
-        <a class="nav-link {% if page=='vdb' %}active{% endif %}" href="/vdb" title="克隆库（VDB）：已拉起的隔离克隆实例、连接串与快照回滚" data-perm="dr.clone.manage"><i class="bi bi-hdd-stack"></i> <span class="nav-label">克隆库</span></a>
+        <a class="nav-link {% if page=='clone' %}active{% endif %}" href="/clone" title="克隆服务：从备份记录拉起隔离克隆库（VDB）、校验使用、快照回滚与销毁" data-perm="dr.clone.manage"><i class="bi bi-layers"></i> <span class="nav-label">克隆服务</span></a>
         <div class="nav-parent {% if page in ('dr','dr-link','dr-switch','drills') %}active{% endif %}"
              id="drNavParent" data-nav-group data-target="drNavSub" role="button" tabindex="0"
              title="容灾管理：容灾总览 / 容灾链路 / 一键切换 / 切换演练" data-perm="dr.link.manage">
@@ -255,11 +254,11 @@
   <!-- 首屏注入 META（数据库类型/显示名/默认端口）：必须在 bkp-core.js 之前，
        否则依赖 BKP.META 的下拉会被填成空（见 app.py context_processor 注释） -->
   <script>window.__BKP_META__ = {{ bkp_meta | default({}) | tojson }};</script>
-  <script src="/static/js/i18n.js?v=2026112705"></script>
+  <script src="/static/js/i18n.js?v=2026112708"></script>
   <script src="/static/js/bkp-core.js?v=2026112011"></script>
   <script src="/static/js/pager.js?v=2026111102"></script>
   <script src="/static/js/precheck.js?v=2026111301"></script>
-  <script src="/static/js/app.js?v=2026112704"></script>
+  <script src="/static/js/app.js?v=2026112708"></script>
   {% if has_ai_agent %}<script src="/static/js/ai-agent.js?v=2026111102"></script>{% endif %}
   <script>
     // 按权限隐藏菜单（每个 <a class="nav-link" data-perm="..."> 命中则可见）

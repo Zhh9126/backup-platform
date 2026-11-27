@@ -207,7 +207,7 @@ class Neo4jEngine(BackupEngine):
         from core import remote_dump
         client = remote_dump._connect(ssh_host)
         try:
-            return remote_dump.sftp_pull_resumable(
+            return remote_dump.pull_artifact_streaming(
                 client, remote_path, local_path,
                 task=self.task, key=os.path.basename(remote_path)[:60],
                 db_type="neo4j_fixed", host_key=ssh_host.get("host_key", ""),

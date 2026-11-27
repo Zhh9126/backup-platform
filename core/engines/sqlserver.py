@@ -525,7 +525,7 @@ class SQLServerEngine(BackupEngine):
         try:
             client = remote_dump._connect(ssh_host)
             try:
-                _r = remote_dump.sftp_pull_resumable(
+                _r = remote_dump.pull_artifact_streaming(
                     client, remote_ref, local_path, task=self.task,
                     key="mssql.bak", db_type=f"{self.db_type}_bak",
                     host_key=(ssh_host or {}).get("host_key", ""),

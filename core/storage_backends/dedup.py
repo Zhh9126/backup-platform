@@ -42,6 +42,32 @@ class DedupRepoStorageBackend(StorageBackend):
             snap["logical_bytes"] - snap["new_bytes"])
         return True
 
+    def ingest_stream(self, stream, object_key: str, snap_id: str = None,
+                      resume: bool = False) -> dict:
+        """**流式入库**：备份传输过程中直接切块落仓库（2026-11-27）。
+
+        与 ``save_file`` 的差别：数据不必先落成本地完整文件。调用方把 SSH/
+        管道流交进来，这里边读边 FastCDC 切块 → 压缩 → 写入 bundle，随后提交
+        快照并登记 object_key。因此「备份」与「入池」是同一趟数据流，
+        不再有"备份完再整文件搬运一遍"，也不占被备份主机的中间磁盘。
+        """
+        repo = self._repo()
+        key = object_key or ("stream-%s" % os.urandom(4).hex())
+        snap = repo.ingest_stream(stream, logical_name=os.path.basename(key),
+                                  snap_id=snap_id, resume=resume)
+        repo.map_key(key, snap["id"])
+        self.logger.info(
+            "[dedup] 流式入库 %s：逻辑 %d B，新块 %d B（节省 %d B，%d 块）",
+            key, snap["logical_bytes"], snap["new_bytes"],
+            snap["logical_bytes"] - snap["new_bytes"],
+            len(snap["files"][0]["chunks"]))
+        return snap
+
+    def save_stream(self, stream, object_key: str = None) -> bool:
+        """StorageBackend 通用流式接口（其它后端未实现时由上层回退）。"""
+        self.ingest_stream(stream, object_key or "stream")
+        return True
+
     def get_file(self, object_key: str, dest_path: str = None) -> Optional[bytes]:
         repo = self._repo()
         snap_id = repo.snap_for_key(object_key)
@@ -63,6 +89,28 @@ class DedupRepoStorageBackend(StorageBackend):
                 os.unlink(tmp)
             except OSError:
                 pass
+
+    def verify(self, deep: bool = True) -> dict:
+        """仓库自检（fsck）：块可达性 / 快照引用 / 可选逐块内容哈希。"""
+        return self._repo().verify(deep=deep)
+
+    def replicate_peer(self, peer_config: dict, snap_ids: list = None) -> dict:
+        """块级复制到另一个去重池：只传目标缺失块且不重压缩（zbackup 特性 10）。
+
+        与池复制（pool_chains，按备份产物整份 save_file）的分工：
+        池复制面向「新备份落多池」，本方法面向「存量仓库补建/异地仓库追平」。
+        """
+        endpoint = ((peer_config or {}).get("endpoint") or "").strip()
+        if not endpoint:
+            raise ValueError("目标去重池缺少 endpoint（仓库目录）")
+        src = self._repo()
+        res = src.replicate_to(endpoint, snap_ids=snap_ids)
+        self.logger.info(
+            "[dedup] 块级复制 → %s：快照 %d，块 %d 传 %d 跳过 %d，传输 %.1f KB",
+            endpoint, res["snapshots"], res["chunks_total"],
+            res["chunks_transferred"], res["chunks_skipped"],
+            res["bytes_transferred"] / 1024.0)
+        return res
 
     def delete_file(self, object_key: str) -> bool:
         self._repo().delete_key(object_key)

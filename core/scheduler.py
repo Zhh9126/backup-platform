@@ -772,6 +772,21 @@ def _execute_backup_core(task: dict, bt, operator: str = None) -> dict:
         (finished, _elapsed_sec(t0), status, size, path,
          checksum, is_sim, msg, original, algo, ratio, rec_id))
 
+    # 流式直采登记（2026-11-27）：产物在传输过程中已块级写入去重池 →
+    # 写进 remote_copies（source=stream_direct）。作用有三：
+    #   1) 三级复制跳过该池，不再"备份完再整份搬运一遍"；
+    #   2) 本地产物被清理/磁盘损坏时，恢复入口自动从池回取（既有机制）；
+    #   3) 页面可显示"副本在哪"。
+    try:
+        _pc = getattr(result, "pool_copy", None)
+        if result.success and not is_sim and _pc and _pc.get("object_key"):
+            from core import tier_replication as _tier
+            _tier._flush_remote_copies(rec_id, [dict(
+                _pc, source="stream_direct",
+                created_at=db.now_iso())])
+    except Exception as e:  # noqa: BLE001
+        _logger.warning("[stream-pool] 记录 %s 直采副本登记失败: %s", rec_id, e)
+
     # CDC 基线捕获（MySQL binlog / PG WAL）
     if result.success and not is_sim:
         try:
@@ -840,8 +855,11 @@ def _execute_backup_core(task: dict, bt, operator: str = None) -> dict:
     if result.success and path:
         try:
             from core import tier_replication
-            # 异步执行，不阻塞通知和返回
-            tier_replication.replicate_async(path, task, rec_id, _logger)
+            # 异步执行，不阻塞通知和返回；已流式直采的池不再整文件复制
+            _pc = getattr(result, "pool_copy", None) or {}
+            tier_replication.replicate_async(
+                path, task, rec_id, _logger,
+                skip_target_ids=[_pc.get("target_id")] if _pc.get("target_id") else None)
         except Exception as e:
             _logger.warning("[tier] 三级复制启动失败（不影响备份结果）: %s", e)
         # 池复制两地三中心（P1-3）：按「站点链」编排，与层级复制并行互不影响
@@ -1230,6 +1248,12 @@ def run_restore_now(record_id: int, target_host: str = None,
                 "username": target_host_user or m.group(1) or "root",
                 "password": target_host_password or "",
             }
+            # host_key 必填：remote_dump._connect / 恢复预检 / 跨主机通道都用它
+            # 建连（2026-11-27 实测缺陷：直接输入主机时缺这个键 → 预检报
+            # 「恢复目标 SSH 主机不可达: 'host_key'」，用户完全无法排查）
+            target_host_info["host_key"] = "%s@%s:%s" % (
+                target_host_info["username"], target_host_info["hostname"],
+                target_host_info["port"])
             target_host_label = f"{target_host_info['hostname']}:{target_host_info['port']} (直接输入)"
         else:
             target_host_label = target_host
@@ -1239,7 +1263,12 @@ def run_restore_now(record_id: int, target_host: str = None,
     # 放在反勒索安全门与受保护主机校验之后：安全类拒绝优先于参数提示。
     if not (target_db or target_schema or tables or restore_options):
         _db_type = rec.get("db_type") or (task or {}).get("db_type")
-        if _db_type not in ("file", "object_storage") and not confirm_same_db:
+        # 2026-11-27：Redis / 虚拟机 / NAS 等**没有"库名"概念**，恢复目标是
+        # 「实例/目录/新虚拟机」而不是"覆盖同名库"，一律要求 target_db 会让
+        # 这些库型根本走不通恢复（实测 Redis 恢复被这条拦成 400，用户只能
+        # 传 confirm_same_db 才能过，语义完全错的）。
+        _no_dbname = {"file", "object_storage", "redis", "vm", "synology"}
+        if _db_type not in _no_dbname and not confirm_same_db:
             raise ValueError(
                 "未指定目标库：本次恢复会按源库名原位覆盖（%s），现有数据将被"
                 "覆盖且不可撤销。异名恢复请指定 target_db / target_schema；"

@@ -210,7 +210,8 @@
         return;
       }
       var list = r.aidbm_tasks || [];
-      box.innerHTML = list.length ? list.map(function (t) {
+      var a = r.analysis || {};
+      var head = list.length ? list.map(function (t) {
         var ok = Number(t.total_collect_lines || 0) > 0;
         return '<div class="d-flex justify-content-between align-items-center">' +
           '<span class="text-truncate">#' + esc(t.id) + " " + esc(t.task_name) +
@@ -219,6 +220,29 @@
           '<span class="badge ' + (ok ? "bg-success" : "bg-secondary") + '">已入库 ' +
           esc(t.total_collect_lines || 0) + " 行</span></div>";
       }).join("") : '<span class="text-muted">silog 侧还没有指向 AIDBM 的 HTTP 采集任务</span>';
+
+      var ana = "";
+      if (a && a.ok) {
+        var lv = (a.levels || []).map(function (x) {
+          var cls = x.level === "ERROR" ? "bg-danger" : x.level === "WARNING"
+            ? "bg-warning" : "bg-secondary";
+          return '<span class="badge ' + cls + ' me-1">' + esc(x.level) + " " +
+            esc(x.count) + "</span>";
+        }).join("");
+        ana = '<div class="mt-2 small"><span class="fw-semibold">silog 侧分析：</span>' +
+          "累计入库 <b>" + esc(a.total) + "</b> 条（最近 50 条分布：" + lv + "）</div>" +
+          '<div class="table-responsive mt-1" style="max-height:150px;overflow:auto">' +
+          '<table class="table table-sm mb-0">' +
+          (a.recent || []).slice(0, 8).map(function (x) {
+            return '<tr><td class="small text-muted" style="width:120px">' +
+              esc((x.time || "").slice(5, 19)) + "</td>" +
+              '<td class="small text-truncate">' + esc(x.content) + "</td></tr>";
+          }).join("") + "</table></div>";
+      } else if (a && a.error) {
+        ana = '<div class="small text-warning mt-1">silog 侧分析读取失败：' +
+          esc(a.error) + "</div>";
+      }
+      box.innerHTML = head + ana;
     } catch (e) { /* 忽略 */ }
   };
 

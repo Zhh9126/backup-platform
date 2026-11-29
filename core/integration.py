@@ -1015,7 +1015,7 @@ def ingest_external_logs(records: list, source: str = "external") -> int:
 
 
 def log_source(since: str = "", level: str = "", keyword: str = "",
-               limit: int = 500) -> dict:
+               limit: int = 500, fmt: str = "") -> dict:
     """对端可直接调用的日志源（供另一台 AIDBM 主动拉取）。
 
     since 支持两种写法：纯数字按 system_logs.id 增量；否则按时间戳水位。
@@ -1043,5 +1043,16 @@ def log_source(since: str = "", level: str = "", keyword: str = "",
     rows = db.query(sql, tuple(params))
     next_since = str(max([r["id"] for r in rows])) if rows else since
     next_ts = max([r["ts"] or "" for r in rows]) if rows else since
-    return {"logs": rows, "count": len(rows), "next_since": next_since,
-            "next_ts": next_ts, "since": since, "limit": limit}
+    out = {"logs": rows, "count": len(rows), "next_since": next_since,
+           "next_ts": next_ts, "since": since, "limit": limit}
+    # `fmt=lines`（2026-11-29）：把每条日志压成一行文本。
+    # 原因：silog 的 HTTP 采集用 jsonpath_ng 解析，`data.logs` 只匹配到**数组本身**
+    # → 整包被当成 1 条日志（实测只入库 1 行）。改用 `data.logs[*]` 时每个元素
+    # 会被 str() 成一行，所以这里直接给「一行一条」的字符串，内容干净可读。
+    if str(fmt or "").lower() in ("lines", "line", "text"):
+        out["logs"] = ["%s | %s | %s | %s"
+                       % (r.get("ts") or "", (r.get("level") or "").upper(),
+                          r.get("source") or "", r.get("message") or "")
+                       for r in rows]
+        out["format"] = "lines"
+    return out

@@ -1202,7 +1202,8 @@ def logs():
             since = str(trow.get("last_since") or "").strip()
         data = _integration.log_source(
             since=since, level=str(request.args.get("level") or "").strip(),
-            keyword=str(request.args.get("q") or "").strip(), limit=nlimit)
+            keyword=str(request.args.get("q") or "").strip(), limit=nlimit,
+            fmt=str(request.args.get("format") or request.args.get("fmt") or ""))
         if not explicit:
             # 显式 since 由调用方掌控水位；零参数模式成功后自动推进
             models.update_api_token_watermark(trow["id"], data.get("next_since") or since)

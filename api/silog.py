@@ -141,7 +141,53 @@ def silog_tasks():
     if isinstance(items, dict):
         items = items.get("list") or []
     http_tasks = [t for t in items if str(t.get("source_type")) == "http"]
+    # 判定「指向 AIDBM 的采集任务」：URL 里带 aidbm / 指向本平台地址 /
+    # 命中平台日志接口路径（任务名不一定含 aidbm，实测 URL 里就没有）。
+    try:
+        host_hint = request.host                      # 例：192.168.220.140:8080
+        host_ip = host_hint.split(":")[0]
+    except Exception:      # noqa: BLE001
+        host_hint, host_ip = "", ""
+
+    def _is_aidbm(t):
+        url = str(t.get("http_url") or "").lower()
+        return ("aidbm" in url or "/api/v1/logs" in url
+                or (host_hint and host_hint.lower() in url)
+                or (host_ip and host_ip in url))
+
+    aidbm_tasks = [t for t in http_tasks if _is_aidbm(t)]
+    # 从 silog 侧读出它真正入库的 AIDBM 日志，做一份「silog 视图」的分析：
+    # 级别分布 + 最近若干条。这才是「拉取后分析」的真实结果（不是 AIDBM 自算）。
+    analysis = {"ok": False, "total": 0, "levels": [], "recent": []}
+    if aidbm_tasks:
+        try:
+            t0 = aidbm_tasks[0]
+            q = ("/api/log/list?task_id=%s&page=1&page_size=50"
+                 % t0.get("id"))
+            req2 = urllib.request.Request(base + q,
+                                          headers={"Authorization": "Bearer " + tok})
+            with urllib.request.urlopen(req2, timeout=10) as r2:
+                logs = (json.loads(r2.read().decode("utf-8", "replace") or "{}")
+                        .get("data") or {})
+            rows = logs.get("list") or []
+            counts = {}
+            for x in rows:
+                content = str(x.get("content") or "")
+                parts = [p.strip() for p in content.split("|")]
+                lvl = parts[1] if len(parts) > 1 else (x.get("level") or "UNKNOWN")
+                counts[lvl] = counts.get(lvl, 0) + 1
+            analysis = {
+                "ok": True, "total": int(logs.get("total") or 0),
+                "levels": [{"level": k, "count": v}
+                           for k, v in sorted(counts.items(),
+                                              key=lambda kv: -kv[1])],
+                "recent": [{"time": (x.get("collect_time") or ""),
+                            "content": (x.get("content") or "")[:300]}
+                           for x in rows[:10]],
+            }
+        except Exception as e:      # noqa: BLE001
+            analysis = {"ok": False, "error": str(e)[:200], "total": 0,
+                        "levels": [], "recent": []}
     return jsonify({"ok": True, "base": base, "total": len(items),
-                    "http_tasks": http_tasks[:20],
-                    "aidbm_tasks": [t for t in http_tasks
-                                    if "aidbm" in str(t.get("http_url") or "").lower()]})
+                    "http_tasks": http_tasks[:20], "aidbm_tasks": aidbm_tasks,
+                    "analysis": analysis})

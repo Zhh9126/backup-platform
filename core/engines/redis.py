@@ -281,7 +281,10 @@ class RedisEngine(BackupEngine):
                 data_dir = m.group(1) if m else "/data/redis"
             # 2) 生成最小保真 conf 并推送（port/dir/dbfilename/appendonly/
             #    requirepass 保真；daemonize+独立 pid/log 不污染原环境）
-            gen_conf = (remote_dump.script_dir(
+            # 本方法内没有模块级 remote_dump 引用，必须就地导入
+            # （否则恢复直接 NameError —— 2026-11-29 真实实例测试抓到）
+            from core import remote_dump as _rd_rs
+            gen_conf = (_rd_rs.script_dir(
                 client, self.task, "redis_restart",
                 log=self.logger.warning)
                 + "/platform_redis_restart_%d.conf" % port)

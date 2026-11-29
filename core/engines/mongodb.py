@@ -369,11 +369,15 @@ class MongoEngine(BackupEngine):
         #    mongorestore 在"文档全部写入失败"（例如 _id 冲突）时 **rc 仍为 0**，
         #    只看返回码会漏判成成功（真机实测：0 成功 / 2 失败，平台报 success）。
         if res["returncode"] != 0:
+            _err = ((res.get("stderr") or "") + (res.get("stdout") or "")).strip()
             return BackupResult(
                 success=False, status=BackupStatus.FAILED,
                 backup_path=backup_path, duration_sec=duration,
                 stdout=res["stdout"], stderr=res["stderr"],
-                message="mongorestore 执行失败(返回码=%s)" % res["returncode"])
+                message=("mongorestore 执行失败(返回码=%s)%s"
+                         % (res["returncode"],
+                            ("：" + _err[-400:]) if _err else
+                            "：客户端没有输出（检查 mongorestore 是否可用/权限）")))
 
         combined = (res["stdout"] or "") + (res["stderr"] or "")
         failed_docs = 0

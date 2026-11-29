@@ -2230,6 +2230,13 @@ def _remote_mongodb_dump_shell(task: dict, ssh_host: dict, compress: int) -> tup
         auth_args += f" --username {shlex.quote(user)}"
     if pw:
         auth_args += f" --password {shlex.quote(pw)}"
+    # 认证库必须显式给（2026-11-29 真实实例暴露）：管理账号通常建在 admin，
+    # 而 mongodump 默认用 --db 指定的库做认证库 → 目标库不存在该用户时
+    # 直接 "Authentication failed"（SSH 通道踩到，本机通道早已修过）。
+    _extra_auth = (_pg_family_parse_extra(task) or {}).get("authSource")
+    _auth_db = str(_extra_auth or ("admin" if user else "")).strip()
+    if _auth_db:
+        auth_args += f" --authenticationDatabase {shlex.quote(_auth_db)}"
 
     db_args = f" --db {shlex.quote(db_name)}" if db_name else ""
     # oplog 捕获（时点恢复前置）：mongodump --oplog 要求整库导出，与 --db 互斥。

@@ -749,8 +749,8 @@ exit $RC
             f"pidfile /tmp/platform_redis_{port}.pid\\n"
             f"logfile /tmp/platform_redis_{port}.log\\n' "
             "\"$DATA_DIR\" \"${DBFN:-dump.rdb}\" \"${SAVE:-}\" "
-            f"> /tmp/platform_redis_restart_{port}.conf; "
-            + (f"printf 'requirepass %s\\n' {shlex_quote(pw)} >> /tmp/platform_redis_restart_{port}.conf; "
+            f"> $(dirname {pkg})/platform_redis_restart_{port}.conf; "
+            + (f"printf 'requirepass %s\\n' {shlex_quote(pw)} >> $(dirname {pkg})/platform_redis_restart_{port}.conf; "
                if pw else "")
             + f"$CLI SHUTDOWN NOSAVE >/dev/null 2>&1; "
             f"sleep 2; "
@@ -761,7 +761,7 @@ exit $RC
             "\"$DATA_DIR/appendonly.aof.bak_restore\" 2>/dev/null; fi; "
             f"cat {pkg} > \"$DATA_DIR/${{DBFN:-dump.rdb}}\"; "
             "RC_CP=$?; "
-            f"setsid \"$SRV\" /tmp/platform_redis_restart_{port}.conf >/dev/null 2>&1 & "
+            f"setsid \"$SRV\" $(dirname {pkg})/platform_redis_restart_{port}.conf >/dev/null 2>&1 & "
             "sleep 3; "
             "echo CP_RC=$RC_CP; "
             "if [ \"$AOF\" = \"yes\" ]; then $CLI CONFIG SET appendonly yes >/dev/null 2>&1; fi; "
@@ -771,8 +771,24 @@ exit $RC
     elif db_type == "mongodb":
         host = "127.0.0.1"
         port = extra.get("source_port") or 27017
-        target = f"--db '{target_db}'" if target_db else ""
-        return f"mongorestore --host {host} --port {port} {target} --gzip --archive={remote_pkg}"
+        target = f"--db {shlex_quote(str(target_db))}" if target_db else ""
+        # 认证参数（2026-11-29 真实实例暴露）：此前命令完全不带凭据，
+        # 开了认证的实例必报 "Authentication failed"（tools 默认用目标库认证，
+        # 管理账号又通常建在 admin，因此还要显式 --authenticationDatabase）
+        user = str(extra.get("source_username") or "")
+        pw = str(extra.get("source_password") or "")
+        auth = ""
+        if user:
+            auth += " --username %s" % shlex_quote(user)
+        if pw:
+            auth += " --password %s" % shlex_quote(pw)
+        _auth_db = str(extra.get("authSource") or ("admin" if user else ""))
+        if _auth_db:
+            auth += " --authenticationDatabase %s" % shlex_quote(_auth_db)
+        # 压缩标志按产物后缀判断：.zst 不能用 --gzip（否则 mongorestore 解不开）
+        _gz = " --gzip" if str(remote_pkg).endswith(".gz") else ""
+        return ("mongorestore --host %s --port %s %s%s%s --archive=%s"
+                % (host, port, target, auth, _gz, remote_pkg))
 
     elif db_type == "file":
         # 未指定目标目录时不再默认落到 /tmp/restore（小磁盘机器根分区会被

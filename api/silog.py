@@ -35,7 +35,10 @@ def silog_config_set():
     body = request.get_json(silent=True) or {}
     try:
         cfg = silog.config_set(
-            enabled=body.get("enabled"), endpoint=body.get("endpoint"),
+            enabled=body.get("enabled"),
+            # SILOG 本体（9993）与可选外送存储（ES）分开配，避免再次混淆
+            base_url=body.get("base_url") or body.get("endpoint"),
+            es_endpoint=body.get("es_endpoint"),
             index_prefix=body.get("index_prefix"),
             interval_min=body.get("interval_min"), batch=body.get("batch"),
             username=body.get("username"), password=body.get("password"),

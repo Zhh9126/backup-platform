@@ -35,7 +35,8 @@
   SLG.load = async function () {
     try {
       var c = await api("GET", "/api/silog/config");
-      if ($("slgEndpoint")) $("slgEndpoint").value = c.endpoint || "";
+      if ($("slgEndpoint")) $("slgEndpoint").value = c.base_url || c.endpoint || "";
+      if ($("slgEs")) $("slgEs").value = c.es_endpoint || "";
       if ($("slgPrefix")) $("slgPrefix").value = c.index_prefix || "";
       if ($("slgInterval")) $("slgInterval").value = c.interval_min || 5;
       if ($("slgBatch")) $("slgBatch").value = c.batch || 2000;
@@ -71,9 +72,18 @@
         return;
       }
       if (hint) {
-        hint.innerHTML = "已连接：<b>" + esc(r.cluster) + "</b>（ES " +
-          esc(r.version) + "）　索引 <b>" + esc(r.index_count) + "</b> 个 / 文档 <b>" +
-          esc(r.docs) + "</b> 条　外送水位 <code>" + esc(r.watermark || 0) + "</code>";
+        var si = r.silog || {};
+        var tasks = si.aidbm_tasks || [];
+        var tk = tasks.length
+          ? ("已配 <b>" + tasks.length + "</b> 个采集任务，累计入库 <b>" +
+             esc(si.aidbm_collected || 0) + "</b> 行" +
+             (si.pulling ? "（正在拉取）" : "（已停用）"))
+          : '<span class="text-warning">SILOG 里还没有指向本平台的 HTTP 采集任务</span>';
+        var es = r.es
+          ? ("　外送存储：" + (r.es.ok ? ("ES " + esc(r.es.version || "") + " / " +
+             esc(r.es.docs || 0) + " 条") : ('<span class="text-danger">不可用</span>')))
+          : "";
+        hint.innerHTML = "已连接 SILOG：<b>" + esc(r.base_url || "") + "</b>　" + tk + es;
       }
       if (!silent) toast("连接正常（" + (r.cluster || "") + "）");
     } catch (e) {
@@ -83,7 +93,8 @@
 
   SLG.save = async function () {
     var body = {
-      endpoint: ($("slgEndpoint") || {}).value || "",
+      base_url: ($("slgEndpoint") || {}).value || "",
+      es_endpoint: ($("slgEs") || {}).value || "",
       index_prefix: ($("slgPrefix") || {}).value || "",
       interval_min: Number(($("slgInterval") || {}).value || 5),
       batch: Number(($("slgBatch") || {}).value || 2000),

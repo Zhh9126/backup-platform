@@ -32,9 +32,17 @@ CFG_KEY = "silog_config"
 WM_KEY = "silog_watermark"
 _AUDIT_TABLE = "log_pull_audit"
 
+#: SILOG 本体（日志分析系统）默认地址：现场 133:9993
+if "SILOG_DEFAULT_BASE" not in globals():
+    SILOG_DEFAULT_BASE = "http://192.168.220.133:9993"
+
 DEFAULTS = {
+    # 外送兜底开关（正常链路是 SILOG 拉 AIDBM，本项可不启用）
     "enabled": False,
-    "endpoint": "http://192.168.220.133:9200",
+    # SILOG 本体（FastAPI，9993）：读采集任务 + 读分析结果，这是主通道
+    "base_url": SILOG_DEFAULT_BASE,
+    # 可选：SILOG 背后的 Elasticsearch（AIDBM 主动外送兜底用，留空=不外送）
+    "es_endpoint": "",
     "index_prefix": "aidbm-logs",
     "interval_min": 5,
     "batch": 2000,
@@ -49,10 +57,14 @@ DEFAULTS = {
 def config_get() -> dict:
     raw = db.get_system_config(CFG_KEY)
     cfg = dict(DEFAULTS)
+    legacy = ""
     if raw:
         try:
             loaded = json.loads(raw) if isinstance(raw, str) else raw
             if isinstance(loaded, dict):
+                # `endpoint` 已不在 DEFAULTS 里，必须先在合并前取出，
+                # 否则旧配置会被直接丢掉（迁移逻辑拿不到值）。
+                legacy = str(loaded.pop("endpoint", "") or "").strip()
                 cfg.update({k: v for k, v in loaded.items() if k in DEFAULTS})
         except Exception:      # noqa: BLE001
             pass
@@ -62,9 +74,19 @@ def config_get() -> dict:
         cfg["timeout"] = max(3, min(int(cfg["timeout"] or 10), 60))
     except (TypeError, ValueError):
         cfg["interval_min"], cfg["batch"], cfg["timeout"] = 5, 2000, 10
-    cfg["endpoint"] = str(cfg["endpoint"] or "").rstrip("/")
+    # 旧键迁移：`endpoint` 按端口归属（9200/9300=ES 存储，其余=SILOG 本体）。
+    # 现场曾把它填成 9200，页面于是去连 ES —— 语义错位，这里自动纠正。
+    if legacy:
+        if any(p in legacy for p in (":9200", ":9300")):
+            cfg["es_endpoint"] = cfg.get("es_endpoint") or legacy
+        else:
+            cfg["base_url"] = legacy
+    cfg["base_url"] = str(cfg["base_url"] or "").rstrip("/")
+    cfg["es_endpoint"] = str(cfg["es_endpoint"] or "").rstrip("/")
     cfg["index_prefix"] = str(cfg["index_prefix"] or "aidbm-logs").strip() or "aidbm-logs"
     cfg["enabled"] = bool(cfg.get("enabled"))
+    # 兼容：老调用方/老前端仍读 endpoint（等同于 SILOG 本体地址）
+    cfg["endpoint"] = cfg["base_url"]
     return cfg
 
 
@@ -74,10 +96,16 @@ def config_set(**kw) -> dict:
         if k in kw and kw[k] is not None:
             cfg[k] = kw[k]
     cfg["enabled"] = bool(cfg.get("enabled"))
-    ep = str(cfg.get("endpoint") or "").strip()
-    if ep and not ep.startswith(("http://", "https://")):
-        raise ValueError("silog 地址需以 http:// 或 https:// 开头")
-    db.set_system_config(CFG_KEY, json.dumps(cfg, ensure_ascii=False))
+    for key, label in (("base_url", "SILOG 地址"), ("es_endpoint", "外送存储地址")):
+        v = str(cfg.get(key) or "").strip()
+        if v and not v.startswith(("http://", "https://")):
+            raise ValueError("%s需以 http:// 或 https:// 开头" % label)
+    # 只持久化 DEFAULTS 里的键：`endpoint` 仅是给老调用方的**只读**兼容字段，
+    # 一旦写盘，下一轮 config_get 的迁移逻辑会把它当成旧配置覆盖 base_url
+    # （self-poisoning，实测踩到）。
+    db.set_system_config(CFG_KEY,
+                         json.dumps({k: cfg[k] for k in DEFAULTS},
+                                    ensure_ascii=False))
     return config_get()
 
 
@@ -139,34 +167,103 @@ def _request(cfg: dict, method: str, path: str, body=None, ndjson: str = ""):
         return -1, "%s: %s" % (type(e).__name__, str(e)[:200])
 
 
-def probe(cfg: dict = None) -> dict:
-    """连通自检：读版本/集群 + 统计本平台已写入的索引与文档数。"""
-    cfg = cfg or config_get()
-    if not cfg["endpoint"]:
-        return {"ok": False, "error": "未配置 silog 地址"}
-    st, info = _request(cfg, "GET", "/")
-    if st != 200 or not isinstance(info, dict):
-        return {"ok": False, "status": st, "error": str(info)[:300],
-                "endpoint": cfg["endpoint"]}
-    version = ((info.get("version") or {}).get("number") or "")
-    cluster = info.get("cluster_name") or ""
-    st2, idx = _request(
-        cfg, "GET", "/_cat/indices/%s-*?format=json&h=index,docs.count,store.size"
-        % cfg["index_prefix"])
-    indices, docs = [], 0
-    if st2 == 200 and isinstance(idx, list):
-        for row in idx:
-            try:
-                n = int(row.get("docs.count") or 0)
-            except (TypeError, ValueError):
-                n = 0
-            docs += n
-            indices.append({"index": row.get("index"), "docs": n,
-                            "size": row.get("store.size")})
-    return {"ok": True, "endpoint": cfg["endpoint"], "version": version,
-            "cluster": cluster, "indices": indices[-10:], "index_count": len(indices),
-            "docs": docs, "watermark": watermark()}
+def _silog_login(base: str, user: str = "", password: str = "",
+                 timeout: int = 10):
+    """登录 SILOG，返回 (token, error)。账号默认取环境变量或 admin/111111。"""
+    import os
+    import urllib.request
 
+    u = os.environ.get("SILOG_USER", "admin")
+    p = os.environ.get("SILOG_PASSWORD", "111111")
+    body = json.dumps({"username": u, "password": p}).encode()
+    req = urllib.request.Request(
+        base.rstrip("/") + "/api/auth/login", data=body, method="POST",
+        headers={"Content-Type": "application/json"})
+    try:
+        with urllib.request.urlopen(req, timeout=timeout) as r:
+            data = json.loads(r.read().decode("utf-8", "replace") or "{}")
+        tok = data.get("access_token") or ""
+        return tok, ("" if tok else "登录响应里没有 access_token")
+    except Exception as e:      # noqa: BLE001
+        return "", "%s: %s" % (type(e).__name__, str(e)[:160])
+
+
+def _silog_get(base: str, path: str, token: str, timeout: int = 10):
+    import urllib.request
+
+    req = urllib.request.Request(base.rstrip("/") + path,
+                                 headers={"Authorization": "Bearer " + token})
+    with urllib.request.urlopen(req, timeout=timeout) as r:
+        return json.loads(r.read().decode("utf-8", "replace") or "{}")
+
+
+def probe(cfg: dict = None) -> dict:
+    """对接自检：优先探 **SILOG 本体**（9993），可选附带外送存储信息。
+
+    返回里的 ``silog`` 段说明 SILOG 侧是否已在拉 AIDBM 日志（最关键的对接证据），
+    ``es`` 段仅在配置了外送存储时出现。
+    """
+    cfg = cfg or config_get()
+    base = cfg.get("base_url") or ""
+    if not base:
+        return {"ok": False, "error": "未配置 SILOG 地址（形如 http://IP:9993）"}
+    out = {"ok": False, "base_url": base, "es_endpoint": cfg.get("es_endpoint") or ""}
+    tok, err = _silog_login(base, timeout=cfg["timeout"])
+    if not tok:
+        out["error"] = "连接 SILOG 失败：%s" % err
+        out["hint"] = ("确认 SILOG 服务已启动且端口正确（现场 133:9993），"
+                       "并检查 start.py 监听地址是否为 0.0.0.0")
+        return out
+    silog_info = {"logged_in": True}
+    try:
+        tasks = _silog_get(base, "/api/collect/task/list", tok,
+                           timeout=cfg["timeout"])
+        items = tasks.get("data") or tasks.get("items") or tasks
+        if isinstance(items, dict):
+            items = items.get("list") or []
+        http_tasks = [x for x in items if str(x.get("source_type")) == "http"]
+        mine = [x for x in http_tasks
+                if "/api/v1/logs" in str(x.get("http_url") or "")]
+        silog_info["task_total"] = len(items)
+        silog_info["aidbm_tasks"] = [
+            {"id": x.get("id"), "task_name": x.get("task_name"),
+             "http_url": x.get("http_url"), "json_path": x.get("http_json_path"),
+             "cron": x.get("cron_expr"), "enable": x.get("enable"),
+             "collected": x.get("total_collect_lines")}
+            for x in mine]
+        silog_info["aidbm_collected"] = sum(
+            int(x.get("total_collect_lines") or 0) for x in mine)
+        silog_info["pulling"] = any(x.get("enable") for x in mine)
+    except Exception as e:      # noqa: BLE001
+        silog_info["task_error"] = str(e)[:160]
+    out["silog"] = silog_info
+    out["ok"] = True
+    out["version"] = "SILOG(9993)"
+    out["cluster"] = "SILOG 日志分析系统"
+    # 外送存储（可选）
+    es = cfg.get("es_endpoint") or ""
+    if es:
+        st, info = _request(dict(cfg, endpoint=es), "GET", "/")
+        if st == 200 and isinstance(info, dict):
+            out["es"] = {"ok": True,
+                         "version": ((info.get("version") or {}).get("number") or ""),
+                         "cluster": info.get("cluster_name") or ""}
+            st2, idx = _request(
+                dict(cfg, endpoint=es), "GET",
+                "/_cat/indices/%s-*?format=json&h=index,docs.count,store.size"
+                % cfg["index_prefix"])
+            docs = 0
+            if st2 == 200 and isinstance(idx, list):
+                for row in idx:
+                    try:
+                        docs += int(row.get("docs.count") or 0)
+                    except (TypeError, ValueError):
+                        pass
+            out["es"]["docs"] = docs
+        else:
+            out["es"] = {"ok": False, "error": str(info)[:160]}
+    out["watermark"] = watermark()
+    return out
 
 def _ensure_template(cfg: dict) -> None:
     """建索引模板：`ts` 为 date（兼容 `YYYY-MM-DD HH:MM:SS` 与 ISO8601），
@@ -208,8 +305,13 @@ def _doc_id(log: dict) -> str:
 def ship_once(cfg: dict = None, batch: int = None) -> dict:
     """把 `system_logs` 增量批量写入分析侧（bulk），推进水位。"""
     cfg = cfg or config_get()
-    if not cfg["endpoint"]:
-        return {"ok": False, "error": "未配置 silog 地址", "shipped": 0}
+    es = cfg.get("es_endpoint") or ""
+    if not es:
+        return {"ok": False, "shipped": 0,
+                "error": ("未配置外送存储（可选）：正常链路是 SILOG 通过 HTTP "
+                          "拉取本平台 /api/v1/logs，不需要 AIDBM 反向写库；"
+                          "如需兜底外送，请填写 SILOG 背后的 Elasticsearch 地址")}
+    cfg = dict(cfg, endpoint=es)
     limit = int(batch or cfg["batch"])
     since = watermark()
     if not since:
@@ -285,40 +387,92 @@ def backfill(max_batches: int = 10, cfg: dict = None) -> dict:
 
 # --------------------------------------------------------------------- 分析
 def stats(hours: int = 24, cfg: dict = None) -> dict:
-    """聚合分析结果：级别分布 / Top 来源 / 小时趋势 / 最近日志。"""
+    """分析结果：优先从 **SILOG 本体**读它入库的 AIDBM 日志做聚合。
+
+    这是「SILOG 拉取后分析」的真实结果展示（不是 AIDBM 自己算的）。
+    未配置 SILOG 地址时退回外送存储（若有）。
+    """
     cfg = cfg or config_get()
-    if not cfg["endpoint"]:
-        return {"ok": False, "error": "未配置 silog 地址"}
+    base = cfg.get("base_url") or ""
     try:
         hours = max(1, min(int(hours or 24), 24 * 30))
     except (TypeError, ValueError):
         hours = 24
-    idx = cfg["index_prefix"] + "-*"
-    query = {"size": 0, "query": {"range": {"ts": {"gte": "now-%dh" % hours}}},
-             "aggs": {
-                 "levels": {"terms": {"field": "level", "size": 10}},
-                 "sources": {"terms": {"field": "source", "size": 10}},
-                 "trend": {"date_histogram": {"field": "ts",
-                                              "fixed_interval": "1h",
-                                              "min_doc_count": 0}},
-             }}
-    st, res = _request(cfg, "POST", "/%s/_search?ignore_unavailable=true" % idx,
-                       body=query)
+    if base:
+        tok, err = _silog_login(base, timeout=cfg["timeout"])
+        if not tok:
+            return {"ok": False, "source": "silog", "error": "连接 SILOG 失败：%s" % err}
+        try:
+            tasks = _silog_get(base, "/api/collect/task/list", tok,
+                               timeout=cfg["timeout"])
+            items = tasks.get("data") or tasks.get("items") or tasks
+            if isinstance(items, dict):
+                items = items.get("list") or []
+            mine = [x for x in items
+                    if str(x.get("source_type")) == "http"
+                    and "/api/v1/logs" in str(x.get("http_url") or "")]
+            if not mine:
+                return {"ok": True, "source": "silog", "total": 0, "levels": [],
+                        "sources": [], "trend": [], "recent": [],
+                        "error": "SILOG 里还没有指向本平台的 HTTP 采集任务"}
+            t0 = mine[0]
+            q = "/api/log/list?task_id=%s&page=1&page_size=200" % t0.get("id")
+            data = _silog_get(base, q, tok, timeout=cfg["timeout"]).get("data") or {}
+            rows = data.get("list") or []
+            levels, sources, buckets = {}, {}, {}
+            for r in rows:
+                content = str(r.get("content") or "")
+                parts = [x.strip() for x in content.split("|")]
+                lvl = parts[1] if len(parts) > 1 else (r.get("level") or "UNKNOWN")
+                src = parts[2] if len(parts) > 2 else "-"
+                levels[lvl] = levels.get(lvl, 0) + 1
+                sources[src] = sources.get(src, 0) + 1
+                ts = str(r.get("collect_time") or "")[:13]
+                if ts:
+                    buckets[ts] = buckets.get(ts, 0) + 1
+            return {
+                "ok": True, "source": "silog", "base_url": base,
+                "task": {"id": t0.get("id"), "task_name": t0.get("task_name"),
+                         "http_url": t0.get("http_url"),
+                         "cron": t0.get("cron_expr"),
+                         "collected": t0.get("total_collect_lines")},
+                "total": int(data.get("total") or 0),
+                "levels": [{"level": k, "count": v} for k, v in
+                           sorted(levels.items(), key=lambda kv: -kv[1])],
+                "sources": [{"source": k, "count": v} for k, v in
+                            sorted(sources.items(), key=lambda kv: -kv[1])[:10]],
+                "trend": [{"ts": k, "count": v} for k, v in sorted(buckets.items())],
+                "recent": [{"ts": r.get("collect_time"),
+                            "level": (str(r.get("content") or "").split("|")[1].strip()
+                                      if "|" in str(r.get("content") or "") else ""),
+                            "message": str(r.get("content") or "")[:300]}
+                           for r in rows[:20]],
+            }
+        except Exception as e:      # noqa: BLE001
+            return {"ok": False, "source": "silog",
+                    "error": "读取 SILOG 分析数据失败：%s" % str(e)[:200]}
+    # 后备：外送存储
+    es = cfg.get("es_endpoint") or ""
+    if not es:
+        return {"ok": False, "error": "未配置 SILOG 地址（9993）或外送存储"}
+    cfg_es = dict(cfg, endpoint=es)
+    idxname = cfg["index_prefix"] + "-*"
+    query = {"size": 0,
+             "query": {"range": {"ts": {"gte": "now-%dh" % hours}}},
+             "aggs": {"levels": {"terms": {"field": "level", "size": 10}},
+                      "sources": {"terms": {"field": "source", "size": 10}},
+                      "trend": {"date_histogram": {"field": "ts",
+                                                   "fixed_interval": "1h",
+                                                   "min_doc_count": 0}}}}
+    st, res = _request(cfg_es, "POST",
+                       "/%s/_search?ignore_unavailable=true" % idxname, body=query)
     if st != 200 or not isinstance(res, dict):
-        return {"ok": False, "status": st, "error": str(res)[:300],
-                "endpoint": cfg["endpoint"]}
+        return {"ok": False, "source": "es", "status": st,
+                "error": str(res)[:300]}
     aggs = res.get("aggregations") or {}
     total = ((res.get("hits") or {}).get("total") or {})
-    recent_q = {"size": 20, "sort": [{"ts": {"order": "desc"}}],
-                "query": {"range": {"ts": {"gte": "now-%dh" % hours}}}}
-    st2, recent = _request(cfg, "POST", "/%s/_search?ignore_unavailable=true" % idx,
-                           body=recent_q)
-    logs = []
-    if st2 == 200 and isinstance(recent, dict):
-        for hit in ((recent.get("hits") or {}).get("hits") or []):
-            logs.append(hit.get("_source") or {})
     return {
-        "ok": True, "endpoint": cfg["endpoint"], "hours": hours,
+        "ok": True, "source": "es", "es_endpoint": es, "hours": hours,
         "total": (total.get("value") if isinstance(total, dict) else total) or 0,
         "levels": [{"level": b.get("key"), "count": b.get("doc_count")}
                    for b in (aggs.get("levels") or {}).get("buckets") or []],
@@ -326,9 +480,8 @@ def stats(hours: int = 24, cfg: dict = None) -> dict:
                     for b in (aggs.get("sources") or {}).get("buckets") or []],
         "trend": [{"ts": b.get("key_as_string"), "count": b.get("doc_count")}
                   for b in (aggs.get("trend") or {}).get("buckets") or []],
-        "recent": logs,
+        "recent": [],
     }
-
 
 # --------------------------------------------------------------------- 采集器
 COLLECTOR_TEMPLATE = '''#!/usr/bin/env python3
@@ -424,7 +577,7 @@ def collector_script(platform_url: str = "http://127.0.0.1:8080") -> str:
         host, port = "127.0.0.1", "8080"
     return COLLECTOR_TEMPLATE.format(
         platform_url=platform_url.rstrip("/"), platform_host=host,
-        platform_port=port, es_url=cfg["endpoint"],
+        platform_port=port, es_url=cfg.get("es_endpoint") or "",
         index_prefix=cfg["index_prefix"],
         interval=max(30, cfg["interval_min"] * 60))
 

@@ -28,8 +28,13 @@ from core import db, silog  # noqa: E402
 @pytest.fixture(autouse=True)
 def _db():
     db.init_schema()
+    # 新语义（2026-11-29 现场纠正）：
+    #   base_url    = SILOG 本体（9993，采集任务/分析数据来源，主通道）
+    #   es_endpoint = 可选外送存储（AIDBM 反写兜底，留空也能工作）
     db.set_system_config(silog.CFG_KEY, json.dumps({
-        "enabled": True, "endpoint": "http://127.0.0.1:9200",
+        "enabled": True,
+        "base_url": "http://127.0.0.1:9993",
+        "es_endpoint": "http://127.0.0.1:9200",
         "index_prefix": "ut-logs", "batch": 10, "interval_min": 5}))
     db.set_system_config(silog.WM_KEY, "0")
     db.execute("DELETE FROM system_logs")      # 每个用例独立，避免条数串味
@@ -44,10 +49,35 @@ def test_iso_and_doc_id():
 
 
 def test_config_validation():
-    cfg = silog.config_set(endpoint="http://1.2.3.4:9200", batch=99)
-    assert cfg["endpoint"] == "http://1.2.3.4:9200" and cfg["batch"] == 99
+    cfg = silog.config_set(base_url="http://1.2.3.4:9993",
+                           es_endpoint="http://1.2.3.4:9200", batch=99)
+    assert cfg["base_url"] == "http://1.2.3.4:9993"
+    assert cfg["es_endpoint"] == "http://1.2.3.4:9200"
+    assert cfg["endpoint"] == cfg["base_url"]      # 兼容旧字段
+    assert cfg["batch"] == 99
     with pytest.raises(ValueError):
-        silog.config_set(endpoint="1.2.3.4:9200")     # 必须带协议
+        silog.config_set(base_url="1.2.3.4:9993")  # 必须带协议
+
+
+def test_legacy_endpoint_migrates_by_port():
+    """旧配置把 silog 地址填成 ES 的 9200 → 自动归到外送存储，本体仍是 9993。"""
+    db.set_system_config(silog.CFG_KEY, json.dumps(
+        {"enabled": False, "endpoint": "http://9.9.9.9:9200"}))
+    cfg = silog.config_get()
+    assert cfg["es_endpoint"] == "http://9.9.9.9:9200"
+    assert cfg["base_url"] == silog.DEFAULTS["base_url"]
+    # 非 9200/9300 端口 → 视为 SILOG 本体
+    db.set_system_config(silog.CFG_KEY, json.dumps(
+        {"enabled": False, "endpoint": "http://9.9.9.9:9993"}))
+    cfg2 = silog.config_get()
+    assert cfg2["base_url"] == "http://9.9.9.9:9993"
+
+
+def test_ship_requires_es_endpoint():
+    """外送是可选兜底：没配外送存储时明确说明，而不是静默失败。"""
+    silog.config_set(es_endpoint="")
+    r = silog.ship_once()
+    assert r["ok"] is False and "未配置外送存储" in r["error"]
 
 
 def test_log_source_lines_format():

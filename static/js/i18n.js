@@ -5931,9 +5931,11 @@ window.I18N = (function () {
   Object.assign(EN, {
     "数据库恢复": "Database recovery",
     "文件/NAS恢复": "File/NAS recovery",
+    "SILOG 地址": "SILOG address",
+    "外送存储（可选）": "Ship-to storage (optional)",
     "silog 侧采集任务": "Collect tasks on silog",
     "silog 日志分析对接": "silog log analytics integration",
-    "silog 地址": "silog endpoint",
+    "SILOG 地址": "SILOG address",
     "索引前缀": "Index prefix",
     "间隔(分)": "Interval (min)",
     "开启自动外送": "Enable auto shipping",

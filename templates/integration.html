@@ -105,9 +105,14 @@
 
           <div class="row g-2 align-items-end mb-2">
             <div class="col-md-3">
-              <label class="form-label mb-1 small" data-i18n="silog 地址">silog 地址</label>
+              <label class="form-label mb-1 small" data-i18n="SILOG 地址">SILOG 地址</label>
               <input class="form-control form-control-sm font-monospace" id="slgEndpoint"
-                     placeholder="http://192.168.220.133:9200">
+                     placeholder="http://192.168.220.133:9993">
+            </div>
+            <div class="col-md-3">
+              <label class="form-label mb-1 small" data-i18n="外送存储（可选）">外送存储（可选）</label>
+              <input class="form-control form-control-sm font-monospace" id="slgEs"
+                     placeholder="http://IP:9200 (optional, empty = rely on SILOG pull)">
             </div>
             <div class="col-md-2">
               <label class="form-label mb-1 small" data-i18n="索引前缀">索引前缀</label>
@@ -502,5 +507,5 @@
 
 {% block scripts %}
 <script src="/static/js/integration.js?v=2026112915"></script>
-<script src="/static/js/silog.js?v=2026112916"></script>
+<script src="/static/js/silog.js?v=2026112923"></script>
 {% endblock %}

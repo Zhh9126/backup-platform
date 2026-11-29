@@ -8,9 +8,6 @@
 # JRE + JDBC 作为可选兜底通道（如 Oracle 11g 瘦模式不支持时）。
 # 元数据/备份/日志持久化到 /data 挂载卷。
 # 版本：4.0.0（2026-11-29）
-LABEL org.opencontainers.image.title="AIDBM" \
-      org.opencontainers.image.version="4.0.0" \
-      org.opencontainers.image.description="AI 原生智能数据库灾备管理平台（离线运行）"
 #
 # 【镜像自足：备份/恢复工具随镜像烘焙，启动即用（无需宿主机挂载）】
 # 构建前在平台机执行 scripts/docker_prep_tools.sh 生成 .docker-bake/，
@@ -36,6 +33,10 @@ LABEL org.opencontainers.image.title="AIDBM" \
 # （3.14 基础镜像下 pip 报 "Could not find a version ... (from versions: none)"
 # 导致镜像构建失败（本地与 GitHub Actions 同样复现）
 FROM python:3.11-slim-bookworm
+
+LABEL org.opencontainers.image.title="AIDBM" \
+      org.opencontainers.image.version="4.0.0" \
+      org.opencontainers.image.description="AI 原生智能数据库灾备管理平台（离线运行）"
 
 ENV PYTHONUNBUFFERED=1 \
     PYTHONDONTWRITEBYTECODE=1 \
@@ -107,6 +108,15 @@ COPY drivers/ ./drivers/
 COPY tools/xtrabackup_libs/ /opt/xtrabackup_libs/
 COPY skills/ ./skills/
 COPY tools/ ./tools/
+# 工具链入 PATH：mongodump/restore 与 redis-cli 随镜像烘焙，运行时零安装。
+# 注意 tools/redis-cli 由 git 落地时默认无 +x（克隆后 apt/git 不保留位），
+# 必须显式 chmod，否则容器内直接 Permission denied。
+RUN chmod -R 0755 /app/tools/redis-cli /app/tools/mongodb/bin 2>/dev/null || true \
+ && ln -sf /app/tools/mongodb/bin/mongodump /usr/local/bin/mongodump \
+ && ln -sf /app/tools/mongodb/bin/mongorestore /usr/local/bin/mongorestore \
+ && ln -sf /app/tools/redis-cli /usr/local/bin/redis-cli \
+ && cp -f /app/tools/libjemalloc.so.1 /usr/local/lib/ && ldconfig \
+ && ldd /app/tools/redis-cli >/dev/null 2>&1 || true
 
 # 达梦原生驱动 dmPython（cp311 C 扩展）+ libdmdpi 运行库：离线零安装直连通道。
 # 布局与宿主机一致（lib 在 /app/lib，libdmdpi 按 ./lib 相对路径找 libcrypto）

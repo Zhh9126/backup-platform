@@ -551,7 +551,8 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/
 ## Docker 部署（含离线运行）
 
 > **v4.0.0 离线镜像**：`aidbm:4.0.0-local`（Docker save 产物
-> `packages/aidbm_4.0.0_image.tar.gz`，附 `.sha256`）。
+> `packages/aidbm_4.0.0_image.tar.gz`，**900 MB**，附 `.sha256`）。
+> 包内含 3 个 tag（`aidbm:4.0.0-local` / `aidbm:4.0.0` / `aidbm:latest`），**工具链最全**：MySQL 8.0.42 客户端+mysqld、Percona XtraBackup 8.0.35 与 2.4、mariabackup、mongodump/mongorestore 100.9.4、redis-cli、OpenJDK 17 与 JDBC 驱动全套。
 > 导入：`docker load -i aidbm_4.0.0_image.tar.gz`；
 > 运行：`docker run -d --name aidbm -p 8080:8080 -v /data/backup-platform:/data aidbm:4.0.0-local`
 > 镜像自带 `HEALTHCHECK`，`/login` 返回 200 即就绪；**镜像内已烘焙**全部备份/恢复工具

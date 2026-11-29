@@ -15,7 +15,7 @@ Oracle · MySQL · MariaDB · PostgreSQL · Kingbase（金仓） · DM（达梦�
 
 **备份 · 恢复 · PITR · 数据迁移 · 数据同步 · 数据对比 · 容灾切换 · 恢复演练 · 预校验 · 克隆（VDB） · 不可变备份 · 巡检 · 监控 · AI 告警**
 
-[![Version](https://img.shields.io/badge/Version-v3.0.1-0D9488)](#更新日志)
+[![Version](https://img.shields.io/badge/Version-v4.0.0-0D9488)](#更新日志)
 [![License](https://img.shields.io/badge/License-MIT-green)](#许可证)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-blue)](https://www.python.org/)
 [![Docker](https://img.shields.io/badge/Docker-ghcr.io-2496ED)](#docker-部署含离线运行)
@@ -25,28 +25,30 @@ Oracle · MySQL · MariaDB · PostgreSQL · Kingbase（金仓） · DM（达梦�
 
 ---
 
-> **未发布（本地工作区，2026-11-29）**：本轮交付 **站内通知中心**（右上角铃铛，所有备份/恢复终态自动入箱，
-> 未读角标、已读/未读、点击跳转）、**对外 Open API**（备份/恢复能力对外开放，7 个端点 + 单个 Bearer 头，
-> 默认关闭恢复能力）、**Agent 版本检查与自动升级**（维护窗口 + 每批台数 + 失败自动回滚 + 依赖插件一并升级）、
-> **NDMP v4 控制面协议栈**（XDR/连接/认证/设备画像/磁带操作，可直连 NAS 探测）、**IO 级 CDP**
-> （dm-thin 快照 + `thin_delta` 块差异，RPO 可到 1s，只传变化块）、**多级目录选择性恢复**
-> （`only_paths` 支持精确/目录前缀/通配，且保留原层级）、**克隆服务「恢复到异机」**、**卷级 CDP 双模式**；
-> 随后构建离线镜像。
+> **v4.0.0（2026-11-29，本次发布）**：一次大版本，新增 9 项能力 + 治理类改造 ——
+> **站内通知中心**（备份/恢复终态自动入箱、未读角标、点击跳转、分类筛选）、
+> **对外 Open API**（7 端点 + 单个 Bearer 头，备份/恢复异步 202 + 轮询，恢复能力默认关闭）、
+> **Agent 版本检查与自动升级**（维护窗口 + 每批台数 + 复用幂等部署自动回滚 + 依赖插件一并升级 + 升级历史）、
+> **NDMP v4 控制面协议栈**（XDR/连接/认证/设备画像/磁带操作，可直连 NAS 探测；数据面明确未实现）、
+> **IO 级 CDP**（dm-thin 快照 + `thin_delta` 块差异，RPO 1s，只传变化块）、
+> **多级目录选择性恢复**（`only_paths` 支持精确/目录前缀/通配，保留原层级；对象侧同语义）、
+> **克隆服务「恢复到异机」**、**卷级 CDP 双模式**、**SILOG 日志分析系统对接**
+> （HTTP 拉取 + 分析结果回显 + 拉取审计，可复用到其他环境）；
+> 另含 **主机磁盘保护**（大产物走任务暂存目录，tmpfs 自动规避 + 开写前空间预检 + 残留清理）、
+> **ES 原生 `_snapshot` 通道**、**NAS 通用快照目录差量**。
 
-> **未发布（本地工作区，2026-11-28）**：**主机磁盘保护**改造——备份/恢复的大产物改走任务暂存目录
-> （不再写死 `/tmp`，tmpfs 自动规避 + 开写前空间预检 + 用后清理），备份侧与恢复侧主要落点已改造，
-> 部分通道已完成真机验证，剩余落点与未验证项在[暂存目录策略](#主机磁盘保护暂存目录stage策略)与更新日志「未发布」中逐条标注；
-> **尚未提交 git、未构建镜像、未进离线包**，现网 v3.0.1 镜像不含这些修复。
-
-> **当前能力要点（v3.0.1）**：在 v3.0.0 基础上重点强化**文件备份链路**——
+> **当前能力要点（v4.0.0）**：在 v3.0.1 基础上，重点是「可交付性」与「少踩坑」——
 > **传输级 CDC 去重**（对标 zbackup：Gear 滚动哈希内容定义分块 + 内容寻址全局块库，
 > 远端临时推 python3 分块脚本只拉缺失块，实测 20MB 改 512KB 实传 524KB、节省 97.4%，零安装用完即删）；
 > **文件形态保真**（稀疏文件 `tar --sparse` 保洞、uid/gid/inode/硬链接/空目录/软链元数据、目录 mtime）；
-> **多源路径全量+增量彻底修复**（快照/增量/删除清单同构、恢复目录树一致、布局变更自动回退全量）；
-> **SSH 传输健壮性**（握手并发治理+指数退避、断连续传自愈、可执行错误文案）；
-> 并修复隐藏文件前导点、克隆失败结构化、错误日志归因分析器增强。
+> **对外接口化**（Open API/Bearer 单头接入、SILOG 日志对接、通知中心统一出口）；
+> **磁盘安全**（暂存目录集中治理 + 开写前预检 + 客户机 `/tmp` 零落点 + 残留自动清理）；
+> **Agent 全生命周期**（版本比对 → 维护窗口自动升级 → 依赖插件同步 → 失败回滚 → 历史可查）；
+> 并修掉一批真机暴露的缺陷（HDFS 并行拉取 0 字节假成功、达梦物理备份假增量、
+> 物理恢复卡死、升级后版本不回填导致无限重启、去重块损坏仍计节省等）。
 >
-> **最新动态**：v3.0.1（2026-11-26，本次发布）——zbackup 式 CDC 去重 + 稀疏/元数据保真 + 文件备份多源全量增量修复 + SSH 断连续传，AI 助手模块随私有仓库与镜像一并分发；
+> **最新动态**：v4.0.0（2026-11-29，本次发布）—— 通知中心 / 对外 Open API / Agent 自动升级 / NDMP 控制面 / IO 级 CDP / 选择性恢复 / 异机克隆 / SILOG 对接 + 主机磁盘治理，全量回归 2900+ 通过；
+> v3.0.1（2026-11-26）——zbackup 式 CDC 去重 + 稀疏/元数据保真 + 文件备份多源全量增量修复 + SSH 断连续传，AI 助手模块随私有仓库与镜像一并分发；
 > v3.0.0（2026-11-24）——从零全量离线镜像发布（含 AI 助手模块），关键修复 **SQL Server 2005 JDBC 逻辑备份兼容**（元数据改走 `INFORMATION_SCHEMA`/`sys.*`，不再依赖 2008 才有的 `sp_columns_100`）；
 > v2.4.6（2026-11-23）在私有仓库增量之上补齐**容灾 P0/P1 缺陷修复**（切换后 active_role 翻转使自动监控跟随当前主、failover/failback 双向 fencing、提升失败硬中止、链路锁互斥、候选池判定与探测修复、审计操作人/权限分立）与**达梦 DM7 连接兼容**（旧版 dmPython 位置参数、`SELECT 1 FROM DUAL` 候选、双通道错误摘要）；
 > v2.4.6（2026-11-20）已发布标签并产出离线包（VDB 快照 native 通道 + 恢复实测数据量 + 容灾域第二轮）；
@@ -548,20 +550,13 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/
 
 ## Docker 部署（含离线运行）
 
-> **本轮离线镜像**：`aidbm:3.0.2-local`（Docker save 产物
-> `packages/aidbm_3.0.2_image.tar.gz`，392 MB，附 `.sha256`）。
-> 导入：`docker load -i aidbm_3.0.2_image.tar.gz`；
-> 运行：`docker run -d --name aidbm -p 8080:8080 -v /data/backup-platform:/data aidbm:3.0.2-local`
-> 容器健康检查自带（`HEALTHCHECK`），首页 `/login` 返回 200 即就绪。
-
-
-### 镜像地址
-
-```bash
-docker pull ghcr.io/zhh9126/backup-platform:latest
-docker pull ghcr.io/zhh9126/backup-platform:v3.0.1   # 固定版本（可回滚）
-# 当前最新版本：v3.0.1（2026-11-26，zbackup 式 CDC 去重 / 文件形态保真 / 多源全量增量修复）
-```
+> **v4.0.0 离线镜像**：`aidbm:4.0.0-local`（Docker save 产物
+> `packages/aidbm_4.0.0_image.tar.gz`，附 `.sha256`）。
+> 导入：`docker load -i aidbm_4.0.0_image.tar.gz`；
+> 运行：`docker run -d --name aidbm -p 8080:8080 -v /data/backup-platform:/data aidbm:4.0.0-local`
+> 镜像自带 `HEALTHCHECK`，`/login` 返回 200 即就绪；**镜像内已烘焙**全部备份/恢复工具
+> （MySQL 一族客户端 + Percona XtraBackup 2.4/8.0 + mariabackup + mongodump/restore +
+> JRE/JDBC 驱动），运行时零联网、零外部安装。
 
 > v1.4.4 起镜像已内置全部运行依赖与备份工具（Python 原生驱动 / JDBC+JRE / xtrabackup / mariabackup 等），`docker run` 开箱即用，无需再外部挂载任何工具目录。
 
@@ -602,19 +597,19 @@ docker tag aidbm:3.0.1 aidbm:latest
 > 说明**启动命令用的镜像名不在包内 tag 里**（Docker 找不到本地镜像就会去公网），
 > 不是包损坏。先 `docker images` 查实际 tag，或补一条：
 > ```bash
-> docker tag aidbm:3.0.1 aidbm:latest
+> docker tag aidbm:4.0.0 aidbm:latest
 > ```
 
 自行导出（有网机器上**先打齐 tag 再 save**，否则包内只带单个 tag）：
 
 ```bash
-docker pull ghcr.io/zhh9126/backup-platform:v3.0.1
-docker tag ghcr.io/zhh9126/backup-platform:v3.0.1 ghcr.io/zhh9126/backup-platform:latest
-docker tag ghcr.io/zhh9126/backup-platform:v3.0.1 aidbm:3.0.1
-docker tag ghcr.io/zhh9126/backup-platform:v3.0.1 aidbm:latest
-docker save ghcr.io/zhh9126/backup-platform:v3.0.1 ghcr.io/zhh9126/backup-platform:latest aidbm:3.0.1 aidbm:latest | gzip > aidbm_3.0.1_offline.tar.gz
-gzip -t aidbm_3.0.1_offline.tar.gz    # 必须输出 OK，否则包被截断不可交付
-sha256sum aidbm_3.0.1_offline.tar.gz > aidbm_3.0.1_offline.tar.gz.sha256
+docker pull ghcr.io/zhh9126/backup-platform:v4.0.0
+docker tag ghcr.io/zhh9126/backup-platform:v4.0.0 ghcr.io/zhh9126/backup-platform:latest
+docker tag ghcr.io/zhh9126/backup-platform:v4.0.0 aidbm:4.0.0
+docker tag ghcr.io/zhh9126/backup-platform:v4.0.0 aidbm:latest
+docker save ghcr.io/zhh9126/backup-platform:v4.0.0 ghcr.io/zhh9126/backup-platform:latest aidbm:4.0.0 aidbm:latest | gzip > aidbm_4.0.0_offline.tar.gz
+gzip -t aidbm_4.0.0_offline.tar.gz    # 必须输出 OK，否则包被截断不可交付
+sha256sum aidbm_4.0.0_offline.tar.gz > aidbm_4.0.0_offline.tar.gz.sha256
 ```
 
 ### 磁带库 / 可移动介质接入（离线容器部署）
@@ -890,6 +885,36 @@ docker build -t backup-platform:local .
   平台机本地临时包 `/tmp/xb_verify_*.tar.gz`。控制类小文件（cnf/socket/日志）保持 `/tmp`，不占容量。
 - **后续计划**：把「resolve_stage_dir + ensure_remote_stage_ok + 日志」收成单一 `prepare_stage()` 助手替换
   现有多处各自调用（防漏点）；再按上表逐项清剩余 `/tmp` 落点并逐通道真机复跑。
+
+### v4.0.0（2026-11-29，本次发布）
+
+> 大版本：新增 9 项能力 + 一轮「少踩坑」治理。离线镜像 `aidbm:4.0.0-local`。
+
+**新增能力**
+
+- **站内通知中心**：所有备份/恢复终态自动入箱（`dedupe_key` 去重），右上角铃铛未读角标、已读/未读、点击跳转、分类筛选；`/api/notifications/*` 全流程 + 真机验证。
+- **对外 Open API**（接口对接中心 → 对外能力）：`ping/tasks/backup/records/restore/restores` 共 7 端点 + **单个 Bearer 头**，备份/恢复异步 `202 + poll`；恢复能力**默认关闭**，页面三开关 + 一键生成密钥（平台只存哈希）。
+- **Agent 版本检查与自动升级**：平台包版本 vs Agent 自报版本 → 一键/批量（复用**幂等部署**，自带备份目录与失败回滚）→ `off/manual/auto` + **维护窗口**（支持跨零点）+ 每批台数 + **依赖插件一并升级**（xtrabackup/percona/mariabackup）+ 升级历史；真机 1.4.0→1.5.0 耗时 7.8s，版本正确回填、不重复升级。
+- **NDMP v4 控制面协议栈**（`core/ndmp_protocol.py`）：XDR 编解码、消息头/序号配对、`CONNECT_OPEN`、认证（NONE/PLAINTEXT/MD5）、`CONFIG_*` 设备画像、`TAPE_*` 操作；**数据面 `DATA_START` 明确未实现**（不假装成功），内置 MockNdmpServer 做报文级回归，可直连真实 NAS 探测。
+- **IO 级 CDP**：dm-thin 快照 + `thin_delta` 块差异，RPO 1s，只传变化块；与卷级 CDP（周期整卷）双模式并存。
+- **多级目录选择性恢复**：文件与对象统一 `only_paths`（精确文件 / 目录前缀 / glob），**保留原多级层级不拍平**；对象→文件树按**原始 key** 还原目录名（修掉中文被 URL 编码成 `%E6%8A%A5` 的问题）。
+- **克隆服务「恢复到异机」**：纳管主机或手填异机，可选目标库/覆盖策略/部分表。
+- **ES 原生 `_snapshot` 通道**：配置仓库名即改走段文件级快照（比 scroll 全量导出快一个量级），恢复 rename 规则与目标索引名逐字一致。
+- **NAS 通用快照目录差量**：只读两棵快照树的大小+mtime 算 added/modified/deleted，不依赖厂商私有 API；厂商 API（SnapDiff/Changelist）仍诚实报 501。
+- **SILOG 日志分析系统对接**：SILOG（9993）通过 HTTP 拉取本平台 `/api/v1/logs`（`format=lines` 一行一条 + 令牌水位续传），平台侧提供拉取审计（谁在拉/拉多少）、分析结果回显与采集任务巡检；配置可复用到其他环境（`docs/SILOG-AIDBM-对接配置.md`）。
+
+**治理与缺陷修复**
+
+- **主机磁盘保护（暂存目录）**：备份/恢复大产物统一走 `prepare_stage()`（tmpfs 自动规避 + 开写前空间预检 + 用后清理），新增 `script_dir()` 归置控制文件；**客户机 `/tmp` 落点全部清零**（含 Oracle 热备脚本、expdp 目录、MySQL 凭据 cnf、推送的 xtrabackup 二进制等），并用静态扫描测试守住回潮。
+- **暂存残留清理（janitor）**：`/api/stage/*` 扫描与清理客户机残留（白名单模式 + 越界双重校验 + 默认 dry-run），周期任务默认关闭。
+- 修 **HDFS 并行拉取用池化共享连接**导致 0 字节产物却报成功；`check_client` 查本机而非远端；`restore_to_hdfs` 参数 bool/路径语义冲突；通用恢复入口 `target_db` 被 HDFS 拒绝。
+- 修 **达梦物理备份**失败原因为空、dmrman CTLFILE 不可用、增量清空基备、假增量。
+- 修 **物理恢复卡死**（pkill 无超时）、恢复预检把工具超时误判为缺工具硬拦。
+- 修 **升级后 Agent 版本不回填**导致无限重复升级；任务入队异常未兜底（500 + 僵尸 running）。
+- 修 **去重块损坏重建仍计入节省**（节省率虚高）、权限映射/功能开关归属/文件级类型缺口。
+- 修 **MongoDB SSH 备份缺 `--authenticationDatabase`**、跨主机 mongorestore 不带凭据且误加 `--gzip`、恢复失败不回显 stderr。
+
+**测试**：新增通知中心/Open API/Agent 升级/NDMP 协议/文件·对象选择恢复/暂存治理/SILOG 等用例；全量回归 **2900+ 通过**（剩余为需要真实数据库实例或特定设备的环境依赖用例，已逐条标注）。
 
 ### v3.0.1（2026-11-26，已打 tag）
 

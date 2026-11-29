@@ -7,6 +7,10 @@
 # 直连（连接测试/拉库列表/数据对比）默认走原生 Python 驱动，无需 Java；
 # JRE + JDBC 作为可选兜底通道（如 Oracle 11g 瘦模式不支持时）。
 # 元数据/备份/日志持久化到 /data 挂载卷。
+# 版本：4.0.0（2026-11-29）
+LABEL org.opencontainers.image.title="AIDBM" \
+      org.opencontainers.image.version="4.0.0" \
+      org.opencontainers.image.description="AI 原生智能数据库灾备管理平台（离线运行）"
 #
 # 【镜像自足：备份/恢复工具随镜像烘焙，启动即用（无需宿主机挂载）】
 # 构建前在平台机执行 scripts/docker_prep_tools.sh 生成 .docker-bake/，

@@ -173,11 +173,25 @@ def test_remote_version_fallback_via_client(monkeypatch, tmp_path):
     monkeypatch.setattr(fe, "_ssh_exec_pipe", stub)
     ver = eng._remote_version_via_client(client=_FakeClient())
     assert ver == "5.7.44-log"
-    assert pushed["sftp"].pushed[1].startswith("/tmp/bk_mysql_cli_")
-    # 零残留：命令里带 rm -f
-    assert "rm -f" in stub.calls[0]
+    # 2026-11-29：不再写客户机 /tmp 根（tmpfs/noexec），改落**任务暂存目录**
+    # （真机上 resolve_stage_dir 会把 tmpfs 的 /tmp/bk_stage 换成数据盘；单测里
+    #  没有 SSH 主机，暂存目录仍是默认 /tmp/bk_stage —— 关键是落在 stage 子目录，
+    #  不是直接甩在 /tmp 根）
+    import os as _os
+    _cli_path = pushed["sftp"].pushed[1]
+    assert _os.path.basename(_cli_path).startswith("bk_mysql_cli_"), _cli_path
+    _dir = _os.path.dirname(_cli_path)
+    assert _dir != "/tmp", _cli_path
+    assert ("bk_stage" in _dir or "aidbm_stage" in _dir
+            or _dir.endswith("/scripts")), _cli_path
+    # 取「真正执行 mysql 查询」的那条命令（calls[0] 现在是暂存目录探测——
+    # prepare_stage 会先 mkdir + df 做空间预检，这属于预期行为）
+    _q = [c for c in stub.calls if "MYSQL_PWD=" in c]
+    assert _q, "没有找到实际执行查询的命令"
+    # 零残留：命令里带 rm -f（用完即删推送的客户端）
+    assert "rm -f" in _q[-1]
     # 凭据走 MYSQL_PWD + --no-defaults（不进 argv 明文、不被 my.cnf 干扰）
-    assert "MYSQL_PWD=" in stub.calls[0] and "--no-defaults" in stub.calls[0]
+    assert "MYSQL_PWD=" in _q[-1] and "--no-defaults" in _q[-1]
 
 
 # ----------------- openEuler 场景回归（用户现场） -----------------

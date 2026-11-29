@@ -214,7 +214,7 @@
       var head = list.length ? list.map(function (t) {
         var ok = Number(t.total_collect_lines || 0) > 0;
         return '<div class="d-flex justify-content-between align-items-center">' +
-          '<span class="text-truncate">#' + esc(t.id) + " " + esc(t.task_name) +
+          '<span class="text-truncate">任务 ' + esc(t.id) + " · " + esc(t.task_name) +
           '　<span class="text-muted font-monospace" style="font-size:.72rem">' +
           esc(t.http_url) + "</span></span>" +
           '<span class="badge ' + (ok ? "bg-success" : "bg-secondary") + '">已入库 ' +

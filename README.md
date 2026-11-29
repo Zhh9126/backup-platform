@@ -548,6 +548,13 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/
 
 ## Docker 部署（含离线运行）
 
+> **本轮离线镜像**：`aidbm:3.0.2-local`（Docker save 产物
+> `packages/aidbm_3.0.2_image.tar.gz`，392 MB，附 `.sha256`）。
+> 导入：`docker load -i aidbm_3.0.2_image.tar.gz`；
+> 运行：`docker run -d --name aidbm -p 8080:8080 -v /data/backup-platform:/data aidbm:3.0.2-local`
+> 容器健康检查自带（`HEALTHCHECK`），首页 `/login` 返回 200 即就绪。
+
+
 ### 镜像地址
 
 ```bash

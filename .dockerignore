@@ -7,8 +7,11 @@
 .coverage
 .pytest_cache/
 __pycache__/
-# 烘焙工具目录（831M）：产物已在基座镜像 /opt/，目录本身不进镜像
-.docker-bake/
+# 烘焙工具目录：Dockerfile 有 `COPY .docker-bake/ /`，**必须进构建上下文**，
+# 否则构建直接失败（stat .docker-bake: file does not exist）。
+# 若用「基座镜像已含工具」的构建方式，可在构建前把该目录清空——但不要在这里排除。
+!.docker-bake/
+!.docker-bake/**
 matrix_report.json
 mixed_task.json
 

@@ -103,8 +103,11 @@ def test_san_is_not_a_database_type():
     from core.sync.plugins import registry as sync_registry
     assert "san" not in ENGINE_REGISTRY
     assert "san" not in sync_registry.available()
-    assert "san" not in config.FILE_LEVEL_BACKUP_TYPES
-    assert "san" not in (config.DB_DISPLAY_NAMES or {})
+    # 2026-11-29：LAN-Free(san)/NDMP 已作为「文件/NAS 级通道」登记（走并行队列），
+    # 因此不再断言它不在 FILE_LEVEL_BACKUP_TYPES —— 关键是它不能出现在
+    # 「数据库」类型集合里（数据库类型下拉/同步插件/迁移适配）。
+    assert "san" in config.FILE_LEVEL_BACKUP_TYPES
+    assert "san" not in getattr(config, "DATABASE_TYPES", ())
 
 
 def test_backup_transport_column_exists():

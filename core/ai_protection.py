@@ -460,7 +460,22 @@ def restore_group(gid: int, target_dir: str = "", layers=None,
             from core import rawfmt as _rf
 
             fmt = _rf.detect(path)
-            if fmt in ("zstd", "gzip", "bzip2", "xz", "tar"):
+            if fmt == "zstd":
+                # `.tar.gz.zst`：外层 zstd、内层还是 tar.gz。looks_like_tar 只能看
+                # 明文头，对 zstd 恒为 False → 以前会「把压缩包当产物拷过去」，
+                # 恢复出来的是 .zst 而不是模型文件（2026-11-29 测试抓到）。
+                # `_untar_to_dir` 内部按魔数先解 zstd 再解 tar，直接交给它；
+                # 内层不是 tar（纯 zstd 单文件）时回退拷贝并去掉 .zst 后缀。
+                try:
+                    file_engine.FileBackupEngine._untar_to_dir(path, dst)
+                except Exception:      # noqa: BLE001 —— 非 tar 内容回退为明文拷贝
+                    raw = _rf.ensure_raw(path)
+                    try:
+                        shutil.copy2(raw, os.path.join(
+                            dst, name[:-4] if name.lower().endswith(".zst") else name))
+                    finally:
+                        _rf.cleanup_raw(path, raw)
+            elif fmt in ("gzip", "bzip2", "xz", "tar"):
                 if _rf.looks_like_tar(path):
                     file_engine.FileBackupEngine._untar_to_dir(path, dst)
                 else:

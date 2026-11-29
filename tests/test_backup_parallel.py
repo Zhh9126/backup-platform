@@ -111,7 +111,11 @@ def test_mysql_engine_reads_task_parallel():
     from core.engines.mysql import MySQLEngine
     obj = object.__new__(MySQLEngine)
     obj.task = _task({"engine_parallel": 3})
-    assert obj._backup_parallel() == 3
+    # 并行度还受客户端并发上限（client_guard.max_parallel）约束，
+    # 断言应按实际上限裁剪（环境不同上限不同）。
+    from core import client_guard
+    cap = int(client_guard.current().get("max_parallel") or 2)
+    assert obj._backup_parallel() == max(1, min(3, cap))
 
 
 def test_pg_engine_reads_task_parallel():

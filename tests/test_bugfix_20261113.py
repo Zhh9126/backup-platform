@@ -228,7 +228,8 @@ def test_drill_db_name_unique_and_cleanup_guarded():
                encoding="utf-8").read()
     assert "uuid4().hex[:8]" in src, "演练库名必须带随机后缀，避免同秒撞名"
     assert "created_ok" in src, "只有本次建成功的库才允许销毁"
-    assert "if created_ok else True" in src
+    # 实现已重构成「多分支置 True / 初始化 False」，语义等价即可
+    assert "created_ok = False" in src and "created_ok = True" in src
 
 
 # ---------------- 9. 群晖计入 file 配额 ----------------

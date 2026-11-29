@@ -518,11 +518,23 @@ class HDFSEngine(BackupEngine):
         to_hdfs = opts.get("restore_to_hdfs") or opts.get("target_type") == "hdfs"
         to_obj = opts.get("restore_to_object") or opts.get("target_type") == "object_storage"
         to_fs = opts.get("restore_to_fs") or opts.get("target_dir")
+        # 兼容通用恢复入口（2026-11-29 真机暴露）：其它引擎（文件/对象）把
+        # 「目标目录」放在 target_db 里，恢复中心与 Open API 也统一发 target_db；
+        # HDFS 引擎此前只认 restore_to_fs/target_dir，导致「恢复到本地文件系统」
+        # 被拒（报"必须指定恢复目标"），而同样的参数对文件引擎是有效的。
+        # 这里在「明确给了绝对路径」时把它当作文件系统目标，语义与文件引擎一致。
+        if not (to_hdfs or to_obj or to_fs):
+            _td = str(opts.get("target_db") or "").strip()
+            if _td.startswith("/"):
+                to_fs = _td
+                # 写回 opts：下游「恢复到文件系统」分支读的是 restore_to_fs
+                opts["restore_to_fs"] = _td
         if not (to_hdfs or to_obj or to_fs):
             return BackupResult(
                 False, BackupStatus.FAILED,
                 message=("必须指定恢复目标：restore_to_hdfs（HDFS 路径）/ "
-                         "restore_to_object（对象桶）/ restore_to_fs（文件系统目录）"))
+                         "restore_to_object（对象桶）/ restore_to_fs（文件系统目录）/ "
+                         "target_db（绝对路径，等价 restore_to_fs）"))
         try:
             work = self._unpack(backup_path)
         except Exception as e:  # noqa: BLE001

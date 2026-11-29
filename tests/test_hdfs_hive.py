@@ -128,6 +128,29 @@ def test_hdfs_channel_requires_ssh_host():
         assert "SSH 主机" in str(e)
 
 
+def test_target_db_accepts_absolute_path_as_fs_target():
+    """通用恢复入口发的是 target_db；HDFS 引擎必须当成「恢复到文件系统」。
+
+    2026-11-29 真机暴露：恢复中心/Open API 统一传 target_db（其它引擎都这么用），
+    HDFS 只认 restore_to_fs → 「恢复到本地文件系统」被拒，报"必须指定恢复目标"。
+    """
+    eng = _engine("hdfs")
+    # 不存在的产物 → 会走失败分支，但**不能**是「必须指定恢复目标」
+    res = eng.run_restore("/nonexistent/aidbm_hdfs_pkg.tar.gz",
+                          target_db="/var/tmp/hdfs_fs_restore",
+                          confirm_same_db=True)
+    assert not res.success
+    assert "必须指定恢复目标" not in (res.message or ""), res.message
+
+
+def test_no_target_still_rejects():
+    """完全没给目标时仍要明确拒绝（不许静默恢复到某个默认目录）。"""
+    eng = _engine("hdfs")
+    res = eng.run_restore("/nonexistent/aidbm_hdfs_pkg.tar.gz")
+    assert not res.success
+    assert "必须指定恢复目标" in (res.message or "")
+
+
 # ------------------------------- Hive -----------------------------------
 def test_parse_show_databases_table_borders():
     out = """+--------------------------+

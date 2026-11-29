@@ -224,6 +224,9 @@ class TestNoCustomerTmpLiterals(unittest.TestCase):
         "core/deploy.py": ["core_pattern", "/tmp/core-"],
         # storage_media 模块 docstring 里的介质形状示例
         "core/storage_media.py": ['"/tmp/e2e_mount_media"'],
+        # 残留清理器：这些是**要删除的**历史落点清单与越界校验，不是写入点
+        "core/stage_janitor.py": ["LEGACY_PATTERNS", '"/tmp/',
+                                  'startswith("/tmp/")'],
         # HDFS 侧临时目录（集群命名空间，不是 OS tmpfs）
         "core/engines/hive.py": ["/tmp/aidbm_hive_"],
     }

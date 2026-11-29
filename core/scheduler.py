@@ -2153,6 +2153,39 @@ def _register_ai_alert(sched):
     _logger.info("[ai_alert] 已注册周期分析任务，间隔 %d 小时", hours)
 
 
+def _stage_janitor_job_wrapper():
+    """周期清理客户机暂存残留（默认 off，auto 才动手）。"""
+    try:
+        from core import stage_janitor as _sj
+        r = _sj.auto_tick()
+        if r.get("skipped"):
+            _logger.debug("[stage-janitor] 跳过：%s", r.get("reason"))
+        else:
+            _logger.info("[stage-janitor] %s", (r.get("result") or {}).get("removed"))
+    except Exception:
+        _logger.exception("[stage-janitor] 周期清理异常")
+
+
+def _register_stage_janitor(sched):
+    """注册暂存残留清理周期任务（间隔取配置，幂等）。"""
+    from apscheduler.triggers.interval import IntervalTrigger
+    raw = db.get_system_config("stage_janitor_interval_hours")
+    try:
+        hours = int(raw) if raw else 12
+    except Exception:
+        hours = 12
+    if hours <= 0:
+        return
+    try:
+        sched.remove_job("stage_janitor")
+    except Exception:
+        pass
+    sched.add_job(_stage_janitor_job_wrapper, IntervalTrigger(hours=hours),
+                  id="stage_janitor", replace_existing=True,
+                  misfire_grace_time=3600)
+    _logger.info("[stage-janitor] 已注册暂存残留清理周期任务，间隔 %d 小时", hours)
+
+
 def _silog_job_wrapper():
     """周期外送：把平台日志增量推送到 silog（未开启时自动跳过）。"""
     try:
@@ -3073,6 +3106,7 @@ def start_scheduler():
     _register_ai_alert(_scheduler)
     _register_agent_upgrade(_scheduler)
     _register_silog(_scheduler)
+    _register_stage_janitor(_scheduler)
     _register_drill_schedule(_scheduler)
     _register_restore_verify(_scheduler)
     _register_data_compare(_scheduler)
@@ -3152,6 +3186,7 @@ def _reload_scheduler_locked():
     _register_ai_alert(_scheduler)
     _register_agent_upgrade(_scheduler)
     _register_silog(_scheduler)
+    _register_stage_janitor(_scheduler)
     _register_drill_schedule(_scheduler)
     _register_restore_verify(_scheduler)
     _register_data_compare(_scheduler)

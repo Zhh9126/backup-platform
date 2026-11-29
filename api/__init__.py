@@ -151,7 +151,7 @@ from . import (tasks, records, restore, system, hosts, sync, inspection, deploy,
                 dr_topology, agent_plugins, rag_backup, integration,
                 sql_export, container, block, instant_mount, tags,
                 cloud_gateway, ndmp, demandread,
-                storage_networks, volume_cdp, open_api, silog, agent_upgrade,
+                storage_networks, volume_cdp, open_api, silog, stage, agent_upgrade,
                 notifications)  # noqa: E402,F401
 
 # AI 助手（收费功能）：镜像/离线交付包中不含 core/ai_agent 与 api/ai_agent.py，

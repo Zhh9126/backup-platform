@@ -74,6 +74,10 @@ SEGMENT_PERMS = {
     "client-guard": "system.settings",
     "cloud-gateway": "backup.storage.manage",
     "demandread": "backup.task.manage",
+    # 客户机暂存残留扫描/清理（会删客户机文件，按任务管理权限校验）
+    "stage": "backup.task.manage",
+    # silog 日志分析对接（外送/回补属系统级行为配置）
+    "silog": "system.settings",
     "blob-crypto": "security.manage",
     # 接口对接中心（外联第三方接口，按系统设置权限校验）
     "integration": "system.settings",

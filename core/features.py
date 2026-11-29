@@ -138,7 +138,9 @@ _EXTRA_API = {
                "host-tuning", "custom-script", "custom-scripts",
                # 2026-11-29：通知中心 / 传输通道 / 客户防护 / 云网关 / 按需读
                "notifications", "transport", "client-guard",
-               "cloud-gateway", "blob-crypto", "demandread"],
+               "cloud-gateway", "blob-crypto", "demandread",
+               # silog 日志分析对接 / 客户机暂存残留清理
+               "silog", "stage"],
     # NDMP（NAS 带外）与 AI 模型备份同属「备份任务」能力域
     "backup_task": ["container", "os-backup", "nas", "ai-plans", "path-info",
                     "block", "tags", "ai-backup", "ndmp"],

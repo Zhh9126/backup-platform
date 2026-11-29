@@ -2153,6 +2153,39 @@ def _register_ai_alert(sched):
     _logger.info("[ai_alert] 已注册周期分析任务，间隔 %d 小时", hours)
 
 
+def _silog_job_wrapper():
+    """周期外送：把平台日志增量推送到 silog（未开启时自动跳过）。"""
+    try:
+        from core import silog as _silog
+        r = _silog.auto_tick()
+        if r.get("skipped"):
+            _logger.debug("[silog] 跳过：%s", r.get("reason"))
+        elif r.get("shipped"):
+            _logger.info("[silog] %s", r.get("message"))
+        elif not r.get("ok"):
+            _logger.warning("[silog] 外送失败：%s", r.get("error"))
+    except Exception:
+        _logger.exception("[silog] 周期外送异常")
+
+
+def _register_silog(sched):
+    """注册 silog 外送周期任务（间隔取配置 interval_min，幂等）。"""
+    from apscheduler.triggers.interval import IntervalTrigger
+    try:
+        from core import silog as _silog
+        minutes = int(_silog.config_get().get("interval_min") or 5)
+    except Exception:
+        minutes = 5
+    try:
+        sched.remove_job("silog_ship")
+    except Exception:
+        pass
+    sched.add_job(_silog_job_wrapper, IntervalTrigger(minutes=max(1, minutes)),
+                  id="silog_ship", replace_existing=True,
+                  misfire_grace_time=600)
+    _logger.info("[silog] 已注册日志外送周期任务，间隔 %d 分钟", minutes)
+
+
 def _agent_upgrade_job_wrapper():
     """周期检查 Agent 版本：auto 模式且处于维护窗口时自动升级（每批 N 台）。"""
     try:
@@ -3039,6 +3072,7 @@ def start_scheduler():
     _register_clone_expire(_scheduler)
     _register_ai_alert(_scheduler)
     _register_agent_upgrade(_scheduler)
+    _register_silog(_scheduler)
     _register_drill_schedule(_scheduler)
     _register_restore_verify(_scheduler)
     _register_data_compare(_scheduler)
@@ -3117,6 +3151,7 @@ def _reload_scheduler_locked():
     _register_clone_expire(_scheduler)
     _register_ai_alert(_scheduler)
     _register_agent_upgrade(_scheduler)
+    _register_silog(_scheduler)
     _register_drill_schedule(_scheduler)
     _register_restore_verify(_scheduler)
     _register_data_compare(_scheduler)

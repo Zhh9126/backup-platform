@@ -1206,6 +1206,15 @@ def logs():
         if not explicit:
             # 显式 since 由调用方掌控水位；零参数模式成功后自动推进
             models.update_api_token_watermark(trow["id"], data.get("next_since") or since)
+        # 拉取审计（2026-11-29）：silog / 另一台 AIDBM / 自研脚本都在这里留痕，
+        # 页面可看到「谁在拉、拉了多少、最后一次何时」。审计失败不影响拉取。
+        try:
+            from core import silog as _silog
+            _silog.audit_pull(trow, len(data.get("logs") or []), since=since,
+                              next_since=data.get("next_since") or "",
+                              client=request.headers.get("User-Agent") or "")
+        except Exception:      # noqa: BLE001
+            pass
         return jsonify({"success": True, "data": data})
     limit = min(int(request.args.get("limit", 200)), 1000)
     level = (request.args.get("level") or "").strip().upper()

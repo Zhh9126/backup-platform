@@ -78,6 +78,114 @@
     </div>
 
     <div class="tab-pane fade" id="tabItLogs">
+      <!-- silog 日志分析对接（2026-11-29） -->
+      <div class="card mb-3" id="silogCard">
+        <div class="card-body py-2">
+          <div class="d-flex flex-wrap justify-content-between align-items-center mb-2">
+            <div class="card-section-title mb-0">
+              <i class="bi bi-activity"></i>
+              <span data-i18n="silog 日志分析对接">silog 日志分析对接</span>
+              <span class="badge bg-secondary ms-1" id="silogState">未配置</span>
+            </div>
+            <div class="d-flex flex-wrap gap-2">
+              <button class="btn btn-sm btn-outline-secondary" onclick="SLG.probe()">
+                <i class="bi bi-plug"></i> <span data-i18n="连通自检">连通自检</span>
+              </button>
+              <button class="btn btn-sm btn-outline-primary" onclick="SLG.ship()">
+                <i class="bi bi-arrow-up-circle"></i> <span data-i18n="立即外送">立即外送</span>
+              </button>
+              <button class="btn btn-sm btn-outline-secondary" onclick="SLG.backfill()">
+                <i class="bi bi-clock-history"></i> <span data-i18n="历史回补">历史回补</span>
+              </button>
+              <a class="btn btn-sm btn-outline-secondary" href="/api/silog/collector">
+                <i class="bi bi-download"></i> <span data-i18n="采集器脚本">采集器脚本</span>
+              </a>
+            </div>
+          </div>
+
+          <div class="row g-2 align-items-end mb-2">
+            <div class="col-md-3">
+              <label class="form-label mb-1 small" data-i18n="silog 地址">silog 地址</label>
+              <input class="form-control form-control-sm font-monospace" id="slgEndpoint"
+                     placeholder="http://192.168.220.133:9200">
+            </div>
+            <div class="col-md-2">
+              <label class="form-label mb-1 small" data-i18n="索引前缀">索引前缀</label>
+              <input class="form-control form-control-sm font-monospace" id="slgPrefix"
+                     placeholder="aidbm-logs">
+            </div>
+            <div class="col-md-1">
+              <label class="form-label mb-1 small" data-i18n="间隔(分)">间隔(分)</label>
+              <input class="form-control form-control-sm" id="slgInterval" type="number" min="1" max="1440">
+            </div>
+            <div class="col-md-1">
+              <label class="form-label mb-1 small" data-i18n="批次">批次</label>
+              <input class="form-control form-control-sm" id="slgBatch" type="number" min="1" max="10000">
+            </div>
+            <div class="col-md-2">
+              <div class="form-check form-switch mt-3">
+                <input class="form-check-input" type="checkbox" id="slgEnabled">
+                <label class="form-check-label small" for="slgEnabled"
+                       data-i18n="开启自动外送">开启自动外送</label>
+              </div>
+            </div>
+            <div class="col-md-3 d-flex gap-2">
+              <button class="btn btn-sm btn-primary" onclick="SLG.save()">
+                <i class="bi bi-save"></i> <span data-i18n="保存配置">保存配置</span>
+              </button>
+              <button class="btn btn-sm btn-outline-secondary" onclick="SLG.stats()">
+                <i class="bi bi-bar-chart"></i> <span data-i18n="刷新分析">刷新分析</span>
+              </button>
+            </div>
+          </div>
+
+          <div class="small text-muted mb-2" id="slgHint">加载中…</div>
+
+          <!-- 分析结果（来自 silog 的聚合） -->
+          <div class="row g-2 mb-2" id="slgKpi"></div>
+          <div class="row g-2">
+            <div class="col-md-6">
+              <div class="small fw-semibold mb-1"><span data-i18n="按级别">按级别</span></div>
+              <div id="slgLevels" class="small"></div>
+              <div class="small fw-semibold mt-2 mb-1"><span data-i18n="Top 来源">Top 来源</span></div>
+              <div id="slgSources" class="small"></div>
+            </div>
+            <div class="col-md-6">
+              <div class="small fw-semibold mb-1"><span data-i18n="近 24h 趋势">近 24h 趋势</span></div>
+              <div id="slgTrend" class="d-flex align-items-end gap-1"
+                   style="height:70px"></div>
+              <div class="small fw-semibold mt-2 mb-1"><span data-i18n="silog 侧最近日志">silog 侧最近日志</span></div>
+              <div class="table-responsive" style="max-height:150px;overflow:auto">
+                <table class="table table-sm mb-0">
+                  <tbody id="slgRecent"></tbody>
+                </table>
+              </div>
+            </div>
+          </div>
+
+          <div class="small mt-2">
+            <div class="fw-semibold mb-1"><span data-i18n="silog 侧采集任务">silog 侧采集任务</span></div>
+            <div id="slgTasks" class="small text-muted">加载中…</div>
+          </div>
+
+          <details class="mt-2 small">
+            <summary class="text-muted">
+              <span data-i18n="谁在拉取 AIDBM 日志">谁在拉取 AIDBM 日志</span>
+            </summary>
+            <div class="table-responsive mt-1" style="max-height:160px;overflow:auto">
+              <table class="table table-sm mb-0">
+                <thead class="table-light"><tr>
+                  <th data-i18n="令牌">令牌</th><th data-i18n="次数">次数</th>
+                  <th data-i18n="条数">条数</th><th data-i18n="最后拉取">最后拉取</th>
+                  <th data-i18n="客户端">客户端</th>
+                </tr></thead>
+                <tbody id="slgAudit"></tbody>
+              </table>
+            </div>
+          </details>
+        </div>
+      </div>
+
       <div class="d-flex flex-wrap gap-2 mb-2 align-items-center">
         <select class="form-select form-select-sm" id="it_log_task" style="width:220px" onchange="IT.loadLogs(1)"></select>
         <select class="form-select form-select-sm" id="it_log_level" style="width:130px" onchange="IT.loadLogs(1)">
@@ -394,4 +502,5 @@
 
 {% block scripts %}
 <script src="/static/js/integration.js?v=2026112915"></script>
+<script src="/static/js/silog.js?v=2026112916"></script>
 {% endblock %}

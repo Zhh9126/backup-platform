@@ -119,7 +119,18 @@ class ContainerEngineBase(BackupEngine):
             return 7200
 
     def _stage(self) -> str:
-        base = str(self._opt("container_stage_dir") or "/tmp/aidbm_container_stage").rstrip("/")
+        """容器层/镜像暂存目录。
+
+        容器层 tar 可能有 GB 级：不再默认 /tmp（tmpfs 会吃内存、noexec 会让
+        解包出的二进制跑不起来），默认走任务暂存目录，用户仍可用
+        ``container_stage_dir`` 显式指定。
+        """
+        explicit = str(self._opt("container_stage_dir") or "").strip()
+        if explicit:
+            base = explicit.rstrip("/")
+        else:
+            from core import remote_dump
+            base = remote_dump.task_stage_dir(self.task or {}).rstrip("/")
         return "%s/%s_%s" % (base, self.db_type, self.task_id or 0)
 
     def _resolved_mode(self) -> str:

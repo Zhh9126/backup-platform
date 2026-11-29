@@ -281,7 +281,10 @@ class RedisEngine(BackupEngine):
                 data_dir = m.group(1) if m else "/data/redis"
             # 2) 生成最小保真 conf 并推送（port/dir/dbfilename/appendonly/
             #    requirepass 保真；daemonize+独立 pid/log 不污染原环境）
-            gen_conf = "/tmp/platform_redis_restart_%d.conf" % port
+            gen_conf = (remote_dump.script_dir(
+                client, self.task, "redis_restart",
+                log=self.logger.warning)
+                + "/platform_redis_restart_%d.conf" % port)
             # rdb 文件名以实例当前配置为准：恒写 dump.rdb 时，若实例用的是
             # 其它 dbfilename（或启用了 AOF），重启后加载的仍是旧数据 → 假成功。
             rdb_name = (kv.get("dbfilename") or "dump.rdb").strip() or "dump.rdb"

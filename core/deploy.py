@@ -1699,7 +1699,12 @@ def run_deployment(dep_id: int) -> None:
         if client is None and h is None:
             import subprocess as _sp
             log("目标为平台本机，直接本地执行部署脚本（无 SSH）")
-            local_script = "/tmp/aidbm_deploy_%d.sh" % dep_id
+            # 平台本机部署脚本：用系统临时目录（tempfile 会自动避开不可写/
+            # 只读的 /tmp 场景，也不与其它实例的部署脚本撞名）
+            import tempfile as _tf
+            _fd, local_script = _tf.mkstemp(prefix="aidbm_deploy_%d_" % dep_id,
+                                            suffix=".sh")
+            os.close(_fd)
             with open(local_script, "w", encoding="utf-8") as f:
                 f.write(script)
             os.chmod(local_script, 0o755)

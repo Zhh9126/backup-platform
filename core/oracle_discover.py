@@ -81,7 +81,15 @@ def _pdbs(cli, home: str, sid: str, os_user: str = "oracle") -> dict:
     sql = ("set heading off feedback off pagesize 0 linesize 200\n"
            "select name||'|'||open_mode from v$pdbs;\n"
            "exit\n")
-    path = f"/tmp/aidbm_pdb_inventory_{sid}.sql"
+    # 控制脚本落任务脚本目录（不写客户机 /tmp：noexec 会让 chmod 644 的脚本
+    # 仍无法被 sqlplus 读取的目录权限问题排查复杂化）
+    try:
+        from core import remote_dump as _rd_od
+        _od_dir = _rd_od.script_dir(cli, {"id": 0}, "oracle_discover")
+    except Exception:      # noqa: BLE001
+        _od_dir = "/var/tmp/aidbm_oracle_discover"
+        cli.exec_command("mkdir -p %s" % _od_dir, timeout=15)
+    path = f"{_od_dir}/aidbm_pdb_inventory_{sid}.sql"
     cli.exec_command(
         f"cat > {path} <<'AIDBM_SQL'\n{sql}AIDBM_SQL\nchmod 644 {path}", timeout=15)
     cmd = (f"export ORACLE_HOME='{home}' ORACLE_SID='{sid}' "

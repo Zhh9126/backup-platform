@@ -152,7 +152,13 @@ def remote_chunk_manifest(sftp, exec_fn, remote_path: str) -> list:
     零安装：脚本 SFTP 推送到远端 /tmp 执行，finally 删除；远端无 python3 时
     抛 RuntimeError，由调用方回退整文件 SFTP。
     """
-    script = "/tmp/aidbm_cdc_%d.py" % os.getpid()
+    # 临时脚本不写客户机 /tmp（tmpfs/noexec）：落 /var/tmp 并先建目录
+    _cdc_dir = "/var/tmp/aidbm_cdc"
+    try:
+        exec_fn("mkdir -p %s" % _cdc_dir, 30)
+    except Exception:      # noqa: BLE001 - 建目录失败让写入报真实错误
+        pass
+    script = "%s/aidbm_cdc_%d.py" % (_cdc_dir, os.getpid())
     body = _remote_script_source()
     with sftp.open(script, "w") as f:
         f.write(body)

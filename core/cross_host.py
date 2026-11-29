@@ -836,7 +836,7 @@ fi
 echo "DIMP=$DIMP"
 DM_FDIR=$(dirname '{remote_pkg}')
 DM_FBASE=$(basename '{remote_pkg}')
-{dm_create}"$DIMP" SYSDBA/'{dm_pwd}'@localhost:{dm_port} FILE="$DM_FBASE" DIRECTORY="$DM_FDIR" LOG=/tmp/dm_restore_{int(time.time())}.log TABLE_EXISTS_ACTION=REPLACE {dm_scope}
+{dm_create}"$DIMP" SYSDBA/'{dm_pwd}'@localhost:{dm_port} FILE="$DM_FBASE" DIRECTORY="$DM_FDIR" LOG="$DM_FDIR/dm_restore_{int(time.time())}.log" TABLE_EXISTS_ACTION=REPLACE {dm_scope}
 exit $?
 """
         import base64

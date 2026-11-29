@@ -88,7 +88,14 @@ def push_tool(client, name: str, *, label: str = "") -> tuple:
             "请在平台放置匹配架构的工具包" % (name, local_arch, r_arch))
     with _PUSH_LOCK:
         import time
-        remote = "/tmp/aidbm_tool_%s_%d" % (name, int(time.time() * 1000) % 100000000)
+        # 工具包几十到几百 MB：落任务暂存目录（不写客户机 /tmp）
+        from core import remote_dump as _rd_tp
+        try:
+            _tp_dir = _rd_tp.resolve_stage_dir(client, {"id": 0}, "toolpack")
+        except Exception:      # noqa: BLE001
+            _tp_dir = _rd_tp.task_stage_dir({"id": 0})
+        remote = "%s/aidbm_tool_%s_%d" % (_tp_dir.rstrip("/"), name,
+                                          int(time.time() * 1000) % 100000000)
         sftp = client.open_sftp()
         try:
             sftp.put(local, remote)

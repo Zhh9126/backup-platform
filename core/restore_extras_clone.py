@@ -138,7 +138,9 @@ def mysql_snapshot_clone(instance_name: str, src_port: int = 3306,
            f"datadir=/mnt/{snap}/mysql\npid-file=/tmp/{instance_name}.pid\n"
            f"log-error=/tmp/{instance_name}.err\nserver-id="
            f"{799900 + int(time.time()) % 100}\n")
-    cnf_path = f"/tmp/{instance_name}.cnf"
+    # my.cnf 落 /var/tmp（socket/pid 必须留在 /tmp：Unix socket 路径有 107 字节
+    # 上限，用深目录会在克隆实例启动时报 "socket path too long"）
+    cnf_path = f"/var/tmp/{instance_name}.cnf"
     with open(cnf_path, "w") as f:
         f.write(cnf)
     mysqld_bin = shutil.which("mysqld") or "/usr/sbin/mysqld"

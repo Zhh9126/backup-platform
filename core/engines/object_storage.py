@@ -938,7 +938,7 @@ class ObjectStorageEngine(BackupEngine):
                 client, remote_dump._wrap_login(
                     "mkdir -p {0} && tar xzf {1} -C {0} && "
                     "find {0} -type f | wc -l".format(
-                        _sh.quote(target_dir or "/tmp/aidbm_obj_restore"),
+                        _sh.quote(target_dir or _default_obj_restore_dir()),
                         _sh.quote(remote_pkg))), timeout=7200)
             txt = (out.decode("utf-8", "replace")
                    if isinstance(out, bytes) else str(out or ""))

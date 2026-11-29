@@ -444,7 +444,10 @@ class DamengEngine(BackupEngine):
                 pw = db.decrypt_secret(self.task.get("password") or "")
                 user = self.task.get("username") or "SYSDBA"
                 port = self.task.get("port") or 5236
-                sql_path = f"/tmp/dm_online_bkp_{ts}.sql"
+                # 控制脚本落任务脚本目录（不写客户机 /tmp：tmpfs/noexec/残留）
+                sql_path = remote_dump.script_dir(
+                    client, self.task, "dameng_physical",
+                    log=self.logger.warning) + f"/dm_online_bkp_{ts}.sql"
                 # 增量物理备份：基于最近一次基备份集；PITR 链路 = 全量基备 +
                 # 增量链 + 归档日志（recover until time）
                 incr_kw = "INCREMENT " if str(

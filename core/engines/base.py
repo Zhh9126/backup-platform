@@ -1844,7 +1844,11 @@ class BackupEngine:
         client = remote_dump._connect(ssh_host)
         sftp = client.open_sftp()
         try:
-            remote_script = f"/tmp/platform_custom_{task_id}_{ts}.sh"
+            # 自定义脚本落任务脚本目录（/tmp 常挂 noexec，chmod +x 后直接失败）
+            remote_script = (remote_dump.script_dir(
+                client, self.task, "custom_script",
+                log=self.logger.warning)
+                + f"/platform_custom_{task_id}_{ts}.sh")
             with sftp.open(remote_script, "w") as f:
                 f.write(script_body if script_body.endswith("\n") else script_body + "\n")
             try:

@@ -415,9 +415,12 @@ class SQLServerEngine(BackupEngine):
                 prep = (f"mkdir -p {_sh(bdir)} && chown mssql:mssql {_sh(bdir)} "
                         f"2>/dev/null || true")
                 _ssh_exec_pipe(client, _rd._wrap_login(prep), timeout=60)
-                # 空间预算检查（FIX-2026-001 延伸：bak 体积≈数据库大小）
-                stage_note = _rd.ensure_remote_stage_ok(
-                    client, self.task, bdir, label="SQL Server 备份目录")
+                # 建目录 + 空间预算检查（FIX-2026-001 延伸：bak 体积≈数据库大小）
+                # 统一走 prepare_stage（dir_path 模式：目录已由任务/实例推导，
+                # 只需 mkdir + 预检 + 告警回传）
+                _bdir_ok, stage_note = _rd.prepare_stage(
+                    client, self.task, label="SQL Server 备份目录",
+                    log=self.logger.warning, dir_path=bdir)
             except RuntimeError as e:
                 return BackupResult(success=False, status=BackupStatus.FAILED,
                                     simulated=False,

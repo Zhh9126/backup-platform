@@ -745,7 +745,12 @@ def _install_thread_remote(pid: str, manifest: dict, ssh_host: dict) -> None:
             return
 
         local_pkg = dl["path"]
-        remote_pkg = f"/tmp/{_safe_pid(pid)}.tar.gz"
+        # 插件包（几十~几百 MB）不写客户机 /tmp（常是 tmpfs），改 /var/tmp
+        # 并在上传前显式建目录（此前依赖 /tmp 必然存在）
+        _pkg_dir = "/var/tmp/aidbm_plugin"
+        remote_dump.remote_exec_capture(
+            ssh_host, "mkdir -p %s" % _pkg_dir, timeout=60)
+        remote_pkg = "%s/%s.tar.gz" % (_pkg_dir, _safe_pid(pid))
         _append_log(pid, f"SFTP 上传 {local_pkg} -> {remote_pkg}",
                      host_key=host_key)
         _write_state(pid, {

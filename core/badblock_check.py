@@ -165,8 +165,11 @@ def _check_oracle(task: dict, mode: str) -> dict:
     try:
         sftp = client.open_sftp()
         ts = time.strftime("%Y%m%d_%H%M%S")
-        sqlfile, cmfile, shfile = ("/tmp/bbc_%s.sql" % ts,
-                                   "/tmp/bbc_%s.rman" % ts, "/tmp/bbc_%s.sh" % ts)
+        # 控制脚本落任务脚本目录（不写客户机 /tmp：noexec/tmpfs/残留）
+        _sdir = remote_dump.script_dir(client, task, "badblock")
+        sqlfile, cmfile, shfile = ("%s/bbc_%s.sql" % (_sdir, ts),
+                                   "%s/bbc_%s.rman" % (_sdir, ts),
+                                   "%s/bbc_%s.sh" % (_sdir, ts))
         try:
             with sftp.open(sqlfile, "w") as f:
                 f.write(_ORACLE_FAST_SQL)

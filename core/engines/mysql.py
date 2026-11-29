@@ -289,7 +289,14 @@ class MySQLEngine(BackupEngine):
         if not local_cli or not os.path.isfile(local_cli):
             return ""
         sftp = client.open_sftp()
-        remote_cli = f"/tmp/bk_mysql_cli_{int(time.time())}"
+        # 推送的 mysql 客户端（几十 MB）：落任务暂存目录，不写客户机 /tmp
+        _cdir, _cwarn = remote_dump.prepare_stage(
+            client, self.task, kind="mysql_client",
+            label="mysql 客户端暂存",
+            need_bytes=int(os.path.getsize(local_cli) * 2),
+            log=self.logger.warning)
+        remote_cli = "%s/bk_mysql_cli_%s_%d" % (
+            _cdir.rstrip("/"), self.task.get("id") or 0, int(time.time()))
         try:
             sftp.put(local_cli, remote_cli)
             try:
@@ -1012,7 +1019,17 @@ class MySQLEngine(BackupEngine):
                                  f"平台侧也未找到 {bin_label}（{local_bin}，"
                                  f"服务器版本 {server_ver or '未知'}）。"
                                  f"请先在平台侧部署对应版本二进制。"))
-                pushed_bin = f"/tmp/bk_pushed_xb_{int(time.time())}"
+                # 推送的 xtrabackup 二进制通常 100MB+：不写客户机 /tmp
+                # （tmpfs 会吃内存、noexec 直接拒绝执行），落任务暂存目录。
+                _tdir, _twarn = remote_dump.prepare_stage(
+                    client, self.task, kind="mysql_physical_tool",
+                    label="xtrabackup 二进制暂存",
+                    need_bytes=int(os.path.getsize(local_bin) * 2),
+                    log=self.logger.warning)
+                # 同任务并发校验（多实例同时备份）时不互相覆盖
+                pushed_bin = "%s/bk_pushed_xb_%s_%d" % (
+                    _tdir.rstrip("/"), self.task.get("id") or 0,
+                    int(time.time()))
                 # 架构预检：x86_64 二进制推到 aarch64 必然 cannot execute，
                 # 先在平台侧讲清楚，不让用户猜
                 remote_arch = self._remote_arch(client)
@@ -1047,7 +1064,8 @@ class MySQLEngine(BackupEngine):
                             f"其系统匹配版本的 xtrabackup，或升级远端操作系统。"))
                 if missing:
                     lmap = self._local_lib_map(local_bin)
-                    pushed_libs_dir = "/tmp/bk_pushed_xb_libs"
+                    pushed_libs_dir = "%s/bk_pushed_xb_libs_t%s" % (
+                        _tdir.rstrip("/"), self.task.get("id") or 0)
                     from core.engines.file import _ssh_exec_pipe as _sep
                     _sep(client, remote_dump._wrap_login(
                         f"mkdir -p {pushed_libs_dir}"), timeout=30)
@@ -1095,9 +1113,10 @@ class MySQLEngine(BackupEngine):
             else:
                 # 写盘前空间/分区安全检查（FIX-2026-001 延伸：需求预算按上次
                 # 成功备份估算；xtrabackup 产物 ≈ 数据目录大小，最易撑爆机器）
-                stage_note = remote_dump.ensure_remote_stage_ok(
-                    client, self.task, os.path.dirname(remote_tar),
-                    label="xtrabackup")
+                _stage_dir_x, stage_note = remote_dump.prepare_stage(
+                    client, self.task, label="xtrabackup",
+                    log=self.logger.warning,
+                    dir_path=os.path.dirname(remote_tar))
                 # xtrabackup 要求 target-dir 为空目录；重试时先清掉上次残留
                 inner = (
                     f"rm -rf {remote_tmp} && {env_pre}{tool} "
@@ -2133,10 +2152,14 @@ class MySQLEngine(BackupEngine):
         ts = self._timestamp()
         # 远端解包/临时实例目录落任务暂存目录：prepare 后的数据目录与产物同
         # 大小（GB 级），此前写死 /tmp 会把客户机根分区/tmpfs 撑爆。
+        # 目录先解析（空间预检在拿到包大小后按精确字节数做，见下方 prepare_stage）
         _vstage = remote_dump.resolve_stage_dir(client, self.task, "mysql_verify")
         rdir = f"{_vstage}/xb_verify_{ts}"
         rtar = f"{rdir}.tar.gz"
-        ltar = f"/tmp/xb_verify_{ts}.tar.gz"
+        # 平台侧临时包（与恢复数据同大小，GB 级）：不写平台 /tmp
+        _ltmp = tempfile.mkdtemp(prefix="xb_verify_",
+                                 dir=self.storage_root or None)
+        ltar = os.path.join(_ltmp, f"xb_verify_{ts}.tar.gz")
         sock = f"{rdir}.sock"
         os_user = (ssh_host.get("username") or "root").strip() or "root"
         sftp = None
@@ -2333,11 +2356,12 @@ class MySQLEngine(BackupEngine):
                     sftp.close()
                 except Exception:
                     pass
-            if os.path.isfile(ltar):
-                try:
-                    os.remove(ltar)
-                except OSError:
-                    pass
+            # 临时包与其所在平台目录一并清掉（GB 级，不能留在盘上）
+            try:
+                import shutil as _shv
+                _shv.rmtree(_ltmp, ignore_errors=True)
+            except Exception:      # noqa: BLE001
+                pass
 
     def _restore_physical(self, backup_path: str, **kwargs) -> BackupResult:
         """XtraBackup 物理备份恢复：
@@ -2386,7 +2410,7 @@ class MySQLEngine(BackupEngine):
                 f"[物理恢复] 校验实例: {mysqld or '（平台侧无匹配服务端，将按 prepare 级校验）'}"]
         tmp = tempfile.mkdtemp(prefix="xb_restore_")
         start = time.time()
-        sock = f"/tmp/xb_restore_{os.getpid()}_{int(time.time() * 1000)}.sock"
+        sock = "%s_%d.sock" % (rdir, int(time.time() * 1000) % 100000000)
         pid_file = sock + ".pid"
         err_file = sock + ".err"
         proc = None

@@ -189,7 +189,10 @@ class OracleEngine(BackupEngine):
         sql = ("SET HEADING OFF\nSET PAGESIZE 0\nSET FEEDBACK OFF\n"
                "SELECT directory_path FROM all_directories "
                "WHERE directory_name = 'DATA_PUMP_DIR';\nEXIT;\n")
-        remote_sql = "/tmp/platform_qdpdir.sql"
+        # 控制文件落任务脚本目录（不写客户机 /tmp：tmpfs / noexec / 残留）
+        remote_sql = remote_dump.script_dir(
+            client, self.task, "oracle_qdpdir",
+            log=self.logger.warning) + "/platform_qdpdir.sql"
         try:
             sftp = client.open_sftp()
             try:
@@ -234,6 +237,17 @@ class OracleEngine(BackupEngine):
             return [x.strip().upper() for x in raw.split(",") if x.strip()]
         return [str(x).strip().upper() for x in raw if str(x).strip()]
 
+    def _oc(self, client, name: str) -> str:
+        """Oracle 控制脚本路径（<任务暂存目录>/scripts/<name>）。
+
+        统一收敛点：SQL / RMAN cmd / 包装脚本以前散落客户机 ``/tmp``——
+        /tmp 常常是 tmpfs（吃内存）、挂 noexec（sh 直接失败）、且不在任何
+        清理策略内，失败一次就永久残留。
+        """
+        from core import remote_dump
+        return remote_dump.script_dir(client, self.task, "oracle_scripts",
+                                      log=self.logger.warning) + "/" + name
+
     def _hot_copy_dirs(self) -> tuple:
         """返回 (备份目录, 时间戳)。
 
@@ -248,7 +262,8 @@ class OracleEngine(BackupEngine):
                 from core import remote_dump
                 bdir = remote_dump.task_stage_dir(self.task).rstrip("/") + "/hotcopy"
             except Exception:  # noqa: BLE001 - 兜底不影响热备能力
-                bdir = "/tmp/hotcopy"
+                # 兜底也不写 /tmp（tmpfs/noexec 会直接毁掉热备）
+                bdir = "/var/tmp/aidbm_hotcopy"
         return bdir, ts
 
     def _backup_hot_copy_remote(self, ssh_host, backup_type: BackupType) -> BackupResult:
@@ -258,22 +273,29 @@ class OracleEngine(BackupEngine):
         import shlex as _shlex
         bdir, ts = self._hot_copy_dirs()
         tss = self._hot_copy_tablespaces()
-        # 临时文件名在 try 之前确定：finally 的清理必须能引用到它们。
-        # （此前在 try 内定义 + 用列表推导里调 locals() 取值——推导式有自己的
-        #   作用域，取不到外层变量，导致 /tmp/hc_*_end.sql 永久残留）
-        sqlfile = "/tmp/hc_%s.sql" % ts
-        endfile = "/tmp/hc_%s_end.sql" % ts
-        shfile = "/tmp/hc_%s.sh" % ts
+        # 控制文件（SQL / 包装脚本 / 清单 / 结束日志）不再写客户机 /tmp：
+        # 统一落 `<暂存目录>/scripts`，与产物同一棵树，finally 一次清干净。
+        # （此前散落 /tmp/hc_*：/tmp 常挂 noexec 导致 sh 脚本跑不起来，
+        #   且清理遗漏时会在客户机永久残留）
+        sqlfile = endfile = shfile = listfile = endlog = ""
         client = remote_dump._connect(ssh_host)
         try:
-            # 无显式 backup_dir 时重算一次：走 resolve_stage_dir（tmpfs 规避），
-            # 否则全库热备会写进客户机 /tmp（常是 1.5G tmpfs）。
-            if not str((self.extra or {}).get("backup_dir") or "").strip():
-                try:
-                    bdir = remote_dump.resolve_stage_dir(
-                        client, self.task, "oracle_hot_copy").rstrip("/") + "/hotcopy"
-                except Exception:  # noqa: BLE001
-                    pass
+            # 目录统一走 prepare_stage：tmpfs 规避 + 空间预检 + 告警回传
+            # （热备产物 = 整库数据文件副本，体积最大，最需要提前拦住 ENOSPC）
+            _explicit = str((self.extra or {}).get("backup_dir") or "").strip()
+            bdir, _warn = remote_dump.prepare_stage(
+                client, self.task, kind="oracle_hot_copy",
+                label="Oracle 热备", log=self.logger.warning,
+                dir_path=bdir if _explicit else "")
+            if not _explicit:
+                bdir = bdir.rstrip("/") + "/hotcopy"
+            sdir = remote_dump.script_dir(client, self.task, "oracle_hot_copy",
+                                          log=self.logger.warning)
+            sqlfile = f"{sdir}/hc_{ts}.sql"
+            endfile = f"{sdir}/hc_{ts}_end.sql"
+            shfile = f"{sdir}/hc_{ts}.sh"
+            listfile = f"{sdir}/hc_{ts}.list"
+            endlog = f"{sdir}/hc_{ts}_end.log"
             work = f"{bdir}/hotcopy_{ts}"
             # 备份目录必须**由 root 建好并 chown 给数据库 OS 用户**：脚本是
             # `su - oracle` 跑的，root 建的 755 暂存目录下 oracle mkdir 会失败
@@ -312,20 +334,20 @@ class OracleEngine(BackupEngine):
                     "W=" + _shlex.quote(work) + "\n"
                     "mkdir -p \"$W\" || exit 4\n"
                     "sqlplus -s '/ as sysdba' @" + _shlex.quote(sqlfile) +
-                    " > /tmp/hc_" + ts + ".list 2>&1\n"
+                    " > " + _shlex.quote(listfile) + " 2>&1\n"
                     "rc1=$?\n"
-                    "if [ $rc1 -ne 0 ]; then echo SQLSTEP1_RC=$rc1; cat /tmp/hc_" + ts +
-                    ".list; exit 3; fi\n"
+                    "if [ $rc1 -ne 0 ]; then echo SQLSTEP1_RC=$rc1; cat " +
+                    _shlex.quote(listfile) + "; exit 3; fi\n"
                     "n=0\n"
                     "while IFS= read -r f; do\n"
                     "  f=$(echo \"$f\" | xargs)\n"
                     "  case \"$f\" in /*) [ -f \"$f\" ] && cp -f \"$f\" \"$W/\" && n=$((n+1));; esac\n"
-                    "done < /tmp/hc_" + ts + ".list\n"
-                    "if [ \"$n\" -eq 0 ]; then echo NO_FILES_COPIED; cat /tmp/hc_" + ts +
-                    ".list; exit 5; fi\n"
+                    "done < " + _shlex.quote(listfile) + "\n"
+                    "if [ \"$n\" -eq 0 ]; then echo NO_FILES_COPIED; cat " +
+                    _shlex.quote(listfile) + "; exit 5; fi\n"
                     "ls -la \"$W\" > \"$W/manifest.txt\" 2>&1 || true\n"
                     "sqlplus -s '/ as sysdba' @" + _shlex.quote(endfile) +
-                    " > /tmp/hc_" + ts + "_end.log 2>&1\n"
+                    " > " + _shlex.quote(endlog) + " 2>&1\n"
                     # 输出目标（2026-11-28）：
                     #   HC_STREAM=1（默认）→ `tar -czf -` 直出 stdout，客户端
                     #     只保留一份 work 数据文件，不再多一份整包（旧实现
@@ -452,10 +474,12 @@ class OracleEngine(BackupEngine):
             # list/log 必须清掉——否则每跑一次热备就在客户机永久占一份整库。
             try:
                 _victims = [work, work + ".tar.gz", sqlfile, endfile, shfile,
-                            "/tmp/hc_%s.list" % ts, "/tmp/hc_%s_end.log" % ts]
-                _ssh_exec_pipe(client, remote_dump._wrap_login(
-                    "rm -rf " + " ".join(_shlex.quote(str(p)) for p in _victims)),
-                    timeout=60)
+                            listfile, endlog]
+                _victims = [str(p) for p in _victims if str(p or "").strip()]
+                if _victims:
+                    _ssh_exec_pipe(client, remote_dump._wrap_login(
+                        "rm -rf " + " ".join(_shlex.quote(p) for p in _victims)),
+                        timeout=60)
             except Exception:  # noqa: BLE001 - 清理失败不影响产物
                 pass
             try:
@@ -482,7 +506,13 @@ class OracleEngine(BackupEngine):
             sql.append("SELECT name FROM v$datafile;")
         sql += ["SELECT name FROM v$controlfile;",
                 "SELECT value FROM v$parameter WHERE name='spfile';", "EXIT;"]
-        sqlfile = "/tmp/hc_%s.sql" % ts
+        # 本机通道的控制文件同样不写 /tmp（平台机=库机时 /tmp 可能是 tmpfs 或
+        # noexec）：落平台存储根下的临时目录，收尾统一删除。
+        import tempfile as _tempfile
+        _tdir = _tempfile.mkdtemp(prefix="hc_%s_" % ts,
+                                  dir=self.storage_root or None)
+        sqlfile = os.path.join(_tdir, "hc_%s.sql" % ts)
+        endfile = os.path.join(_tdir, "hc_%s_end.sql" % ts)
         with open(sqlfile, "w") as f:
             f.write("\n".join(sql))
         try:
@@ -504,9 +534,9 @@ class OracleEngine(BackupEngine):
             endsql = "SET PAGESIZE 0 FEEDBACK OFF\n" + (
                 "".join("ALTER TABLESPACE " + t + " END BACKUP;\n" for t in tss)
                 if tss else "ALTER DATABASE END BACKUP;\n") + "EXIT;\n"
-            with open("/tmp/hc_%s_end.sql" % ts, "w") as f:
+            with open(endfile, "w") as f:
                 f.write(endsql)
-            subprocess.run(["sqlplus", "-s", "/ as sysdba", "@/tmp/hc_%s_end.sql" % ts],
+            subprocess.run(["sqlplus", "-s", "/ as sysdba", "@" + endfile],
                            capture_output=True, timeout=120)
             local_path = os.path.join(self.storage_root,
                                       "hotcopy_%s_%s.tar.gz" % ((self.task.get("db_name") or "orcl"), ts))
@@ -524,6 +554,13 @@ class OracleEngine(BackupEngine):
             return BackupResult(success=False, status=BackupStatus.FAILED,
                                 message="本机通道未找到 sqlplus（本机无 Oracle 客户端，"
                                         "请纳管 SSH 主机走远端通道）")
+        finally:
+            # 控制文件（SQL/结束 SQL）用完即删，平台机零残留
+            try:
+                import shutil as _sh_clean
+                _sh_clean.rmtree(_tdir, ignore_errors=True)
+            except Exception:      # noqa: BLE001
+                pass
 
     def verify_record(self, record: dict, options: dict = None) -> BackupResult:
         """Oracle 恢复校验（真实恢复验证，非文件检查占位）。
@@ -691,6 +728,10 @@ class OracleEngine(BackupEngine):
         # 1) 找出最小的数据文件（真实抽取用它，控制磁盘占用）
         sftp = client.open_sftp()
 
+        # VALIDATE / 恢复试验所用脚本一律落任务脚本目录（不写客户机 /tmp）
+        _sdir = remote_dump.script_dir(client, self.task, "oracle_verify",
+                                       log=self.logger.warning)
+
         def _put_text(path, text):
             """写远端小文件，SFTP 会话失效时自动重连重试。
 
@@ -740,11 +781,11 @@ class OracleEngine(BackupEngine):
             sql = ("SET HEADING OFF\nSET PAGESIZE 0\nSET FEEDBACK OFF\n"
                    "SELECT file# FROM v$datafile WHERE bytes = "
                    "(SELECT MIN(bytes) FROM v$datafile) AND ROWNUM = 1;\nEXIT;\n")
-            with sftp.open("/tmp/platform_verify_df.sql", "w") as f:
+            with sftp.open(_sdir + "/platform_verify_df.sql", "w") as f:
                 f.write(sql)
             shell = remote_dump._wrap_login(
                 f"su - {self._resolve_check_user(ssh_host)} -c "
-                f"{shlex.quote('sqlplus -s / as sysdba @/tmp/platform_verify_df.sql')}")
+                f"{shlex.quote('sqlplus -s / as sysdba @' + _sdir + '/platform_verify_df.sql')}")
             out, _err, rc = _ssh_exec_pipe(client, shell, timeout=60)
             text = out.decode("utf-8", "replace") if isinstance(out, bytes) else (out or "")
             df_no = None
@@ -755,7 +796,7 @@ class OracleEngine(BackupEngine):
                     break
         finally:
             try:
-                sftp.remove("/tmp/platform_verify_df.sql")
+                sftp.remove(_sdir + "/platform_verify_df.sql")
             except Exception:
                 pass
 
@@ -822,11 +863,11 @@ class OracleEngine(BackupEngine):
             _vch_rel = "".join(
                 f"  RELEASE CHANNEL ch{i:02d};\n"
                 for i in range(_vch)) if _vch > 1 else ""
-            _put_text("/tmp/platform_verify_rman.cmd",
+            _put_text(_sdir + "/platform_verify_rman.cmd",
                       f"RUN {{\n{_vch_lines}{catalog_line}  RESTORE DATABASE VALIDATE;\n{_vch_rel}}}\nEXIT;\n")
             shell = remote_dump._wrap_login(
                 f"su - {self._resolve_check_user(ssh_host)} -c "
-                f"{shlex.quote(f'{shlex.quote(rman_bin)} target / @/tmp/platform_verify_rman.cmd')}")
+                f"{shlex.quote(f'{shlex.quote(rman_bin)} target / @' + _sdir + '/platform_verify_rman.cmd')}")
             _ensure_conn()
             start = _time.time()
             out, err, rc = _ssh_exec_pipe(client, shell, timeout=7200)
@@ -839,17 +880,25 @@ class OracleEngine(BackupEngine):
             #    必须在清理推回的备份片**之前**执行：备份片一旦删除，RMAN 读取时
             #    只会报 ORA-19505「无法识别文件」，抽取必然失败（168 环境实测）。
             if validate_ok and df_no:
-                stage_dir = f"/var/tmp/platform_restore_test/{ts}"
+                # 恢复试验要解出**整库数据文件**（GB 级）：此前写死
+                # /var/tmp（可能与根分区同盘、且不在任何清理策略内），
+                # 改为统一暂存目录 + 空间预检。
+                _rstage, _rw = remote_dump.prepare_stage(
+                    client, self.task, kind="oracle_restore_test",
+                    label="Oracle 恢复试验", log=self.logger.warning,
+                    need_factor=1.2)
+                rtest_note = _rw
+                stage_dir = f"{_rstage.rstrip('/')}/platform_restore_test/{ts}"
                 pre = (f"mkdir -p {stage_dir} && chown oracle {stage_dir} && chmod 755 {stage_dir}")
                 _ssh_exec_pipe(client, remote_dump._wrap_login(pre), timeout=30)
-                _put_text("/tmp/platform_verify_df2.cmd",
+                _put_text(_sdir + "/platform_verify_df2.cmd",
                           f"RUN {{\n"
                             f"  SET NEWNAME FOR DATAFILE {df_no} TO '{stage_dir}/df_{df_no}.dbf';\n"
                             f"  RESTORE DATAFILE {df_no};\n"
                             f"}}\nEXIT;\n")
                 shell = remote_dump._wrap_login(
                     f"su - {self._resolve_check_user(ssh_host)} -c "
-                    f"{shlex.quote(f'{shlex.quote(rman_bin)} target / @/tmp/platform_verify_df2.cmd')}")
+                    f"{shlex.quote(f'{shlex.quote(rman_bin)} target / @' + _sdir + '/platform_verify_df2.cmd')}")
                 _ensure_conn()
                 out2, _err, rc2 = _ssh_exec_pipe(client, shell, timeout=3600)
                 out2_text = out2.decode("utf-8", "replace") if isinstance(out2, bytes) else (out2 or "")
@@ -872,7 +921,9 @@ class OracleEngine(BackupEngine):
                     sftp.remove(_rp)
                 except Exception:
                     pass
-            for _tmp in ("/tmp/platform_verify_rman.cmd", "/tmp/platform_verify_df2.cmd"):
+            for _tmp in (_sdir + "/platform_verify_rman.cmd",
+                         _sdir + "/platform_verify_df2.cmd",
+                         _sdir + "/platform_verify_df.sql"):
                 try:
                     sftp.remove(_tmp)
                 except Exception:
@@ -1029,7 +1080,10 @@ class OracleEngine(BackupEngine):
             self.logger.warning("[%s] log_mode 探测连 SSH 失败: %s",
                                 self.task_name, e)
             return ""
-        remote_sql = "/tmp/platform_arch_mode.sql"
+        remote_sql = remote_dump.script_dir(
+            client, self.task, "oracle_scripts",
+            log=getattr(self, "logger", None) and self.logger.warning
+        ) + "/platform_arch_mode.sql"
         try:
             sqlplus = self._resolve_oracle_tool(client, "sqlplus") or "sqlplus"
             user = self.task.get("username") or "system"
@@ -1096,7 +1150,10 @@ class OracleEngine(BackupEngine):
         from core.engines.file import _ssh_exec_pipe
         sql = ("ALTER PLUGGABLE DATABASE ALL OPEN;\n"
                "ALTER PLUGGABLE DATABASE ALL SAVE STATE;\nEXIT;\n")
-        remote_sql = "/tmp/platform_ensure_pdb.sql"
+        remote_sql = remote_dump.script_dir(
+            client, self.task, "oracle_scripts",
+            log=getattr(self, "logger", None) and self.logger.warning
+        ) + "/platform_ensure_pdb.sql"
         try:
             sftp = client.open_sftp()
             try:
@@ -1259,7 +1316,9 @@ class OracleEngine(BackupEngine):
         try:
             client = remote_dump._connect(ssh)
             ts = self._timestamp()
-            sqlfile = f"/tmp/atrigger_{ts}.sql"
+            sqlfile = remote_dump.script_dir(
+                client, self.task, "oracle_scripts",
+                log=self.logger.warning) + f"/atrigger_{ts}.sql"
             sftp = client.open_sftp()
             try:
                 with sftp.open(sqlfile, "w") as f:
@@ -1548,7 +1607,9 @@ class OracleEngine(BackupEngine):
                 "alter database archivelog;\n"
                 "alter database open;\n"
                 "select log_mode from v$database;\n")
-            _ae_file = "/tmp/platform_enable_arch.sql"
+            _ae_file = remote_dump.script_dir(
+                client, self.task, "oracle_scripts",
+                log=self.logger.warning) + "/platform_enable_arch.sql"
             from core.engines.file import _ssh_exec_pipe as _sep_ae
             _asftp = None
             try:
@@ -1901,8 +1962,11 @@ class OracleEngine(BackupEngine):
                 # 写盘前空间预算检查（dmp 体积≈整库；DATA_PUMP_DIR 所在分区
                 # 剩余不足时提前失败并给指引，避免撑爆数据库服务器）
                 try:
-                    dp_space_note = remote_dump.ensure_remote_stage_ok(
-                        client, self.task, dp_dir, label="expdp DATA_PUMP_DIR")
+                    # DATA_PUMP_DIR 由 DBA 在库侧配置（不在我们的暂存树里），
+                    # 但仍需空间预检：dmp ≈ 整库，写满库机分区是最常见事故。
+                    _dp_dir_ok, dp_space_note = remote_dump.prepare_stage(
+                        client, self.task, label="expdp DATA_PUMP_DIR",
+                        log=self.logger.warning, dir_path=dp_dir)
                 except RuntimeError as e:
                     return BackupResult(
                         success=False, status=BackupStatus.FAILED,
@@ -2049,11 +2113,12 @@ class OracleEngine(BackupEngine):
             return ""
         try:
             sftp = client.open_sftp()
-            with sftp.open("/tmp/platform_sysdba_q.sql", "w") as f:
+            _qsql = self._oc(client, "platform_sysdba_q.sql")
+            with sftp.open(_qsql, "w") as f:
                 f.write(sql)
             shell = _rd._wrap_login(
                 f"su - {self._resolve_check_user(ssh_host)} -c "
-                f"{shlex.quote('sqlplus -s / as sysdba @/tmp/platform_sysdba_q.sql')}")
+                f"{shlex.quote('sqlplus -s / as sysdba @' + _qsql)}")
             out, _e, _rc = _ssh_exec_pipe(client, shell, timeout=timeout)
             return out.decode("utf-8", "replace") if isinstance(out, bytes) else (out or "")
         except Exception as e:
@@ -2119,17 +2184,18 @@ class OracleEngine(BackupEngine):
                "end;\n/\nexit\n" % (schema, schema, schema, schema))
         try:
             sftp = client.open_sftp()
-            with sftp.open("/tmp/platform_remap_user.sql", "w") as f:
+            _remap_sql = self._oc(client, "platform_remap_user.sql")
+            with sftp.open(_remap_sql, "w") as f:
                 f.write(sql)
             # 该脚本由 root 经 SFTP 写入、由 oracle 用户 sqlplus 执行：
             # 不放开读权限会「静默建用户失败」，随后 impdp 报 ORA-39083+ORA-01918
             try:
-                sftp.chmod("/tmp/platform_remap_user.sql", 0o644)
+                sftp.chmod(_remap_sql, 0o644)
             except Exception:
                 pass
             shell = remote_dump._wrap_login(
                 f"su - {self._resolve_check_user(target_host_info)} -c "
-                f"{shlex.quote('sqlplus -s / as sysdba @/tmp/platform_remap_user.sql')}")
+                f"{shlex.quote('sqlplus -s / as sysdba @' + _remap_sql)}")
             out, _e, _rc = _ssh_exec_pipe(client, shell, timeout=60)
             text = out.decode("utf-8", "replace") if isinstance(out, bytes) else (out or "")
             if "ORA-" in text:
@@ -2597,9 +2663,10 @@ class OracleEngine(BackupEngine):
             ssh_host = None
         if ssh_host:
             client = None
-            remote_sql = "/tmp/platform_list_schemas.sql"
+            remote_sql = ""
             try:
                 client = remote_dump._connect_isolated(ssh_host)
+                remote_sql = self._oc(client, "platform_list_schemas.sql")
                 sqlplus = self._resolve_oracle_tool(client, "sqlplus") or "sqlplus"
                 # service 未填时以 / as sysdba 查 v$parameter，避免 ORCL 猜错
                 # （133 11g 现场实测 service=orcl11g，兜底 ORCL 报 DPY-6001）。
@@ -2793,7 +2860,8 @@ exit;
 
         def ora(sql_text: str, timeout: int = 120) -> tuple:
             """远端 sqlplus 执行（SFTP 写脚本，避免多层引号嵌套）。"""
-            sqlfile = f"/tmp/pitr_{ts}_{int(time.time()*1000)%100000}.sql"
+            sqlfile = self._oc(
+                client, f"pitr_{ts}_{int(time.time()*1000)%100000}.sql")
             sftp = client.open_sftp()
             try:
                 with sftp.open(sqlfile, "w") as f:
@@ -2817,7 +2885,7 @@ exit;
             if not rman_bin:
                 raise RuntimeError("远端未找到 rman（已探测 oracle 用户 PATH 与 "
                                    "常见 ORACLE_HOME 目录）")
-            shfile = f"/tmp/pitr_{ts}.rman"
+            shfile = self._oc(client, f"pitr_{ts}.rman")
             sftp = client.open_sftp()
             try:
                 with sftp.open(shfile, "w") as f:

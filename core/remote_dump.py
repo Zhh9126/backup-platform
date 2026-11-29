@@ -2034,7 +2034,13 @@ def _pg_family_dump_shell(task: dict, ssh_host: dict, db_type: str,
     # 目录**而不是硬编码 /tmp：/tmp 常被挂成 tmpfs，大库直接把内存吃光
     # （2026-11-22 实测 170 因 /tmp 是 1.5G tmpfs 导致可用内存掉到 48MB）。
     try:
-        _stage = resolve_stage_dir(client, task, db_type)
+        # prepare_stage：解析(tmpfs 规避) + mkdir + 空间预检 + 告警回传。
+        # -Fd 目录格式与产物同大小，缺预检会跑到一半 ENOSPC。
+        _stage, _stage_warn = prepare_stage(
+            client, task, kind=db_type, label="%s 暂存" % db_type,
+            log=logging.getLogger(__name__).warning)
+    except RuntimeError:
+        raise
     except Exception:                            # noqa: BLE001
         _stage = task_stage_dir(task)
     tp = task_tool_path(task)
@@ -2844,6 +2850,24 @@ def task_stage_dir(task: dict) -> str:
 _STAGE_AUTO_CACHE: dict = {}
 
 
+def _cred_cnf_path(client, task: dict, tag: str) -> str:
+    """MySQL 客户端凭据文件路径（0600，任务级唯一，落脚本目录）。
+
+    为什么不能写死 ``/tmp/bk_rdump.cnf``：
+      * 固定名 → 同机并发任务互相覆盖凭据（连错实例 / 认证失败）；
+      * /tmp 常挂 noexec/tmpfs，且失败后文件残留（含明文密码）。
+    路径带 task_id + 时间戳，收尾由调用方删除；即使漏删也不会被别的任务复用。
+    """
+    import time as _t
+    try:
+        sdir = script_dir(client, task, "mysql_cred")
+    except Exception:      # noqa: BLE001 - 极端情况下退回任务暂存目录
+        sdir = task_stage_dir(task).rstrip("/") + "/scripts"
+    return "%s/bk_%s_t%s_%d.cnf" % (sdir.rstrip("/"), tag,
+                                    (task or {}).get("id") or 0,
+                                    int(_t.time() * 1000) % 100000000)
+
+
 def resolve_stage_dir(client, task: dict, db_type: str = "") -> str:
     """任务级远端暂存目录 + **tmpfs 规避**（2026-11-22 实测缺陷）。
 
@@ -3039,18 +3063,29 @@ def ensure_remote_stage_ok(client, task: dict, dir_path: str,
 
 
 def prepare_stage(client, task: dict, kind: str = "", need_bytes: int = 0,
-                  label: str = "", log=None, need_factor: float = 1.5) -> tuple:
+                  label: str = "", log=None, need_factor: float = 1.5,
+                  dir_path: str = "") -> tuple:
     """大产物暂存目录统一准备：解析 → 建目录 → 空间预检 → 告警回传。
 
-    统一入口的意义：此前 12 处调用点各自写「resolve_stage_dir + mkdir +
+    统一入口的意义：此前多处调用点各自写「resolve_stage_dir + mkdir +
     ensure_remote_stage_ok + 打日志」，漏掉其中任何一步就会重新出现
     「写客户机 /tmp」「跑到中途 ENOSPC」「无告警」这类问题。
 
-    返回 ``(stage_dir, warn)``；空间不足抛 ``RuntimeError``（调用方转任务失败，
-    不要降级继续写盘）。``need_bytes`` 为本次待写入字节数（0 表示按上次成功
-    备份体积 × 1.5 估算）。
+    参数
+    ----
+    dir_path：
+        传入时表示**目录已确定**（例如 DATAPUMP 目录、调用方自算的 target-dir），
+        只做「建目录 + 空间预检 + 回传告警」；不传则按 ``kind`` 走
+        :func:`resolve_stage_dir`（含 tmpfs 规避）。
+    need_bytes：
+        本次待写入字节数（0 = 按上次成功备份体积 × ``need_factor`` 估算）。
+    log：
+        调用方的日志函数；警告会同时写进任务日志，避免"只有平台日志里有"。
+
+    返回 ``(stage_dir, warn)``；空间不足抛 ``RuntimeError``（调用方应转任务失败，
+    不要降级继续写盘——中途 ENOSPC 的残件比失败更难收拾）。
     """
-    stage_dir = resolve_stage_dir(client, task, kind)
+    stage_dir = (dir_path or "").strip() or resolve_stage_dir(client, task, kind)
     warn = ensure_remote_stage_ok(client, task, stage_dir,
                                   label=label or kind or "暂存目录",
                                   need_factor=need_factor,
@@ -3061,6 +3096,31 @@ def prepare_stage(client, task: dict, kind: str = "", need_bytes: int = 0,
         except Exception:  # noqa: BLE001 - 日志失败不影响主流程
             pass
     return stage_dir, warn
+
+
+def script_dir(client, task: dict, kind: str = "", log=None) -> str:
+    """**控制文件目录**（SQL/RMAN 脚本、临时清单等）—— 取代写客户机 /tmp。
+
+    为什么不能写 /tmp：
+      * 多数客户机 `/tmp` 是 tmpfs（内存盘），脚本虽小但热备清单/日志会累积；
+      * `/tmp` 常挂 `noexec`，`sh /tmp/xxx.sh` 直接失败；
+      * 归零清理策略：平台要能"备份结束即清干净"，散落 /tmp 的残留最难追。
+
+    目录形如 ``<任务暂存目录>/scripts``，与数据产物同一棵树，收尾统一清理。
+    """
+    base = resolve_stage_dir(client, task, kind or "scripts")
+    d = base.rstrip("/") + "/scripts"
+    try:
+        from core.engines.file import _ssh_exec_pipe
+        _ssh_exec_pipe(client, _wrap_login("mkdir -p %s" % shlex.quote(d)),
+                       timeout=60)
+    except Exception as e:      # noqa: BLE001 - 建目录失败让写文件时报真实错误
+        if log:
+            try:
+                log(f"[暂存目录提示] 创建脚本目录失败：{str(e)[:160]}")
+            except Exception:  # noqa: BLE001
+                pass
+    return d
 
 
 # --------------------------------------------------------------------------- #
@@ -3605,7 +3665,8 @@ def remote_db_dump_stream_to_file(task: dict, ssh_host: dict, db_type: str,
     fd = os.open(cnf_local, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "wb") as f:
         f.write(("[client]\nuser=%s\npassword=%s\n" % (user, pw)).encode("utf-8"))
-    remote_cnf = "/tmp/bk_rdump.cnf"
+    # 任务级唯一凭据文件（固定名会让并发任务互相覆盖），落脚本目录
+    remote_cnf = _cred_cnf_path(client, task, "rdump")
     part = str(final_path) + ".part"
     try:
         sftp.put(cnf_local, remote_cnf)
@@ -3673,7 +3734,7 @@ def _remote_mysql_dump_to_file(task: dict, ssh_host: dict, final_path: str,
     fd = os.open(cnf_local, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "wb") as f:
         f.write(f"[client]\nuser={user}\npassword={pw}\n".encode("utf-8"))
-    remote_cnf = "/tmp/bk_rdump.cnf"
+    remote_cnf = _cred_cnf_path(client, task, "rdump")
     sftp.put(cnf_local, remote_cnf)
     try:
         sftp.chmod(remote_cnf, 0o600)
@@ -3877,8 +3938,10 @@ def _remote_stage_pull_to_file(client, ssh_host: dict, task: dict, shell: str,
     if dumped:
         from core.engines.file import _ssh_exec_pipe
         # 写盘前空间/分区安全检查（需求预算按上次成功备份估算）
-        _stage_warn = ensure_remote_stage_ok(
-            client, task, os.path.dirname(stage), label=label)
+        _stage_dir_ok, _stage_warn = prepare_stage(
+            client, task, label=label,
+            log=logging.getLogger(__name__).warning,
+            dir_path=os.path.dirname(stage))
         stage_shell = (
             f"mkdir -p {shlex.quote(os.path.dirname(stage))} && "
             f"( {shell} ) > {stage} 2>{err_file}; RC=$?; "
@@ -4731,7 +4794,7 @@ def _remote_list_mysql_databases(task: dict, ssh_host: dict) -> list:
     fd = os.open(cnf_local, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "wb") as f:
         f.write(f"[client]\nuser={user}\npassword={pw}\n".encode("utf-8"))
-    remote_cnf = "/tmp/bk_list.cnf"
+    remote_cnf = _cred_cnf_path(client, task, "list")
     try:
         sftp.put(cnf_local, remote_cnf)
         try:
@@ -4842,7 +4905,7 @@ def _remote_mysql_restore(task: dict, ssh_host: dict, dump_bytes: bytes) -> None
     fd = os.open(cnf_local, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "wb") as f:
         f.write(f"[client]\nuser={user}\npassword={pw}\n".encode("utf-8"))
-    remote_cnf = "/tmp/bk_rrestore.cnf"
+    remote_cnf = _cred_cnf_path(client, task, "rrestore")
     try:
         sftp.put(cnf_local, remote_cnf)
         try:
@@ -5214,7 +5277,14 @@ def _remote_pg_restore(task: dict, ssh_host: dict, dump_bytes: bytes,
         # pg_restore 当 psql 执行 `-v ON_ERROR_STOP=1` 并向 stdin 灌字节，
         # 真机 171 报 "could not open input file ON_ERROR_STOP=1"（假失败）。
         tool = _resolve_remote_bin(client, restore_tool) or restore_tool
-        tmp_remote = "/tmp/bp_custom_rst_{0}.dump".format(int(time.time() * 1000))
+        # 待恢复的归档本体（GB 级）不写客户机 /tmp：落任务暂存目录并按实际
+        # 字节数做空间预检（/tmp 是 tmpfs 时常把小内存库机直接压死）
+        _rstage, _rwarn = prepare_stage(
+            client, task, kind="%s_restore" % db_type,
+            label="%s 恢复暂存" % db_type, need_bytes=len(dump_bytes or b""),
+            log=logging.getLogger(__name__).warning)
+        tmp_remote = "%s/custom_rst_%d.dump" % (
+            _rstage.rstrip("/"), int(time.time() * 1000) % 100000000)
         sftp = client.open_sftp()
         try:
             with sftp.open(tmp_remote, "wb") as fh:
@@ -5254,7 +5324,12 @@ def _remote_pg_restore(task: dict, ssh_host: dict, dump_bytes: bytes,
         # （实测 KB 级即报 "The data file size exceeds the limit for \copy
         # command processing"，数据被静默丢弃且 rc=0 假成功）——必须把 dump
         # 落远端文件后 -f 灌入，绕开该限制
-        tmp_sql = "/tmp/bp_rst_{0}.sql".format(int(time.time() * 1000))
+        _rstage2, _rwarn2 = prepare_stage(
+            client, task, kind="%s_restore" % db_type,
+            label="%s 恢复暂存" % db_type, need_bytes=len(dump_bytes or b""),
+            log=logging.getLogger(__name__).warning)
+        tmp_sql = "%s/bp_rst_%d.sql" % (
+            _rstage2.rstrip("/"), int(time.time() * 1000) % 100000000)
         sftp = client.open_sftp()
         try:
             with tempfile.NamedTemporaryFile(suffix=".sql", delete=False) as tf:

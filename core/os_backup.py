@@ -349,10 +349,13 @@ def restore_win_to_linux(archive_path,target_root,host=None,opts=None,
                                        int(hi.get("port") or 22))
         client=remote_dump._connect(hi)
         try:
-            remote_dump.prepare_stage(client,{"id":0}, "win2linux",
-                                      label="跨 OS 迁移上传",
-                                      need_bytes=os.path.getsize(pkg)*3)
-            up="/tmp/aidbm_win2linux_%d.tar.gz"%int(time.time())
+            _up_stage,_up_warn=remote_dump.prepare_stage(
+                client,{"id":0}, "win2linux",
+                label="跨 OS 迁移上传",
+                need_bytes=os.path.getsize(pkg)*3)
+            # 上传包与迁移包同大小（GB 级）：不写客户机 /tmp
+            up="%s/aidbm_win2linux_%d.tar.gz"%(
+                _up_stage.rstrip("/"),int(time.time()))
             remote_dump.sftp_put_resumable(client,pkg,up,label="跨 OS 迁移上传")
             from core.engines.file import _ssh_exec_pipe
             cmd="mkdir -p %s && tar xzf %s -C %s && find %s -type f | wc -l"%(

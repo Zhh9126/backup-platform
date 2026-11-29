@@ -418,7 +418,9 @@ def _drill_oracle_sql(task: dict, statements: list,
     os_user = str(((task.get("extra_options") or {}) if isinstance(
         task.get("extra_options"), dict) else {}).get("db_os_user") or "oracle")
     client = remote_dump._connect(ssh)
-    rf = "/tmp/.aidbm_drill_%s.sql" % uuid.uuid4().hex[:8]
+    # 演练 SQL 落任务脚本目录（/tmp 常挂 noexec，且失败后残留）
+    rf = remote_dump.script_dir(client, task, "drill") + \
+        "/.aidbm_drill_%s.sql" % uuid.uuid4().hex[:8]
     try:
         # 普通 SQL 必须自带 `;`，否则 sqlplus 停在续行等待、读到 exit 后
         # 直接退出且**没有任何输出**（2026-11-28 实测：查询"成功"但结果空）。
@@ -692,7 +694,14 @@ def _remote_mysql_exec(host_info: dict, sql: str, timeout: int = 30) -> tuple:
     from core.engines.file import _ssh_exec_pipe
     import shlex as _shlex
     client = remote_dump._connect_isolated(host_info)
-    rf = "/tmp/.aidbm_drill_%d.sql" % (int(time.time() * 1000) % 100000000)
+    # 临时 SQL 落任务脚本目录（此处可能没有 task 上下文，走 host 维度兜底）
+    _task_ctx = {"id": 0, "ssh_host_key": (host_info or {}).get("host_key")
+                 or (host_info or {}).get("hostname") or "local"}
+    try:
+        _sdir = remote_dump.script_dir(client, _task_ctx, "drill")
+    except Exception:      # noqa: BLE001
+        _sdir = "/var/tmp/aidbm_drill"
+    rf = "%s/.aidbm_drill_%d.sql" % (_sdir, int(time.time() * 1000) % 100000000)
     try:
         sftp = client.open_sftp()
         try:

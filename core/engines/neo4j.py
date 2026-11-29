@@ -121,7 +121,12 @@ class Neo4jEngine(BackupEngine):
 
     def _stage(self) -> str:
         """远端/本机产物暂存目录（在线 backup 的增量链也放在其下）。"""
-        base = str(self._opt("neo4j_backup_dir") or "/tmp/neo4j_bk_stage")
+        # 图库 dump 与增量链可能数十 GB：默认走任务暂存目录（/tmp 常是 tmpfs）
+        _base = str(self._opt("neo4j_backup_dir") or "").strip()
+        if not _base:
+            from core import remote_dump
+            _base = remote_dump.task_stage_dir(self.task or {})
+        base = _base.rstrip("/")
         return "%s/%s" % (base.rstrip("/"), self.task_id or 0)
 
     def _chain_dir(self) -> str:

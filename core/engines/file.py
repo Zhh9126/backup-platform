@@ -3513,11 +3513,13 @@ class FileBackupEngine(BackupEngine):
         #   3) ENOSPC 时再回退到源目录所在文件系统（源数据就在那里，通常放得下）。
         # 写入源目录的 stage 必须从打包范围排除，否则下一轮会被打进包里。
         _explicit_stage = str(extra.get("stage_dir") or "").strip()
-        if _explicit_stage:
-            stage_dir = _explicit_stage
-        else:
-            from core import remote_dump as _rd_stage
-            stage_dir = _rd_stage.resolve_stage_dir(client, self.task, "file")
+        from core import remote_dump as _rd_stage
+        # 统一走 prepare_stage：解析(tmpfs 规避) + 建目录 + 空间预检 + 告警回传。
+        # 此前只调 resolve_stage_dir，缺空间预检——暂存包与源数据同盘时
+        # 会跑到一半 ENOSPC，留下半个 tar 让下一轮续传判定混乱。
+        stage_dir, _stage_warn = _rd_stage.prepare_stage(
+            client, self.task, kind="file", label="文件暂存",
+            log=self.logger.warning, dir_path=_explicit_stage)
         default_stage_dir = (stage_dir or "").rstrip("/") in ("", "/tmp")
         stage = "%s/aidbm_stage_%s_%s.tar.gz" % (stage_dir.rstrip("/"), task_id, kind)
         pack_cmd = cmd
@@ -4160,7 +4162,10 @@ class FileBackupEngine(BackupEngine):
         # 0) 跨主机恢复：按恢复链(全量+增量) SFTP 推送 → 远程依次解压 → 应用删除清单
         target_host_info = kwargs.get("target_host_info")
         if target_host_info:
-            target_dir = kwargs.get("target_db") or kwargs.get("target_host") or "/tmp/restore"
+            # 兜底目标目录不写 /tmp（tmpfs 会吃内存、且重启即丢）：
+            # 正常调用方都会显式传目标目录，这里只是防御性默认值。
+            target_dir = (kwargs.get("target_db") or kwargs.get("target_host")
+                          or "/var/tmp/aidbm_restore")
             return self._try_file_cross_host_restore(
                 backup_path, target_host_info, target_dir, kwargs)
 

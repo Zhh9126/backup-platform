@@ -18,8 +18,11 @@
 
 1. 这是**文件级**备份。SAN Manager 输出的是裸 LUN，平台不直接读裸块，
    不承诺块级增量 / CBT；iSCSI 场景请纳管挂载 LUN 的业务主机备份挂载点。
-2. 恢复落在**平台侧目录**，推回 DSM 共享目录需要 FileStation.Upload 通道，
-   本轮未实现（恢复消息明确提示）。
+2. 恢复默认落在**平台侧目录**；也可**推回 DSM 共享目录**（FileStation
+   ``CreateFolder`` + ``Upload``，回读目录逐文件比对大小做真实落地校验）——
+   目标路径用 ``nas:/共享/子目录`` 前缀或任务开关
+   ``extra.synology_restore_to_nas=true`` 指定（未指定即只解包到平台侧，
+   保持既有语义不改变）。
 3. 不保存 DSM/Windows ACL、权限位、配额与硬链接语义；中文文件名按 UTF-8 保真。
 4. 无上一次全量却请求增量时，**诚实回退为全量**并在消息里标注原因。
 """
@@ -421,7 +424,8 @@ class SynologyEngine(BackupEngine):
             "files": [entries[p] for p in sorted(entries)],
             "limits": {
                 "level": "文件级（size + mtime 差分），非块级增量/CBT",
-                "restore": "恢复到平台侧目录；推回 DSM 共享目录需 FileStation.Upload（未实现）",
+                "restore": "恢复默认解包到平台侧目录；可推回 DSM 共享目录"
+                           "（FileStation.Upload + 回读大小校验）",
                 "metadata": "不保存 ACL / 权限位 / 配额 / 硬链接语义；中文文件名 UTF-8 保真",
                 "iscsi": "SAN Manager 裸 LUN 不直接读取；请备份挂载 LUN 的业务主机挂载点",
             },

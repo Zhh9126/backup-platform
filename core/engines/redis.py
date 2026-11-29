@@ -102,11 +102,12 @@ class RedisEngine(BackupEngine):
         size = int(res_d.get("size") or 0)
         note = "（断点续传拉回）" if res_d.get("resumed") else ""
         self.logger.info("[%s] Redis 远程备份完成: %s (%d bytes)", self.task_name, rdb_path, size)
-        return BackupResult(
+        _res = BackupResult(
             success=True, status=BackupStatus.SUCCESS,
             backup_path=rdb_path, size_bytes=size, duration_sec=duration,
             simulated=False, checksum=res_d.get("sha256") or "",
             message="Redis RDB 远程快照备份成功" + note)
+        return self._attach_pool_copy(_res, res_d)
 
     def _backup_local(self, backup_type: BackupType) -> BackupResult:
         """本机执行 Redis 备份（RDB 快照）。"""
@@ -302,8 +303,27 @@ class RedisEngine(BackupEngine):
                 conf_text += "requirepass %s\n" % pw.replace("\n", "")
             with sftp.open(gen_conf, "w") as f:
                 f.write(conf_text)
-            # 3) 推送 rdb
-            tmp_rdb = "/tmp/dump_restore.rdb"
+            # 3) 推送 rdb —— 目标目录若在 Agent 白名单之外（如 /usr/local/redis/
+            #    data），SFTP 会被 Agent 以 403 拒绝（2026-11-29 171 实测）。
+            #    因此先推到白名单内的暂存目录，再由下面的 shell（cat 重定向）
+            #    落到数据目录；代价是替换期间数据目录与暂存各存一份 rdb。
+            try:
+                import os as _os
+                _need = int(_os.path.getsize(backup_path) * 1.2)
+            except Exception:
+                _need = 0
+            try:
+                stage_dir, _stage_warn = _rd.prepare_stage(
+                    client, self.task, "redis_restore",
+                    label="Redis rdb 恢复包", need_bytes=_need)
+            except RuntimeError as _e:
+                return BackupResult(
+                    success=False, status=BackupStatus.FAILED,
+                    backup_path=backup_path,
+                    message=f"目标主机暂存空间不足，恢复未开始：{_e}")
+            if _stage_warn:
+                self.logger.warning("[%s] %s", self.task_name, _stage_warn)
+            tmp_rdb = stage_dir.rstrip("/") + "/.aidbm_restore_%d.rdb" % port
             _rd.sftp_put_resumable(
                 client, backup_path, tmp_rdb, label="Redis rdb 恢复推送")
             logs.append(f"rdb 已推送 {tmp_rdb}")
@@ -330,6 +350,8 @@ class RedisEngine(BackupEngine):
                 # 等待 y/n 确认 → 无 stdin 永久挂起（170 实测暴露）
                 f"cat {shlex_quote(tmp_rdb)} > {shlex_quote(data_dir + '/' + rdb_name)}; "
                 f"RC_CP=$?; "
+                # 替换完成后删掉临时 rdb，避免每次恢复在数据目录里多留一份副本
+                f"rm -f {shlex_quote(tmp_rdb)}; "
                 f"setsid {shlex_quote(srv_bin)} {shlex_quote(gen_conf)} >/dev/null 2>&1 & "
                 f"sleep 3; "
                 f"echo CP_RC=$RC_CP; "
@@ -385,3 +407,82 @@ class RedisEngine(BackupEngine):
         简化实现：返回空列表（可按需通过 redis-cli --scan 列出 key 空间）。
         """
         return []
+
+    # ---------------- 深度校验：redis-check-rdb ----------------
+    def verify_record(self, record: dict, options: dict = None):
+        """文件级校验 + 目标机 `redis-check-rdb`（RDB 结构完整性）。"""
+        base = super().verify_record(record, options)
+        if not base.success:
+            return base
+        path = record.get("backup_path") or record.get("output_path") or ""
+        deep = self._verify_rdb_remote(path)
+        return deep or base
+
+    def _verify_rdb_remote(self, backup_path: str):
+        """目标机执行 `redis-check-rdb`，检查 RDB 头/校验和/结构。
+
+        返回 BackupResult；无 SSH/无 redis-check-rdb 时返回 None（降级）。
+        """
+        import os as _os
+        import shlex as _sh
+
+        from core import remote_dump as _rd
+        from core.engines.file import _ssh_exec_pipe
+
+        p = str(backup_path or "")
+        if not _os.path.isfile(p) or not p.lower().endswith((".rdb", ".aof")):
+            return None
+        ssh_host = _rd.resolve_ssh_host(self.task)
+        if not ssh_host:
+            return None
+        tool = ""
+        is_aof = p.lower().endswith(".aof")
+        for name in (("redis-check-aof",) if is_aof else ("redis-check-rdb",)):
+            tool = _rd.resolve_remote_tool(ssh_host, name) or ""
+            if tool:
+                break
+        if not tool:
+            return None
+        client = _rd._connect(ssh_host)
+        tmp = ""
+        try:
+            size = _os.path.getsize(p)
+            stage, _warn = _rd.prepare_stage(
+                client, self.task, "redis_verify",
+                label="Redis RDB 深度校验", need_bytes=int(size * 1.2))
+            tmp = _os.path.join(stage, "verify_%s%s" % (
+                self._timestamp(), ".aof" if is_aof else ".rdb"))
+            _rd.sftp_put_resumable(client, p, tmp, label="RDB 推送（校验）")
+            out, err, rc = _ssh_exec_pipe(
+                client, _rd._wrap_login("%s %s" % (tool, _sh.quote(tmp))),
+                timeout=3600)
+            blob = ((out.decode("utf-8", "replace") if isinstance(out, bytes)
+                     else str(out or ""))
+                    + (err.decode("utf-8", "replace") if isinstance(err, bytes)
+                       else str(err or "")))
+            low = blob.lower()
+            if rc != 0 or ("error" in low and "ok" not in low):
+                return BackupResult(
+                    success=False, status=BackupStatus.FAILED,
+                    message=("Redis RDB 深度校验失败（%s，rc=%s）：%s"
+                             % (tool, rc, blob[-400:])))
+            return BackupResult(
+                success=True, status=BackupStatus.SUCCESS, verified=True,
+                message=("Redis 快照深度校验通过：%s 报告文件结构完整（%s）"
+                         % (_os.path.basename(tool), blob.strip()[:160])))
+        except Exception as exc:  # noqa: BLE001 - 环境不具备则降级
+            self.logger.warning("[%s] Redis 深度校验不可用，降级文件级: %s",
+                                self.task_name, str(exc)[:160])
+            return None
+        finally:
+            try:
+                if tmp:
+                    _ssh_exec_pipe(client, _rd._wrap_login(
+                        "rm -f " + _sh.quote(tmp)), timeout=120)
+            except Exception:  # noqa: BLE001
+                pass
+            try:
+                client.close()
+            except Exception:  # noqa: BLE001
+                pass
+

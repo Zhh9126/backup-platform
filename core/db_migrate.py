@@ -102,6 +102,16 @@ def _stats_connect(db_type: str, host: str, port, db: str, user: str, pwd: str):
     SQL Server 源在预检查里被统计成 0 张表，直接被判「没有可迁移的业务表」，
     迁移根本进不去）。
     """
+    # 统一走 JDBC（与同步/迁移的数据通道一致）：平台随离线包交付驱动 jar，
+    # 客户侧不需要再为每种库型装原生驱动（oracledb/dmPython/pymssql 等）。
+    # 只有在 JDBC 不可用（无 JRE/驱动缺失）时才回落到原生连接。
+    from core.sync.plugins import jdbc_bridge
+    if jdbc_bridge.enabled(None):
+        try:
+            return jdbc_bridge.connect_raw(db_type, host, port, db, user, pwd, timeout=8)
+        except Exception as exc:            # noqa: BLE001
+            _logger.warning("[db_migrate] JDBC 连接失败，回退原生驱动（%s）: %s",
+                            db_type, str(exc)[:200])
     from core import native_conn
     if db_type in native_conn.NATIVE_DB_TYPES:
         return native_conn.connect(db_type, host, port, db, user, pwd, timeout=8)
@@ -349,7 +359,26 @@ class DbMigrationEngine:
                     obj = self._phase_objects(plan)
                     phases["objects"] = obj
                     self._set(plan_id, phases_json=json.dumps(phases, ensure_ascii=False))
-                except Exception as exc:  # noqa: BLE001 - 对象阶段绝不阻断主迁移
+                    # 对象失败是否阻断终态：默认阻断（以前"失败也 completed"，
+                    # 用户以为视图/序列都迁过去了）。允许带缺陷完成时显式设
+                    # extra_options.objects_required=false，报告里仍记录失败明细。
+                    _ex = plan.get("extra_options") or {}
+                    if isinstance(_ex, str):
+                        try:
+                            _ex = json.loads(_ex) if _ex else {}
+                        except Exception:      # noqa: BLE001
+                            _ex = {}
+                    _required = True if not isinstance(_ex, dict) else bool(
+                        _ex.get("objects_required", True))
+                    _nf = int((obj or {}).get("failed_objects") or 0)
+                    if _nf and _required:
+                        self._fail(
+                            plan_id, phases, "objects",
+                            f"对象迁移失败 {_nf} 个（{(obj or {}).get('summary')}）；"
+                            "如允许带缺陷完成，请在计划 extra_options 设 "
+                            "objects_required=false 后重跑")
+                        return
+                except Exception as exc:  # noqa: BLE001 - 对象阶段异常同样需要归因
                     self.logger.exception("[db_migrate] 计划 %s 对象迁移异常", plan_id)
                     phases["objects"] = {"executed": False,
                                          "error": f"对象迁移异常: {str(exc)[:200]}"}
@@ -586,12 +615,28 @@ class DbMigrationEngine:
             if not re.match(r"^[A-Za-z_][A-Za-z0-9_$]*$", name):
                 return False, "目标库名含特殊字符，请手工创建"
             from core import native_conn
-            maint = "postgres" if tgt_type == "postgresql" else "test"
-            try:
-                conn = native_conn.connect(tgt_type, host, port, maint, user, pwd,
-                                           timeout=8)
-            except Exception as e:  # noqa: BLE001
-                return False, f"目标实例连接失败: {e}"
+            # 维护库（连接后执行 CREATE DATABASE 的库）：PG 惯例是 postgres，
+            # 金仓/其它 PG 系发行版常用 test 或同名库，甚至只有 template1。
+            # 旧实现写死 "postgres"/"test"：金仓没有 test 库时直接报
+            # 「目标实例连接失败」，用户完全无从下手。这里按候选逐个试连，
+            # 全部失败才报错并列出尝试过的库。
+            _cands = ["postgres", "test", "template1"]
+            if name not in _cands:
+                _cands.append(name)
+            conn = None
+            _errs = []
+            for _maint in _cands:
+                try:
+                    conn = native_conn.connect(tgt_type, host, port, _maint,
+                                               user, pwd, timeout=8)
+                    maint = _maint
+                    break
+                except Exception as e:  # noqa: BLE001
+                    _errs.append("%s: %s" % (_maint, str(e)[:80]))
+                    conn = None
+            if conn is None:
+                return False, ("目标实例连接失败（维护库候选均不可用）: "
+                               + "；".join(_errs))
             try:
                 safe = name.replace("'", "''")
                 cur = conn.cursor()
@@ -796,6 +841,8 @@ class DbMigrationEngine:
                 "rows_written": t.get("total_write", 0),
                 "errors": t.get("errors", 0),
                 "error_detail": (t.get("error_details") or [])[:3],
+                # 类型降级明细（静默兜底显性化）
+                "type_warnings": (t.get("type_warnings") or [])[:20],
             })
         executed = {m["source_table"] for m in manifest}
         for m in (prev_manifest or []):
@@ -811,10 +858,18 @@ class DbMigrationEngine:
                            if m.get("status") == "ok"])
             except Exception as e:  # noqa: BLE001 - 统计收集绝不阻断迁移结论
                 stats_init = {"executed": False, "reason": str(e)[:200]}
+        _tw = []
+        for t in res.get("tables", []) or []:
+            for w in (t.get("type_warnings") or []):
+                _tw.append({"table": t.get("table"), **w})
         result = {
             "ok": bool(res.get("success")),
             "phase": "migrate",
-            "structure": ("create_if_not_exists" if with_structure else "跳过"),
+            "type_warnings": _tw[:50],
+            "type_degraded": len(_tw),
+            # 与 synthetic_task.save_mode 一致：结构迁移走 overwrite（重建表），
+            # 只灌数据走 append。旧文案写死 create_if_not_exists，与实际不符。
+            "structure": ("overwrite" if with_structure else "跳过"),
             "resume": bool(prev_manifest),
             "skipped_tables": skip_tables,
             "cleared_tables": cleared_tables,
@@ -927,11 +982,23 @@ class DbMigrationEngine:
         try:
             src_conn = reader.connect()
             tgt_conn = writer.connect()
+            def _persist_wm(_table: str, _wm: str) -> None:
+                # 迁移计划的增量追平同样要把位点落库：否则计划重启/再次追平
+                # 只能从最开始的水位重放（重复应用，浪费且可能撞唯一键）。
+                try:
+                    from core.sync.engine import SyncEngine as _SE
+                    _SE._save_persisted_watermark(
+                        cfg.task_id, cfg.incremental_column, _wm,
+                        values={_table: _wm})
+                except Exception:  # noqa: BLE001
+                    pass
+
             for table, wm in (watermarks or {}).items():
                 res = run_catchup(
                     cfg, reader, writer, src_conn, tgt_conn,
                     wm, table, table,
-                    max_rounds=max_rounds, max_seconds=max_seconds)
+                    max_rounds=max_rounds, max_seconds=max_seconds,
+                    on_watermark=_persist_wm)
                 res["table"] = table
                 res["start_watermark"] = wm
                 per_table.append(res)
@@ -1074,6 +1141,10 @@ class DbMigrationEngine:
                                  (out["synonyms"] + out["packages"] + out["types"])
                                  if it.get("status") == "export"]
         n_export = len(out["objects_export"]) + len(out.get("routines_export") or [])
+        # 失败对象数必须结构化暴露：终态是否阻断由调用方按开关决定，
+        # 不能只在 summary 字符串里（旧实现失败也照样 completed）。
+        out["failed_objects"] = n_fail
+        out["ok"] = (n_fail == 0)
         out["summary"] = (f"对象迁移：成功 {n_ok}，失败 {n_fail}"
                           + (f"，导出待人工适配 {n_export} 个" if n_export else ""))
         db.add_log("warning" if n_fail else "info", "db_migrate",
@@ -1617,11 +1688,45 @@ class DbMigrationEngine:
                 user=plan["src_username"], password=plan["src_password"],
                 dbname=plan["src_db_name"], connect_timeout=config.SYNC_CONNECT_TIMEOUT)
             try:
+                # schema 必须跟随计划配置：旧实现写死 'public'，源库对象在
+                # 其它 schema（如按业务划分的 schema）时表清单为空 → 校验直接
+                # 判失败，且用户无法通过任何参数修正。
+                _schema = (plan.get("src_schema") or "").strip()
                 with conn.cursor() as cur:
-                    cur.execute("SELECT table_name FROM information_schema.tables"
-                                " WHERE table_schema='public' AND table_type='BASE TABLE'"
-                                " ORDER BY table_name")
+                    if _schema:
+                        cur.execute(
+                            "SELECT table_name FROM information_schema.tables"
+                            " WHERE table_schema=%s AND table_type='BASE TABLE'"
+                            " ORDER BY table_name", (_schema,))
+                    else:
+                        # 未指定 schema：枚举全部用户 schema（排除系统 schema），
+                        # 只选 public 会静默漏掉其它 schema 的表
+                        cur.execute(
+                            "SELECT table_name FROM information_schema.tables"
+                            " WHERE table_type='BASE TABLE'"
+                            " AND table_schema NOT IN ('pg_catalog','information_schema',"
+                            "'sys','sysaudit','sysmac','sys_catalog')"
+                            " AND table_schema NOT LIKE 'pg_toast%'"
+                            " AND table_schema NOT LIKE 'pg_temp%'"
+                            " ORDER BY table_schema, table_name")
                     tables = [r[0] for r in cur.fetchall()]
+            finally:
+                conn.close()
+        elif db_type == "sqlserver":
+            # SQL Server 源：旧实现没有该分支 → tables=[] → ok=bool([])→False，
+            # 只要源是 SQL Server，迁移计划必失败。
+            from core import jdbc as _jdbc
+            _sch = (plan.get("src_schema") or "dbo").strip() or "dbo"
+            conn = _jdbc.connect("sqlserver", plan["src_host"],
+                                 int(plan["src_port"] or 0),
+                                 plan.get("src_db_name") or "",
+                                 plan["src_username"], plan.get("src_password") or "")
+            try:
+                cur = conn.cursor()
+                cur.execute("SELECT TABLE_NAME FROM INFORMATION_SCHEMA.TABLES "
+                            "WHERE TABLE_TYPE='BASE TABLE' AND TABLE_SCHEMA=?", (_sch,))
+                tables = [str(r[0]) for r in cur.fetchall()]
+                cur.close()
             finally:
                 conn.close()
         elif db_type in ("dameng", "oracle"):
@@ -1691,14 +1796,24 @@ class DbMigrationEngine:
         for tb in tables:
             # schema 语义：达梦 src_db_name 即 schema；Oracle src_db_name 是服务名，
             # 前缀必须取 src_schema；金仓/PG/MySQL 库隔离无前缀
-            if plan["src_db_type"].lower() == "oracle":
-                _src_schema = plan.get("src_schema") or ""
+            _st = plan["src_db_type"].lower()
+            _tt = plan["tgt_db_type"].lower()
+            if _st in ("mysql", "mariadb"):
+                _src_schema = ""            # 库隔离，无 schema 前缀
+            elif _st in ("postgresql", "kingbase", "highgo", "uxdb"):
+                _src_schema = (plan.get("src_schema") or "public").strip()
+            else:                            # oracle / 达梦：schema 即用户
+                _src_schema = (plan.get("src_schema")
+                               or (plan["src_db_name"] if _st == "dameng" else "")
+                               or "").strip()
+            if _tt in ("mysql", "mariadb"):
+                _tgt_schema = ""
+            elif _tt in ("postgresql", "kingbase", "highgo", "uxdb"):
+                _tgt_schema = (plan.get("tgt_schema") or "public").strip()
             else:
-                _src_schema = plan.get("src_schema") or plan["src_db_name"]
-            if plan["tgt_db_type"].lower() == "oracle":
-                _tgt_schema = plan.get("tgt_schema") or ""
-            else:
-                _tgt_schema = plan.get("tgt_schema") or plan["tgt_db_name"]
+                _tgt_schema = (plan.get("tgt_schema")
+                               or (plan["tgt_db_name"] if _tt == "dameng" else "")
+                               or "").strip()
             src_cnt = self._count_rows(plan["src_db_type"], plan["src_host"],
                                        plan["src_port"], plan["src_username"],
                                        plan["src_password"], plan["src_db_name"], tb,
@@ -1724,11 +1839,13 @@ class DbMigrationEngine:
                     src_rows = self._fetch_sample(
                         plan["src_db_type"], plan["src_host"], plan["src_port"],
                         plan["src_username"], plan["src_password"],
-                        plan["src_db_name"], tb, sample_rows)
+                        plan["src_db_name"], tb, sample_rows,
+                        schema=_src_schema)
                     tgt_rows = self._fetch_sample(
                         plan["tgt_db_type"], plan["tgt_host"], plan["tgt_port"],
                         plan["tgt_username"], plan["tgt_password"],
-                        plan["tgt_db_name"], tb, sample_rows)
+                        plan["tgt_db_name"], tb, sample_rows,
+                        schema=_tgt_schema)
                     if src_rows is not None and tgt_rows is not None:
                         sampled += 1
                         diff = self._diff_samples(src_rows, tgt_rows)
@@ -1750,13 +1867,18 @@ class DbMigrationEngine:
                    "或存在字段截断/映射错位），详见明细")
         elif ok:
             msg = (f"全部 {len(results)} 张表行数一致"
-                   + (f"，抽样内容比对 {sampled} 张通过" if sampled else ""))
+                   + (f"，抽样内容比对 {sampled} 张通过" if sampled
+                      else "（未做内容抽样：该库型/参数未启用抽样）"))
         else:
             msg = "存在行数或内容不一致的表，详见明细"
         return {
             "ok": ok,
             "phase": "verify",
-            "check_type": "row_count_and_sample_compare",
+            # 如实标注校验口径：该库型不支持抽样（或抽样关闭）时，
+            # 不能声称做过内容比对（旧实现恒写 sample_compare）。
+            "check_type": ("row_count_and_sample_compare" if sampled
+                           else "row_count_only"),
+            "content_sampled": bool(sampled),
             "tables_total": len(results),
             "tables_matched": sum(1 for r in results if r["match"]),
             "sampled_tables": sampled,
@@ -1804,31 +1926,84 @@ class DbMigrationEngine:
         return out
 
     @staticmethod
-    def _fetch_sample(db_type, host, port, user, password, database, table, n):
-        """按第一列排序取前 n 行（内容校验抽样）。不支持的原生库型返回 None。"""
+    def _sample_ref(db_type: str, schema: str, table: str) -> str:
+        """抽样/计数查询的表引用（按方言引用标识符）。"""
+        t = (db_type or "").lower()
+        _s = (schema or "").strip()
+        _t = str(table or "").replace('"', "").replace("]", "").replace("`", "")
+        if t == "sqlserver":
+            return "[%s].[%s]" % ((_s or "dbo").replace("]", ""), _t)
+        if t in ("mysql", "mariadb", "tidb", "oceanbase"):
+            return "`%s`" % _t          # MySQL 系：双引号在默认 sql_mode 下是字符串
+        return ('"%s"."%s"' % (_s.replace('"', ""), _t) if _s else '"%s"' % _t)
+
+    @staticmethod
+    def _fetch_sample(db_type, host, port, user, password, database, table, n,
+                      schema=None):
+        """按第一列排序取前 n 行（内容校验抽样）。不支持的原生库型返回 None。
+
+        schema：PG 系（含金仓/瀚高/优炫）必须带上，否则只能碰 search_path 里的
+        public，表在其它 schema 时抽样直接报 relation not exist。
+        """
         from core.data_compare import _get_columns, _sample_sql
         db_type = (db_type or "").lower()
+        # JDBC 优先（与迁移数据通道一致）
+        try:
+            from core.sync.plugins import jdbc_bridge as _jb
+            if _jb.enabled(None):
+                _ref = DbMigrationEngine._sample_ref(db_type, schema or "", table)
+                _conn = _jb.connect_raw(db_type, host, port, database or "",
+                                        user or "", password or "")
+                try:
+                    with _conn.cursor() as _cur:
+                        _cur.execute("SELECT * FROM %s WHERE 1=0" % _ref)
+                        _cols = [d[0] for d in (_cur.description or [])]
+                        if not _cols:
+                            return None
+                        _cur.execute(_sample_sql(db_type, _ref, _cols[0], int(n)))
+                        return _cur.fetchall()
+                finally:
+                    _conn.close()
+        except Exception as _exc:           # noqa: BLE001
+            logger.debug("[db_migrate] JDBC 抽样失败，回退原生（%s）: %s",
+                         db_type, str(_exc)[:150])
         if db_type in ("mysql", "mariadb"):
             import pymysql
             conn = pymysql.connect(host=host, port=config.resolve_port(db_type, port), user=user,
                                    password=password, database=database,
                                    connect_timeout=config.SYNC_CONNECT_TIMEOUT, charset="utf8mb4")
-        elif db_type == "postgresql":
+        elif db_type in ("postgresql", "kingbase", "highgo", "uxdb"):
             import psycopg2
             conn = psycopg2.connect(host=host, port=config.resolve_port(db_type, port), user=user,
                                     password=password, dbname=database,
                                     connect_timeout=config.SYNC_CONNECT_TIMEOUT)
+        elif db_type in ("dameng", "oracle", "sqlserver"):
+            # 这三类走平台内置 JDBC 通道（离线包随附 jar，零客户端安装）。
+            # 旧实现直接 return None → 目标为它们时校验永远只比行数，
+            # 报告却写着「行数 + 抽样」，属于能力虚报。
+            from core import jdbc as _jdbc
+            conn = _jdbc.connect(db_type, host, int(port or 0), database or "",
+                                 user, password or "")
         else:
             return None
+        _is_jdbc = db_type in ("dameng", "oracle", "sqlserver")
         try:
             cur = conn.cursor()
-            cols = _get_columns(conn, db_type, database, "", table)
+            _sch = (schema or "").strip()
+            if _is_jdbc:
+                # jaydebeapi 只认 ? 占位符，information_schema 查询不能复用；
+                # 用 WHERE 1=0 取列名（无参数，跨方言安全）
+                ref0 = DbMigrationEngine._sample_ref(db_type, _sch, table)
+                cur.execute("SELECT * FROM %s WHERE 1=0" % ref0)
+                cols = [d[0] for d in (cur.description or [])]
+            else:
+                cols = _get_columns(conn, db_type, database, _sch, table)
             if not cols:
                 return None
             if db_type in ("mysql", "mariadb"):
                 ref = "`{}`".format(table.replace("`", ""))
             else:
-                ref = '"{}"'.format(table.replace('"', ""))
+                ref = DbMigrationEngine._sample_ref(db_type, _sch, table)
             cur.execute(_sample_sql(db_type, ref, cols[0], int(n)))
             return cur.fetchall()
         finally:
@@ -1841,6 +2016,22 @@ class DbMigrationEngine:
     def _count_rows(db_type, host, port, user, password, database, table,
                     schema=None) -> int:
         db_type = (db_type or "").lower()
+        # JDBC 优先：与迁移数据通道保持一致（客户无需装原生驱动）
+        try:
+            from core.sync.plugins import jdbc_bridge as _jb
+            if _jb.enabled(None):
+                _ref = DbMigrationEngine._sample_ref(db_type, schema or "", table)
+                _conn = _jb.connect_raw(db_type, host, port, database or "",
+                                        user or "", password or "")
+                try:
+                    with _conn.cursor() as _cur:
+                        _cur.execute("SELECT COUNT(*) FROM %s" % _ref)
+                        return int(_cur.fetchone()[0])
+                finally:
+                    _conn.close()
+        except Exception as _exc:           # noqa: BLE001
+            logger.debug("[db_migrate] JDBC 计数失败，回退原生（%s）: %s",
+                         db_type, str(_exc)[:150])
         # 金仓/PG 系：原生直连（database 是库隔离语义，绝不能拼 "库"."表" 前缀
         # ——此前 kingbase 走 JDBC 分支拼前缀，报 relation does not exist）
         if db_type in ("kingbase", "postgresql", "highgo", "uxdb"):
@@ -1850,11 +2041,30 @@ class DbMigrationEngine:
                                     connect_timeout=config.SYNC_CONNECT_TIMEOUT)
             try:
                 with conn.cursor() as cur:
-                    cur.execute('SELECT COUNT(*) FROM "{}"'.format(
-                        table.replace('"', "")))
+                    # schema 前缀：不指定时依赖 search_path（默认 public），
+                    # 表在其它 schema 时旧实现报 relation not exist 或计 0
+                    _sch = (schema or "").strip()
+                    _tbl = table.replace('"', "")
+                    ref = ('"{}"."{}"'.format(_sch.replace('"', ""), _tbl)
+                           if _sch else '"{}"'.format(_tbl))
+                    cur.execute("SELECT COUNT(*) FROM {}".format(ref))
                     return int(cur.fetchone()[0])
             finally:
                 conn.close()
+        # SQL Server：JDBC 通道（[schema].[table] 引用；旧实现落到 -1 → 全表 mismatch）
+        if db_type == "sqlserver":
+            from core import jdbc as _jdbc
+            conn = _jdbc.connect(db_type, host, int(port or 0), database or "",
+                                 user, password or "")
+            try:
+                with conn.cursor() as cur:
+                    ref = DbMigrationEngine._sample_ref(
+                        db_type, (schema or "dbo"), table)
+                    cur.execute("SELECT COUNT(*) FROM %s" % ref)
+                    return int(cur.fetchone()[0])
+            finally:
+                conn.close()
+
         # 达梦 / Oracle：JDBC 通道（驱动 jar 随离线包内置，零安装）
         if db_type in ("dameng", "oracle"):
             from core import jdbc as _jdbc

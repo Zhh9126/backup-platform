@@ -323,13 +323,14 @@ def _checksum_sql(db_type: str, ref: str, cols: list):
 def _sample_sql(db_type: str, ref: str, order_col: str, n: int) -> str:
     """按第一列排序取前 n 行。Oracle 用 ROWNUM 子查询（兼容 11g）。"""
     db_type = (db_type or "").lower()
-    order = _qident(db_type, order_col) if db_type not in ("oracle",) \
+    order = _qident(db_type, order_col) if db_type not in ("oracle", "dameng") \
         else '"' + order_col.replace('"', '""') + '"'
     if db_type in _MSSQL_FAMILY:
         # SQL Server 不支持 LIMIT，用 TOP（11g 时代语法也兼容 SQL Server 2005+）
         return "SELECT TOP {n} * FROM {r} ORDER BY {o}".format(
             r=ref, o=order, n=int(n))
-    if db_type == "oracle":
+    if db_type in ("oracle", "dameng"):
+        # 达梦 DM8 同样支持 ROWNUM；用 LIMIT 在部分兼容模式/版本上不成立
         return ("SELECT * FROM (SELECT * FROM {r} ORDER BY {o}) WHERE ROWNUM <= {n}"
                 ).format(r=ref, o=order, n=int(n))
     return "SELECT * FROM {r} ORDER BY {o} LIMIT {n}".format(r=ref, o=order, n=int(n))

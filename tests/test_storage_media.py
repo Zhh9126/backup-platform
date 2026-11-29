@@ -24,13 +24,20 @@ ROOT = Path(__file__).resolve().parent.parent
 BASE_HTML = ROOT / "templates" / "base.html"
 
 
-def test_new_media_types_registered():
-    assert "mount" in BACKEND_REGISTRY and "ftp" in BACKEND_REGISTRY
+def test_new_media_types_registered(monkeypatch):
+    """外挂介质常驻；FTP 是明文协议，默认不注册/不展示，显式开启后才可用。"""
+    assert "mount" in BACKEND_REGISTRY
     types = {t["type"] for t in list_supported_types()}
-    assert {"mount", "ftp"} <= types
-    assert TYPE_META["mount"]["name"] and TYPE_META["ftp"]["name"]
-    deps = check_dependencies()
-    assert deps.get("mount") is True and deps.get("ftp") is True
+    assert "mount" in types
+    assert TYPE_META["mount"]["name"]
+    assert check_dependencies().get("mount") is True
+    # 默认隐藏 FTP（安全门控）；显式开启后出现在可用类型里
+    assert "ftp" not in types
+    monkeypatch.setenv("AIDBM_ENABLE_INSECURE_FTP", "true")
+    types_on = {t["type"] for t in list_supported_types()}
+    assert "ftp" in types_on
+    assert TYPE_META["ftp"]["name"]
+    assert check_dependencies().get("ftp") is True
 
 
 def test_mount_backend_roundtrip(tmp_path):
@@ -79,15 +86,15 @@ def test_menu_has_storage_group():
     # 存储管理二级菜单 = 介质与落点（6 项）：总览 / 存储池 / 磁带库 / FTP / NFS / 外挂
     sub = html.split('id="storageNavSub"', 1)[1].split("</div>", 1)[0]
     assert len(re.findall(r'class="nav-link', sub)) >= 6
-    for label in ("存储介质总览", "存储池配置", "磁带库", "FTP 存储", "NFS 挂载", "外挂存储"):
+    for label in ("存储介质总览", "存储池配置", "磁带库", "FTP存储", "NFS挂载", "外挂存储"):
         assert label in sub, "存储管理子菜单缺少: %s" % label
     # 备份对象入口必须留在「备份管理」组里（用户口径：NAS/对象存储属于备份，
     # 不属于"存储介质"配置），且不能重复出现在存储管理子菜单里。
     assert "对象存储备份" not in sub, "对象存储备份不应在存储管理子菜单"
-    assert "NAS 存储（群晖）" not in sub, "NAS 存储不应在存储管理子菜单"
+    assert "NAS备份" not in sub, "NAS 备份不应在存储管理子菜单"
     backup_group = html.split("备份管理", 1)[1].split('id="storageNavParent"', 1)[0]
     assert "对象存储备份" in backup_group, "「备份管理」组必须含对象存储备份入口"
-    assert "NAS 存储（群晖）" in backup_group, "「备份管理」组必须含 NAS 存储（群晖）入口"
+    assert "NAS备份" in backup_group, "「备份管理」组必须含 NAS 备份入口"
 
 
 def test_task_form_db_type_excludes_non_database():

@@ -106,6 +106,8 @@
     const hint = $("os_provider_hint");
     if (hint) {
       hint.textContent = p.note || "—";
+      // 凭据字段语义可能与 S3 不同（如 Azure：账户名 + 账户密钥）
+      if (p.credential_hint) hint.textContent += "　" + p.credential_hint;
     }
     const ep = $("os_endpoint");
     if (ep) ep.placeholder = p.endpoint_hint || "192.168.1.10:9000";
@@ -143,7 +145,10 @@
 
   function validateCfg(needBucket) {
     const cfg = cfgFromForm();
-    if (!cfg.endpoint) { toast("请填写端点 Endpoint", "danger"); return null; }
+    // Azure 端点可留空（后端按 <账户名>.blob.core.windows.net 推导）
+    if (!cfg.endpoint && cfg.provider !== "azure") {
+      toast("请填写端点 Endpoint", "danger"); return null;
+    }
     if (needBucket && !cfg.bucket) { toast("请填写桶 Bucket", "danger"); return null; }
     return cfg;
   }
@@ -151,10 +156,13 @@
   // ------------------------- 配置卡动作 -------------------------
   async function testConnection() {
     const cfg = cfgFromForm();
-    if (!cfg.endpoint) { toast("请先填写端点 Endpoint", "danger"); return; }
+    if (!cfg.endpoint && cfg.provider !== "azure") {
+      toast("请先填写端点 Endpoint", "danger"); return;
+    }
     const btn = $("osTestBtn");
     setBusy(btn, true);
-    $("osConnStatus").textContent = "正在连接 " + cfg.endpoint + " …";
+    $("osConnStatus").textContent = "正在连接 " +
+      (cfg.endpoint || ((cfg.access_key || "账户") + ".blob.core.windows.net")) + " …";
     try {
       const res = await api("POST", V1 + "/test-connection", cfg);
       $("osConnStatus").textContent = res.message || "连接正常";

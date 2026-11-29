@@ -238,10 +238,18 @@ window.I18N = (function () {
     "数据同步": "Data Sync",
     "容灾链路": "DR Links",
     "克隆服务": "Clone",
+    "克隆服务：从备份记录拉起隔离克隆库（VDB）、校验使用、快照回滚与销毁": "Clone Service: provision isolated clone databases (VDB) from a backup record, verify and use, snapshot/rollback and destroy",
+    "已拉起的克隆库（VDB）": "Provisioned Clone Databases (VDB)",
+    "隔离副本，可直接连接使用；支持快照与一键回滚，到期自动销毁": "Isolated replicas ready to connect; snapshots and one-click rollback included, auto-destroyed on expiry",
+    "克隆库快照": "Clone Database Snapshot",
+    "流式直采入去重池（推荐）：传输过程中边收边切块写入去重仓库，被备份主机不落完整暂存文件、平台也不留中间大文件，备份完成即可在池内恢复": "Stream directly into the dedup repository (recommended): data is chunked into the repository while it is transferred, so neither the source host nor this platform keeps a full intermediate file. The backup is restorable from the pool as soon as it finishes.",
+    "目标去重池": "Target dedup pool",
+    "自动（第一个已启用的去重池）": "Auto (first enabled dedup pool)",
+    "仅在目标为「内容寻址去重仓库」时生效；没有去重池时仍按普通方式落本地产物": "Only applies when the target is a content-addressed dedup repository; without a dedup pool the artifact is stored locally as usual.",
     "虚拟机备份": "VM Backup",
     "运维运营分析": "Operations",
     "巡检": "Inspection",
-    "AI 智能助手": "AI Assistant",
+    "AI智能助手": "AI Assistant",
     "智能告警": "Alerts",
     "数据价值挖掘": "Data Mining",
     "系统日志": "System Logs",
@@ -2112,12 +2120,12 @@ window.I18N = (function () {
     "=部分打码（138****1234）·": " = partial mask (138****1234) ·",
     "AI 原生灾备，": "AI-native DR,",
     "AI 告警配置": "AI alert config",
-    "AI 模型接入配置": "AI model access config",
+    "AI模型接入配置": "AI model access config",
     "AI 辅助类型映射与预校验、迁移前数据级试写，差异行级定位，支持网闸摆渡场景": "AI-assisted type mapping & precheck, pre-migration data trial write, row-level diff, ferry support",
     "AI 预测告警": "AI predictive alerts",
-    "AI 预测告警配置": "AI predictive alert config",
+    "AI预测告警配置": "AI predictive alert config",
     "AOF 持久化": "AOF persistence",
-    "API 接口文档": "API reference",
+    "API接口文档": "API reference",
     "API 触发": "API trigger",
     "CDC 变更捕获与回放": "CDC capture & replay",
     "CDC 基线": "CDC baseline",
@@ -2166,7 +2174,7 @@ window.I18N = (function () {
     "RPO 达标率": "RPO compliance",
     "RPO（数据丢失窗口）": "RPO (data loss window)",
     "RTO 恢复耗时": "RTO restore duration",
-    "RTO/RPO 趋势与评分基线": "RTO/RPO trends & score baseline",
+    "RTO/RPO趋势与评分基线": "RTO/RPO trends & score baseline",
     "RTO（恢复耗时）": "RTO (restore duration)",
     "Region 必填，否则签名不匹配。": "Region is required, or signing will mismatch.",
     "SHA256 校验和": "SHA256 checksum",
@@ -3317,7 +3325,6 @@ window.I18N = (function () {
     "迁移全流程保护（迁移期间备份接管）": "Migration protection (backup takeover during migration)",
     "迁移前预校验报告": "Pre-migration precheck report",
     "迁移计划详情与报告": "Migration plan details & report",
-    "迁移计划（对标 DTS：结构 + 全量 + 校验 一站式）": "Migration plans (DTS-style: structure + full + verify)",
     "过期时间": "Expiry",
     "运维": "Ops",
     "运行中": "Running",
@@ -3489,14 +3496,14 @@ window.I18N = (function () {
     "6 通道": "6 channels",
     "60 需立即整改。": "60 requires immediate remediation.",
     "8 通道": "8 channels",
-    "AI 模型备份": "AI Model Backup",
+    "AI模型备份": "AI Model Backup",
     "AIDBM · 智能数据库灾备管理平台": "AIDBM - Intelligent Database Backup & DR Management Platform",
     "AIDBM 运维大屏": "AIDBM Operations Wallboard",
-    "AccessKey 免密认证": "AccessKey passwordless auth",
+    "AccessKey免密认证": "AccessKey passwordless auth",
     "Agent 端口": "Agent port",
-    "Agent 管理": "Agent Management",
-    "Agent 管理 · 一键安装": "Agent Management - One-click Install",
-    "Agent 管理（有/无 Agent 通道）": "Agent Management (with / without Agent channel)",
+    "Agent管理": "Agent Management",
+    "Agent管理 · 一键安装": "Agent Management - One-click Install",
+    "Agent管理（有/无 Agent 通道）": "Agent Management (with / without Agent channel)",
     "DNS 提供方": "DNS provider",
     "DNS 记录管理": "DNS Record Management",
     "DSM 侧零安装、零 Agent": "Zero install, zero Agent on the DSM side",
@@ -3521,7 +3528,7 @@ window.I18N = (function () {
     "Oracle 实例清单": "Oracle Instance List",
     "Oracle 对象": "Oracle objects",
     "SM4-GCM 加密入库，列表/详情不回显": "SM4-GCM encrypted at rest; not returned in list/detail views",
-    "SNMP Trap 告警对接": "SNMP Trap alert integration",
+    "SNMP Trap告警对接": "SNMP Trap alert integration",
     "SSH 主机地址 *": "SSH host address *",
     "SSH 只读读取 /proc/stat": "SSH read-only access to /proc/stat",
     "SSH 在线 (已连接)": "SSH online (connected)",
@@ -3531,7 +3538,7 @@ window.I18N = (function () {
     "SSH 私钥认证": "SSH key authentication",
     "SSH 连接状态": "SSH connection status",
     "Windows 主机": "Windows host",
-    "Windows 客户端防护": "Windows client protection",
+    "Windows客户端防护": "Windows client protection",
     "Windows 指纹清单上限（文件数）": "Windows fingerprint manifest limit (files)",
     "admin（全部权限·三员合一）": "admin (all permissions, three-role combined)",
     "audit_admin（审计管理员·三员）": "audit_admin (audit administrator, three-role)",
@@ -3722,7 +3729,7 @@ window.I18N = (function () {
     "复制账号（回切 rejoin 用）": "Replication account (for failback rejoin)",
     "复用备份任务凭据": "Reuse backup task credentials",
     "多实例主机必须显式指定": "Must be set explicitly for multi-instance hosts",
-    "失败任务 Top 10": "Top 10 failed tasks",
+    "失败任务Top 10": "Top 10 failed tasks",
     "失败包": "Failed package",
     "失败次数": "Failure count",
     "如 0 3 * * *": "e.g. 0 3 * * *",
@@ -4131,10 +4138,10 @@ window.I18N = (function () {
     "/volume1/backup（群晖共享文件夹对应的实际路径）": "/volume1/backup (actual path of the Synology shared folder)",
     "10.10.0.5:9000 或 https://s3.example.com": "10.10.0.5:9000 or https://s3.example.com",
     "192.168.1.10 或 nas.example.com": "192.168.1.10 or nas.example.com",
-    "AI 模型备份：模型权重/检查点、向量索引（Qdrant/Chroma）、训练数据集与元数据的跨层一致性保护计划": "AI Model Backup: cross-layer consistency protection for model weights/checkpoints, vector indexes (Qdrant/Chroma), training datasets and metadata",
-    "Agent 管理（无 Agent / 有 Agent 双模式）": "Agent Management (with / without Agent modes)",
-    "Agent 管理：无 Agent（SSH 通道）与有 Agent（执行器插件）两种备份方式，插件一键安装到主机": "Agent Management: no-Agent (SSH channel) and with-Agent (executor plugin) backup modes, one-click plugin install to hosts",
-    "Agent 管理：无 Agent（SSH 通道）与有 Agent（执行器插件）双模式": "Agent Management: no-Agent (SSH channel) and with-Agent (executor plugin) modes",
+    "AI模型备份：模型权重/检查点、向量索引（Qdrant/Chroma）、训练数据集与元数据的跨层一致性保护计划": "AI Model Backup: cross-layer consistency protection for model weights/checkpoints, vector indexes (Qdrant/Chroma), training datasets and metadata",
+    "Agent管理（无Agent/有Agent双模式）": "Agent Management (with / without Agent modes)",
+    "Agent管理：无 Agent（SSH 通道）与有 Agent（执行器插件）两种备份方式，插件一键安装到主机": "Agent Management: no-Agent (SSH channel) and with-Agent (executor plugin) backup modes, one-click plugin install to hosts",
+    "Agent管理：无 Agent（SSH 通道）与有 Agent（执行器插件）双模式": "Agent Management: no-Agent (SSH channel) and with-Agent (executor plugin) modes",
     "D:\\data\nE:\\备份": "D:\\data\nE:\\backup",
     "DSM 设备集中纳管 → 真实探活与能力发现 → 共享文件夹资产 → 一键生成": "Centralized DSM device management -> real probing and capability discovery -> shared folder assets -> one-click generation",
     "LTO 建议 256KB 对齐，减少磁带反复启停。": "LTO recommends 256KB alignment to reduce tape start/stop cycles.",
@@ -4244,7 +4251,7 @@ window.I18N = (function () {
     "社区免费版默认各项备份与纳管功能（网络设备、数据库、文件、对象存储、虚拟机、AI 模型）每类最多支持纳管": "By default the community free edition supports up to",
     "等高危操作需要输入页面展示的 4 位验证码二次确认（验证码 5 分钟有效、一次性）。默认关闭，不影响现有自动化与脚本调用。": "and other high-risk operations require a 4-digit code shown on the page (valid 5 minutes, one-time). Disabled by default, so existing automation and scripts are unaffected.",
     "纯离线统计，不依赖公网 LLM / embedding API": "Fully offline statistics; no public LLM / embedding API dependency",
-    "纳管交换机、路由器等网络设备，支持凭据令牌复用、Excel 批量导入、自定义指令、定时自动备份与远程 FTP 存储": "Manage switches, routers and other network devices with credential token reuse, Excel bulk import, custom commands, scheduled auto-backup and remote FTP storage",
+    "纳管交换机、路由器等网络设备，支持凭据令牌复用、Excel 批量导入、自定义指令、定时自动备份与远程 FTP存储": "Manage switches, routers and other network devices with credential token reuse, Excel bulk import, custom commands, scheduled auto-backup and remote FTP storage",
     "组内各成员最近成功备份时间的最大允许偏差；超过即判定该恢复点跨层不一致": "Maximum allowed difference between the latest successful backup times of group members; exceeding it marks the recovery point as cross-layer inconsistent",
     "结果同样出现在「数据库备份 / 备份记录」页，可统一管理与恢复": "Results also appear on the Database Backup / Backup Records page for unified management and restore",
     "网络设备备份（交换机 / 路由器配置备份 / SSH / 远程 FTP）": "Network device backup (switch / router configuration backup / SSH / remote FTP)",
@@ -4430,7 +4437,7 @@ window.I18N = (function () {
     "系统参数": "System parameters",
     "系统参数（备份根目录 / 调度 / 通知 / 安全）":
       "System parameters (backup root / scheduling / notifications / security)",
-    "系统设置：系统参数 / Agent 管理 / 备份插件 / 用户与权限 / 系统日志":
+    "系统设置：系统参数 / Agent管理 / 备份插件 / 用户与权限 / 系统日志":
       "System settings: parameters / Agent management / backup plugins / users & roles / system logs",
   });
 
@@ -4547,11 +4554,11 @@ window.I18N = (function () {
     "NAS 存储（群晖）": "NAS storage (Synology)",
     "NAS 存储（群晖 DSM）：设备探活 / 共享文件夹资产 / 全量+增量备份 / 恢复到 DSM 目录":
       "NAS storage (Synology DSM): device probe / shared-folder assets / full+incremental backup / restore into a DSM folder",
-    "FTP 存储": "FTP storage",
+    "FTP存储": "FTP storage",
     "FTP / FTPS 存储：标准库 ftplib 直连，产物上传与回取（无校验和，仅按大小核对）":
       "FTP / FTPS storage: direct ftplib connection; upload and fetch artifacts (no checksum, size-only verification)",
-    "NFS 挂载": "NFS mount",
-    "NFS 挂载点存储：已由操作系统挂载的共享目录，平台只校验可写与挂载状态":
+    "NFS挂载": "NFS mount",
+    "NFS挂载点存储：已由操作系统挂载的共享目录，平台只校验可写与挂载状态":
       "NFS mount storage: a share already mounted by the OS; the platform only verifies writability and mount state",
     "外挂存储": "External storage",
     "外挂存储：USB 移动硬盘 / 本地磁盘阵列 / CIFS 共享等已挂载介质":
@@ -4575,7 +4582,7 @@ window.I18N = (function () {
     "勾选后点右下「批量导入」即可一次性创建这些库型。":
       "Select entries and click \"Import selected\" at the bottom right to create these types in one go.",
     // 存储介质：FTP / 外挂（NFS·CIFS·USB）表单与介质筛选条
-    "外挂存储 / NFS 挂载点": "External storage / NFS mount point",
+    "外挂存储 / NFS挂载点": "External storage / NFS mount point",
     "显示全部介质": "Show all media",
     "新增": "New",
     "FTP 主机地址 *": "FTP host *",
@@ -5456,7 +5463,7 @@ window.I18N = (function () {
     "回连平台地址": "Callback platform URL",
     "留空=自动探测平台出口 IP": "Leave blank to auto-detect the platform outbound IP",
     "Agent 自更新要回连平台取新版本；浏览器在本机打开时自动探测到的地址可能目标机不可达，可在此显式指定": "The Agent calls back to the platform for new versions; when the browser runs on the platform itself the auto-detected address may be unreachable from the target, so set it explicitly here",
-    "系统设置：系统参数 / Agent 管理 / 备份插件 / 用户与权限 / 系统日志 / 接口对接": "System Settings: parameters / Agent management / backup plugins / users & permissions / logs / integration",
+    "系统设置：系统参数 / Agent管理 / 备份插件 / 用户与权限 / 系统日志 / 接口对接": "System Settings: parameters / Agent management / backup plugins / users & permissions / logs / integration",
     "间隔（分钟）": "Interval (minutes)",
   });
 
@@ -5514,6 +5521,555 @@ window.I18N = (function () {
   Object.assign(EN, {
     "克隆库": "Clone DBs",
     "克隆库（VDB）：已拉起的隔离克隆实例、连接串与快照回滚": "Clone DBs (VDB): running isolated clones, connection strings and snapshot rollback",
+  });
+
+  // 去重仓库：仓库自检（fsck）与库间块级复制（zBackup 对标优化轮）
+  Object.assign(EN, {
+    "仓库自检：块可达性 + 快照引用 + 逐块 SHA-256 内容校验": "Repository self-check: chunk reachability + snapshot references + per-chunk SHA-256",
+    "自检": "Self-check",
+    "块级复制": "Chunk-level copy",
+    "块级复制到另一个去重池：只传缺失块且不重新压缩": "Chunk-level copy to another dedup pool: transfer only missing chunks without recompression",
+    "仓库自检中（逐块校验，大库需要时间）…": "Checking repository (per-chunk verification; large repos take a while)…",
+    "自检通过：": "Self-check passed: ",
+    "块 /": "chunks /",
+    "个快照均完好": "snapshots all intact",
+    "自检发现": "Self-check found ",
+    "项问题，首个：": "issue(s), first: ",
+    "自检失败": "Self-check failed",
+    "没有其它去重池可作为复制目标（需先新建一个 dedup 类型存储池）": "No other dedup pool to copy into (create another dedup-type storage pool first)",
+    "块级复制到哪个去重池？（输入编号）": "Copy chunks into which dedup pool? (enter the number)",
+    "编号无效": "Invalid number",
+    "块级复制中（只传目标缺失块，不重压缩）…": "Copying chunks (only missing ones, no recompression)…",
+    "块级复制完成：传输": "Chunk-level copy done: transferred ",
+    "，跳过（目标已有）": ", skipped (already present) ",
+    "块级复制失败": "Chunk-level copy failed",
+  });
+
+  // 操作系统备份：Windows 通道（系统自带 OpenSSH + tar.exe，零安装）
+  Object.assign(EN, {
+    "Agentless Linux / Windows 整机系统保护 · 系统盘/引导/配置元数据 · 安全恢复准备": "Agentless Linux / Windows full-system protection · boot/disk/config metadata · restore-ready",
+    "Linux 整机填 /；Windows 主机填 C:\\ 或 D:\\data（用系统自带 tar.exe 打包，无需安装任何组件）。": "For a full Linux host use /; for a Windows host use C:\\ or D:\\data (packed by the built-in tar.exe, nothing to install).",
+    "先预览校验，确认后恢复到目标目录。Windows 归档会推送到目标机由 tar.exe 解包（目标填 Windows 目录，如 C:\\aidbm-restore）。": "Preview the check first, then restore into the target directory. Windows archives are pushed to the target host and unpacked by tar.exe (enter a Windows path such as C:\\aidbm-restore).",
+  });
+
+  // 客户端资源紧张优化（2026-11-27）：流式直采默认开启
+  Object.assign(EN, {
+    "流式直采（客户端零落盘，默认开启）": "Stream direct (zero client-side temp files, on by default)",
+    "mysqldump / pg_dump 等逻辑备份的产物直接流到平台，被备份主机不产生中间文件——客户端磁盘小、数据量大时必开。取消勾选可回退「远端落盘 + 断点续传」（大库网络抖动时更稳，但会占用客户端磁盘）。": "Logical backups (mysqldump / pg_dump) stream straight to the platform, leaving no temporary files on the backed-up host — essential when the client has little free disk and the database is large. Uncheck to fall back to the legacy path (stage on the client + resumable pull), which is more resilient on flaky links but consumes client disk.",
+  });
+
+  // 备份存储安全（2026-11-27）：容器未挂卷 → 容器重建即丢备份
+  Object.assign(EN, {
+    "备份存储安全": "Backup storage safety",
+    "容器内路径：": "Path inside container: ",
+    "宿主机路径：": "Host path: ",
+    "现有产物：": "Existing artifacts: ",
+    "推荐启动参数：": "Recommended run flag: ",
+    "迁移到已挂载目录": "Migrate to a mounted directory",
+    "一并搬移现有产物": "Move existing artifacts too",
+    "执行迁移": "Migrate now",
+    "可用": "free",
+    "确认把备份目录迁移到该路径？": "Migrate the backup directory to this path?",
+    "已迁移到": "Migrated to",
+    "搬移": "moved",
+    "跳过": "skipped",
+    "迁移完成": "Migration completed",
+    "迁移失败": "Migration failed",
+    "对象可读性": "Object readability",
+    "立即处理": "Fix now",
+  });
+
+  // 容器化负载（Docker / Kubernetes）：引擎早已支持，2026-11-27 补 UI 入口
+  Object.assign(EN, {
+    "容器/K8s备份": "Containers / K8s",
+    "容器与 Kubernetes 备份：Docker 容器（镜像 + 运行配置 + 命名卷）/ K8s 命名空间（资源对象 + PVC 数据），宿主机与管理节点零安装": "Container & Kubernetes backup: Docker containers (image + runtime config + named volumes) / K8s namespaces (objects + PVC data), zero install on hosts and control plane",
+    "Docker 容器（镜像+配置+命名卷）": "Docker containers (image + config + named volumes)",
+    "Kubernetes（命名空间+资源对象+PVC 数据）": "Kubernetes (namespaces + objects + PVC data)",
+    "容器化负载：目标地址填 Docker 宿主机 / K8s 管理节点（走纳管 SSH 主机或任务内 SSH 凭据）；目标端零安装——宿主机需自带 docker，管理节点需自带 kubectl 与 kubeconfig。数据库用户名/密码对该类型无意义，可留空；容器化负载没有通用块级增量，增量/差异会如实回退为全量。": "Container workloads: target the Docker host / K8s control-plane node (managed SSH host or in-task SSH credentials). Nothing is installed on the target — the host must ship docker, the control plane must ship kubectl and kubeconfig. Database user/password are irrelevant and may be left empty. Containers have no generic block-level incremental, so incremental/differential requests fall back to full backups.",
+    "容器整包（镜像 + 运行配置 + 命名卷）": "Container bundle (image + runtime config + named volumes)",
+    "命名空间整包（资源对象 + PVC 数据）": "Namespace bundle (objects + PVC data)",
+    "物理备份（容器化负载不适用）": "Physical backup (not applicable to container workloads)",
+    "容器名（逗号分隔多个）": "Container name(s), comma separated",
+    "命名空间（逗号分隔多个）": "Namespace(s), comma separated",
+    "容器名，逗号分隔多个；留空 = 该宿主机上全部运行中的容器": "Container names, comma separated; empty = all running containers on this host",
+    "命名空间，逗号分隔多个（如 default,prod）": "Namespaces, comma separated (e.g. default,prod)",
+  });
+
+  Object.assign(EN, {
+  // 容器 / K8s 独立页 + SQL 导出页（2026-11-27）
+    "1. 连接来源": "1. Connection",
+    "2. 导出内容": "2. Export content",
+    "Docker 容器": "Docker containers",
+    "Docker 容器（镜像 + 运行配置 + 命名卷）/ Kubernetes 命名空间（资源对象 + PVC 数据）· 宿主机与管理节点零安装": "Docker containers (image + runtime config + named volumes) / Kubernetes namespaces (objects + PVC data) — zero install on hosts and control plane",
+    "Docker：填宿主机；K8s：填管理节点。选「已纳管主机」则复用其 SSH 凭据。": "Docker: target the host; K8s: target the control-plane node. Picking a managed host reuses its SSH credentials.",
+    "Kubernetes 命名空间": "Kubernetes namespace",
+    "SQL 导出": "SQL export",
+    "SQL（INSERT 语句，需填表名）": "SQL (INSERT statements; table name required)",
+    "SQL（单条只读查询）": "SQL (single read-only query)",
+    "SSH 主机（纳管）": "SSH host (managed)",
+    "Schema（可选）": "Schema (optional)",
+    "WHERE 条件（可选）": "WHERE clause (optional)",
+    "gzip 压缩产物": "gzip-compress artifact",
+    "kubeconfig 路径（留空用默认）": "kubeconfig path (empty = default)",
+    "从备份任务带入": "From a backup task",
+    "例如：nginx,redis 或 default,prod": "e.g. nginx,redis or default,prod",
+    "例如：生产容器每日备份": "e.g. production containers daily",
+    "例如：订单系统": "e.g. order system",
+    "保存镜像（docker save，恢复时可重建）": "Save images (docker save, allows rebuild on restore)",
+    "列（逗号分隔，可空）": "Columns (comma separated, optional)",
+    "只允许 SELECT / WITH / SHOW / DESCRIBE / EXPLAIN，拒绝多语句与任何写操作。": "Only SELECT / WITH / SHOW / DESCRIBE / EXPLAIN is allowed; multiple statements and any write operation are rejected.",
+    "备份对象": "Backup targets",
+    "备份对象（容器名 / 命名空间，逗号分隔）": "Backup targets (container names / namespaces, comma separated)",
+    "备份期间停容器（卷数据强一致）": "Stop containers during backup (consistent volume data)",
+    "容器化负载走 SSH / Agent 通道在宿主机执行 docker、在管理节点执行 kubectl，目标端零安装；卷与 PVC 数据为文件级拷贝，需要强一致请在任务里开启「备份期间停容器」；容器化负载没有通用块级增量，增量/差异会如实回退为全量。": "Container workloads run docker on the host and kubectl on the control-plane node over SSH / Agent channels — nothing is installed on the target. Volume and PVC data are file-level copies; enable \"stop containers during backup\" for strict consistency. Containers have no generic block-level incremental, so incremental/differential requests fall back to full backups.",
+    "容器化负载选项": "Container workload options",
+    "导出方式": "Export mode",
+    "导出结果": "Export result",
+    "平台侧 SQL 导出：只读 SELECT / 整表分批导出为 CSV、TSV 或 INSERT 语句，内存只与批大小有关": "Platform-side SQL export: stream read-only SELECT / whole tables into CSV, TSV or INSERT statements; memory depends only on batch size",
+    "平台侧直连导出：服务端游标分批取数，内存只与批大小有关，可导出远超内存的结果集（只读，单条 SELECT/WITH）": "Platform-side direct export: server-side cursor batches; memory depends only on batch size, so result sets far larger than RAM can be exported (read-only, single SELECT/WITH)",
+    "库 / 实例": "Database / instance",
+    "开始导出": "Start export",
+    "手工填写连接": "Enter connection manually",
+    "打包 PVC 数据（需有 Pod 挂载）": "Include PVC data (requires a mounting Pod)",
+    "批大小（行/批）": "Batch size (rows/batch)",
+    "按 Cron 表达式": "Cron expression",
+    "按间隔（分钟）": "Interval (minutes)",
+    "整表导出": "Whole table",
+    "文件名": "File name",
+    "新建容器备份任务": "New container backup task",
+    "最大行数（0=不限）": "Max rows (0 = unlimited)",
+    "最近导出产物": "Recent exports",
+    "最近状态": "Last status",
+    "格式": "Format",
+    "自定义 SQL（只读）": "Custom SQL (read-only)",
+    "表名": "Table name",
+    "负载类型": "Workload type",
+    "选择任务会复用其连接参数（含密码），无需重复输入。": "Selecting a task reuses its connection settings (including the password).",
+  });
+
+  Object.assign(EN, {
+  // LAN-Free（SAN 直连磁带）任务表单（2026-11-27）
+    "/dev/nst0 或 /dev/tape/by-id/...": "/dev/nst0 or /dev/tape/by-id/...",
+    "LAN-Free（SAN 直连磁带）": "LAN-Free (SAN-attached tape)",
+    "LTO 建议 256KB 对齐（tar -b 按 512B 块换算）。": "256KB alignment is recommended for LTO (tar -b counts 512B blocks).",
+    "代理主机上的非回绕磁带设备；无硬件时可填绝对文件路径做目录模拟带库。": "Non-rewinding tape device on the backup proxy host; without hardware, point to an absolute file path to simulate a tape library.",
+    "写后回读统计": "Post-write read-back stats",
+    "目录模拟时 tar -tf 统计成员（真机不回读，避免扰动带位）": "In directory-simulation mode, count members with tar -tf (real drives skip this to avoid disturbing the tape position).",
+    "磁带块大小（KB）": "Tape block size (KB)",
+    "磁带设备（LAN-Free）": "Tape device (LAN-Free)",
+  });
+
+  Object.assign(EN, {
+  // 社区版 / 专业版切换（2026-11-28）
+    "专业版": "Professional",
+    "专业版（未授权体验）：限额已解除，正式使用请在「系统设置 → 系统授权」录入商业授权码": "Professional (unlicensed trial): limits are lifted; enter a commercial license code under Settings → License for production use",
+    "专业版（解除限额 · 未授权体验）": "Professional (limits lifted, unlicensed trial)",
+    "保存版本": "Save edition",
+    "已录入商业授权码时版本恒为企业永久版，此开关不生效。专业版为「未授权体验」：解除限额但徽标会标明未授权，正式对外请录入授权码。": "Once a commercial license code is entered the edition is permanently Enterprise and this switch has no effect. The Professional option is an unlicensed trial: limits are lifted but the badge still marks it as unlicensed.",
+    "版本选择（未授权环境生效）": "Edition (applies when unlicensed)",
+    "社区版（每类受控功能受上限限制）": "Community (per-category limits apply)",
+    "社区版（受每类功能上限约束）；可在「系统设置 → 系统授权」切换版本": "Community (per-category limits apply); switch the edition under Settings → License",
+  });
+
+  Object.assign(EN, {
+  // SQL 导出：表名语义（2026-11-28）
+    "表名（整表导出 / INSERT 目标表）": "Table (whole-table export / INSERT target)",
+    "整表导出必填；格式选 SQL 时也必填（决定 INSERT INTO 哪张表）。": "Required for whole-table export, and also required when the format is SQL (it decides the INSERT INTO target).",
+    "SQL 格式需要目标表名（决定 INSERT INTO 哪张表）": "SQL format needs a target table (it decides the INSERT INTO target)",
+  });
+
+  Object.assign(EN, {
+  // 巡检/报表：全类型口径（2026-11-28）
+    "对象 / 主机": "Object / Host",
+  });
+
+  Object.assign(EN, {
+  // 报表：按类型聚合（2026-11-28）
+    "按类型聚合（备份）": "Aggregated by type (backup)",
+  });
+
+  Object.assign(EN, {
+  // 巡检：全类型覆盖（2026-11-28）
+    "覆盖平台支持的全部备份类型（数据库 / 文件 / 容器与 K8s / 虚拟机 / 对象存储 / NAS / LAN-Free / 网络设备），按各类型专项探测连通性、目标端工具与介质，并检查调度与最近运行状态；发现异常第一时间通知": "Covers every backup type the platform supports (databases / files / containers & K8s / VMs / object storage / NAS / LAN-Free / network devices): each type is probed along its own dimension (connectivity, target-side tools, tape media), plus schedule and last run status. Anomalies are notified immediately.",
+  });
+
+  Object.assign(EN, {
+  // 智能告警：巡检异常指标（2026-11-28）
+    "巡检异常": "Inspection alerts",
+  });
+
+  Object.assign(EN, {
+  // 备份通道（LAN / LAN-Free，2026-11-28）
+    "备份通道": "Backup transport",
+    "自动（有 Agent 走 LAN-Free）": "Auto (use LAN-Free when an Agent is online)",
+    "LAN-Free（Agent 通道）": "LAN-Free (Agent channel)",
+    "LAN（TCP/IP 直连，不用 Agent）": "LAN (TCP/IP direct, no Agent)",
+    "与数据库类型无关，对所有插件生效：LAN-Free 表示备份数据流经目标主机 Agent（不经业务 LAN 直连数据库）；LAN 表示平台或 SSH 直连；自动表示优先使用在线 Agent。":
+      "Independent of database type and applies to every plugin: LAN-Free streams backup data through the target host Agent (no direct database access over the business LAN); LAN uses platform/SSH direct access; Auto prefers an online Agent.",
+  });
+
+  Object.assign(EN, {
+  // 块级备份（2026-11-28）
+    "备份引擎": "Backup engine",
+    "标准归档（tar，整包）": "Standard archive (tar, whole set)",
+    "块级（CDC 分块 + 去重 + 增量）": "Block-level (CDC chunking + dedup + incremental)",
+    "块级：按内容分块，重复数据只存一份；同一源再次备份只写变化块，恢复按清单精确重建并校验。仅本机/直连可用。":
+      "Block-level: content-defined chunks, duplicate data stored once; re-backup writes only changed chunks; restore rebuilds exactly per manifest with verification. Local/direct connections only.",
+    "块级备份作业": "Block-level jobs",
+    "内容定义分块（CDC）+ 内容寻址去重：同一份数据多次备份只存变化块。可在这里按作业恢复。":
+      "Content-defined chunking (CDC) + content-addressed dedup: repeat backups store only changed chunks. Restore by job here.",
+    "成员": "Members",
+    "原始大小": "Raw size",
+    "去重后": "After dedup",
+    "新增块": "New chunks",
+    "复用块": "Reused chunks",
+    "还没有块级作业：把上面的「备份引擎」选为块级后执行一次备份":
+      "No block jobs yet: choose the block engine above and run a backup",
+    "块级备份当前仅支持本机；继续将按本机整机块级执行，确认？":
+      "Block-level backup currently supports the local host only; continue as local block backup?",
+    "恢复到目标目录（留空则恢复到默认恢复目录）":
+      "Restore to target directory (leave empty for default restore directory)",
+    "块级恢复完成：": "Block restore finished: ",
+    " 个成员": " members",
+    "恢复": "Restore",
+  });
+
+  Object.assign(EN, {
+  // 实时保护：日志采集通道（2026-11-28）
+    "日志采集通道": "Log capture channel",
+    "自动（平台直连优先，不可用转 Agent）":
+      "Auto (prefer platform direct, fall back to Agent)",
+    "平台直连（需平台侧有 mysqlbinlog）":
+      "Platform direct (requires mysqlbinlog on the platform host)",
+    "Agent 通道（源端 Agent 代采，平台免装客户端）":
+      "Agent channel (source-side Agent captures logs; no client install on the platform)",
+    "仅 MySQL/MariaDB 的 binlog 采集生效；其它库型走各自的原生日志通道。":
+      "Applies to MySQL/MariaDB binlog capture only; other databases use their own native log channels.",
+  });
+
+  Object.assign(EN, {
+  // 大屏（screen.html）2026-11-28 新增可见文案
+    "今日": "Today",
+    "今日作业（成功+失败）": "Jobs today (success + failed)",
+    "保护对象": "Protected objects",
+    "全域保护指数": "Global protection index",
+    "全息总览": "Holographic overview",
+    "内部指标评价": "Internal KPI evaluation",
+    "发生时间": "Occurred at",
+    "告警类型": "Alert type",
+    "地点": "Location",
+    "备份失败作业": "Failed backup jobs",
+    "备份失败分布": "Failure distribution",
+    "失败原因": "Failure reason",
+    "实时告警": "Live alerts",
+    "成功率 × 60% + 覆盖率 × 40%": "Success rate × 60% + Coverage × 40%",
+    "整体指标": "Overall metrics",
+    "综合保护指数": "Composite protection index",
+    "近 24h": "Last 24h",
+  });
+
+  Object.assign(EN, {
+  // 主题切换（2026-11-28）
+    "切换浅色 / 深色主题": "Switch light / dark theme",
+    "切换浅色 / 深色主题（当前浅色）": "Switch light / dark theme (currently light)",
+    "切换浅色 / 深色主题（当前深色）": "Switch light / dark theme (currently dark)",
+  });
+
+  Object.assign(EN, {
+  // 卷级持续保护（volume_cdp.js / volume_cdp.html）2026-11-28 新增可见文案
+    "/dev/loop0 或 /data/disk.img": "/dev/loop0 or /data/disk.img",
+    "保留恢复点数": "Recovery points to keep",
+    "保留点": "Kept points",
+    "内核 IO 拦截式 CDP（秒级 / IO 级 RPO）需在受保护主机安装过滤驱动，与「受保护主机零安装」的产品前提冲突，故不采用。": "Kernel IO-intercept CDP (second / IO-level RPO) requires a filter driver on the protected host, which conflicts with the product premise of zero installation on protected hosts, so it is not adopted.",
+    "卷 / 镜像": "Volume / image",
+    "卷大小": "Volume size",
+    "卷级持续保护": "Volume-level CDP",
+    "卷级持续保护：整卷（块设备/磁盘镜像）按周期持续捕获，只存变化块，可恢复到任意时间点（RPO=捕获周期）": "Volume-level CDP: capture the whole volume (block device / disk image) periodically, store only changed blocks, restore to any point in time (RPO = capture interval)",
+    "卷路径": "Volume path",
+    "受保护卷": "Protected volumes",
+    "变化块": "Changed blocks",
+    "因此 RPO = 捕获周期（最小 5 秒，默认 60 秒），不捕获周期内被覆盖的历史数据。": "Therefore RPO = capture interval (min 5s, default 60s); data overwritten within an interval is not captured.",
+    "如：数据盘 /data 卷": "e.g. data disk /data volume",
+    "存储根目录（可选）": "Store root directory (optional)",
+    "实现方式：CDC 差分快照。每个周期读一遍整卷，按内容定义分块，只把变化块写入内容寻址库（跨恢复点天然去重），恢复点 = 该周期的完整块清单。": "Implementation: CDC differential snapshot. Each interval reads the whole volume once, chunks it by content and writes only changed blocks to the content-addressed store (natural dedup across recovery points). A recovery point is the complete chunk list of that interval.",
+    "恢复会把该时间点（或之前最近一个）恢复点重组为新文件，不会覆盖正在使用的卷；恢复后自动校验 SHA-256。": "Restore rebuilds the point at (or the latest one before) that time into a new file; the volume in use is never overwritten. SHA-256 is verified after restore.",
+    "恢复到任意时间点": "Restore to any point in time",
+    "恢复到时间点": "Restore to time point",
+    "恢复后校验 SHA-256（推荐）": "Verify SHA-256 after restore (recommended)",
+    "恢复点编号，如 12": "Recovery point ID, e.g. 12",
+    "恢复统一输出到新文件，不会就地覆盖正在使用的卷，恢复后自动校验 SHA-256。": "Restore always writes a new file, never overwrites the volume in use, and verifies SHA-256 afterwards.",
+    "指定恢复点（可选，优先于时间点）": "Specific recovery point (optional, takes precedence over time)",
+    "捕获周期（秒）": "Capture interval (seconds)",
+    "捕获时间": "Captured at",
+    "支持块设备（/dev/sdX、/dev/loopN、LVM 逻辑卷）或磁盘镜像文件；需平台主机可读。": "Supports block devices (/dev/sdX, /dev/loopN, LVM logical volumes) or disk image files; must be readable by the platform host.",
+    "整卷（块设备 / 磁盘镜像）按周期持续捕获，恢复到任意时间点；只存变化块": "Whole volume (block device / disk image) captured periodically; restore to any point in time; only changed blocks are stored",
+    "最小值 5，RPO 即该周期。": "Minimum 5; RPO equals this interval.",
+    "添加保护卷": "Add protected volume",
+    "添加并开始保护": "Add and start protection",
+    "留空 = 备份根目录/cdp_restore/源名_编号.img": "Blank = BACKUP_ROOT/cdp_restore/<source>_<seq>.img",
+    "留空 = 备份根目录/cdpstore": "Blank = BACKUP_ROOT/cdpstore",
+    "留空则取最新恢复点；早于所有恢复点则取最早一个。": "Blank takes the latest point; a time earlier than all points takes the earliest one.",
+    "能力边界（如实说明，避免误判为 IO 拦截式 CDP）": "Capability boundaries (stated honestly to avoid mistaking this for IO-intercept CDP)",
+    "超出后自动丢弃最旧恢复点。": "Oldest recovery points are discarded beyond this count.",
+    "输出文件路径（可选）": "Output file path (optional)",
+    "持续捕获中": "Capturing continuously",
+    "未在运行": "Not running",
+    "已停止": "Stopped",
+    "暂无保护卷：点击右上角「添加保护卷」选择要持续保护的整卷或磁盘镜像": "No protected volume yet: click \"Add protected volume\" to pick the volume or disk image to protect",
+    "停止持续捕获": "Stop continuous capture",
+    "开始持续捕获": "Start continuous capture",
+    "立即抓一个恢复点": "Capture a recovery point now",
+    "恢复点时间轴": "Recovery point timeline",
+    "删除保护卷（不删已入库块）": "Delete protected volume (stored blocks are kept)",
+    "加载失败": "Load failed",
+    "请填写卷路径": "Please enter the volume path",
+    "已添加保护卷": "Protected volume added",
+    "已生成恢复点": "Recovery point created",
+    "操作完成": "Done",
+    "确认删除保护卷": "Delete protected volume",
+    "只删除台账与恢复点记录，已入库的块由内容寻址库回收（可在存储页执行 GC）": "Only the record and recovery points are removed; stored blocks are reclaimed by the content-addressed store (run GC on the storage page)",
+    "已删除": "Deleted",
+    "暂无恢复点：启动持续捕获或点击「立即抓一个恢复点」": "No recovery point yet: start continuous capture or click \"Capture a recovery point now\"",
+    "恢复到此刻": "Restore to this point",
+    "请先选择保护卷": "Select a protected volume first",
+    "已恢复到恢复点": "Restored to recovery point",
+    "SHA-256 校验通过": "SHA-256 verified",
+    "新增块": "New blocks",
+  });
+
+  // P0-1 Oracle PITR：SCN / 仅校验 / 破坏性确认（templates/records.html）
+  Object.assign(EN, {
+    "或按 SCN 恢复（Oracle）": "Or restore by SCN (Oracle)",
+    "例如 1234567（与时间点二选一，SCN 优先）":
+      "e.g. 1234567 (either this or a timestamp; SCN takes precedence)",
+    "对应": "Maps to",
+    "，适合已知精确 SCN 的误操作回滚":
+      ", best for rolling back to a known exact SCN",
+    "仅做可恢复性校验（": "Validation only (",
+    "，不停库、不改库）": ", no shutdown, no changes to the database)",
+    "我确认执行破坏性回退（整库回退到该时点并 OPEN RESETLOGS）":
+      "I confirm the destructive rollback (whole database back to that point + OPEN RESETLOGS)",
+  });
+
+  // P1-2 PG 系「仅还原日志文件」（templates/restore.html + restore-center.js）
+  Object.assign(EN, {
+    "仅还原日志文件（只下载 WAL/归档，不应用）":
+      "Restore log files only (download WAL/archives, do not apply)",
+    "目标机日志目录（留空放暂存目录）":
+      "Log directory on target (empty = staging directory)",
+    "不启动实例、不做 recovery，交给 DBA 手工接续。":
+      "Does not start the instance or run recovery; hand over to the DBA.",
+    "仅还原日志文件": "Log files only",
+    "暂存目录": "Staging directory",
+    "只把 WAL/归档取到目标机，不启动实例、不做 recovery。":
+      "Only copies WAL/archives to the target; no instance start, no recovery.",
+  });
+
+  // 卷级持续保护：支持保护其他主机（远端卷，SSH 零安装）
+  Object.assign(EN, {
+    "被保护主机": "Protected host",
+    "平台本机（仅保护平台自己的卷）": "This platform (its own volumes only)",
+    "选择纳管主机即可保护": "Pick a managed host to protect ",
+    "的卷：平台经 SSH 读取（零客户端安装），LVM 逻辑卷会先建只读快照再读，保证一致性。":
+      "volumes on another machine: read over SSH (no client install); LVM logical volumes are read from a read-only snapshot for consistency.",
+    "块设备（/dev/sdX、/dev/loopN、LVM 逻辑卷）或磁盘镜像文件；路径按":
+      "Block devices (/dev/sdX, /dev/loopN, LVM logical volumes) or disk image files; the path is resolved on ",
+    "的视角填写。": "the protected host.",
+    "快照方式": "Snapshot mode",
+    "自动（LVM 逻辑卷先建只读快照，其它直读）":
+      "Auto (LVM logical volumes via read-only snapshot; others read directly)",
+    "不建快照（直读原设备，写入期间可能非原子）":
+      "No snapshot (read the device directly; may not be atomic while being written)",
+  });
+
+  // 数据安全：从主导航移入系统设置 + 平台级覆盖展示
+  Object.assign(EN, {
+    "数据安全": "Data security (anti-ransomware)",
+    "数据安全：平台级能力——对所有任务/所有备份自动检测、可疑隔离、保留锁定、恢复安全门、每任务保留最后一个可信恢复点、产物不可变（chattr +i）":
+      "Data security (anti-ransomware): a platform-wide capability — automatic scanning for every task/backup, quarantine of suspects, retention locks, restore gate, last trusted recovery point per task, immutable artifacts (chattr +i)",
+    "系统设置：系统参数 / 数据安全（防勒索，平台级生效）/ Agent管理 / 备份插件 / 用户与权限 / 系统日志 / 接口对接":
+      "System settings: parameters / data security (anti-ransomware, platform-wide) / agent management / backup plugins / users & roles / system logs / integrations",
+    "平台级防线": "Platform-wide defense",
+    "：对所有任务、所有备份、所有恢复入口自动生效 —— 备份后检测 → 可疑隔离 → 保留锁定 → 恢复安全门 → 每任务最后一个可信恢复点 → 产物不可变":
+      ": applies automatically to every task, every backup and every restore entry — post-backup scan → quarantine → retention lock → restore gate → last trusted point per task → immutable artifacts",
+    "平台级防线：对所有任务、所有备份产物、所有恢复入口自动生效，无需逐任务开启。":
+      "Platform-wide defense: applies automatically to every task, every backup artifact and every restore entry; no per-task opt-in.",
+    "平台级生效范围": "Platform-wide coverage",
+    "已自动检测": "Auto-scanned",
+    "最近检测": "Last scan",
+    "打开完整面板": "Open full panel",
+    "正在获取…": "Loading…",
+    "已检测备份": "Scanned backups",
+    "受保护任务": "Protected tasks",
+    "全部任务自动生效": "Applies to all tasks",
+    "覆盖 ": "Coverage ",
+    "（共 ": " (of ",
+    " 条）": " records)",
+    "每任务至少 1 个": "At least 1 per task",
+    "无法获取安全态势：": "Cannot load security posture: ",
+  });
+
+  // 保护策略绑定：支持平台全部备份类型（数据库/文件/对象存储/容器/虚拟机/OS）
+  Object.assign(EN, {
+    "全部备份类型": "All backup types",
+    "全选当前筛选": "Select all in filter",
+    "全部备份类型（": "All backup types (",
+    "该类型下暂无备份任务": "No backup tasks of this type",
+    "对象存储 / 容器": "Object storage / containers",
+    "文件/NAS": "File/NAS",
+    "虚拟机 / 操作系统": "Virtual machines / OS",
+    "数据库": "Databases",
+    "其它类型": "Other types",
+    "文件备份": "File backup",
+    "群晖 NAS": "Synology NAS",
+    "对象存储": "Object storage",
+    "操作系统": "Operating system",
+    "虚拟机": "Virtual machine",
+  });
+
+  // 数据恢复二级菜单（按备份类型分开）+ 恢复中心 7 类卡片
+  Object.assign(EN, {
+    "数据库恢复": "Database recovery",
+    "文件/NAS恢复": "File/NAS recovery",
+    "同时升级依赖插件": "Also upgrade dependency plugins",
+    "Agent 版本与自动升级": "Agent version and auto-upgrade",
+    "检查版本": "Check versions",
+    "升级全部待升级": "Upgrade all pending",
+    "自动升级": "Auto-upgrade",
+    "关闭（只手动）": "Off (manual only)",
+    "只检查不升级": "Check only",
+    "窗口内自动升级": "Auto-upgrade within window",
+    "维护窗口": "Maintenance window",
+    "每批台数": "Hosts per batch",
+    "当前版本": "Current version",
+    "最新版本": "Latest version",
+    "待升级": "Pending upgrade",
+    "已最新": "Up to date",
+    "升级": "Upgrade",
+    "升级历史（最近 20 条）": "Upgrade history (last 20)",
+    "版本变化": "Version change",
+    "平台最新包": "Latest package",
+    "在维护窗口内": "within the maintenance window",
+    "不在维护窗口内": "outside the maintenance window",
+    "仅恢复指定路径（可选）": "Restore only selected paths (optional)",
+    "留空表示整份恢复；填写后只恢复命中的条目，并保留原多级目录层级（不会拍平到目标根）。": "Leave empty to restore everything; otherwise only matching entries are restored, keeping the original nested directory structure (not flattened).",
+    "端点速查（共 7 个）": "Endpoints (7)",
+    "对外能力（备份 / 恢复）": "External capabilities (backup / restore)",
+    "第三方只需一个地址加一个请求头（Authorization: Bearer 接入密钥）即可调用备份/恢复，无需签名算法与 AppKey/Secret 配对。": "Third parties need only one URL and one header (Authorization: Bearer <access key>) to trigger backup or restore; no signing algorithm or AppKey/Secret pair is required.",
+    "能力开关": "Capability switches",
+    "启用对外接口": "Enable external API",
+    "允许第三方触发备份": "Allow third parties to trigger backups",
+    "允许第三方触发恢复": "Allow third parties to trigger restores",
+    "默认关闭：恢复会覆盖目标库，确认清楚后再开。": "Off by default: restore overwrites the target database, so enable it only after confirming.",
+    "接入密钥": "Access key",
+    "一键生成": "Generate",
+    "试一下": "Try it",
+    "密钥明文只显示这一次，请立即复制保存（平台只存哈希）。": "The key is shown only once; copy it now (the platform stores only a hash).",
+    "端点速查（共 6 个）": "Endpoints (6)",
+    "方法": "Method",
+    "接入示例": "Example",
+    "选择备份记录 → 免审批拉起隔离克隆库（VDB）→ 校验使用 → 恢复到目标主机（含异机） / 快照 / 到期自动销毁": "Pick a backup record → provision an isolated clone (VDB) without approval → verify and use → restore to a target host (including another machine) / snapshot / auto-destroy on expiry",
+    "：选择备份记录 → 按目标主机拉起隔离克隆库（真实导入，支持本机与其他机器） → 就绪后可校验连接并直接使用 → 每行提供「恢复到异机」：把该克隆对应的备份数据正式恢复到纳管主机或手填异机（可选目标库/覆盖策略/部分表），恢复在既有恢复通道执行，结果见「恢复记录」并进站内通知 → 也可对 VDB 创建快照、一键回滚到快照时间点 → 到期自动销毁。历史数据中如仍有审批字段，仅为兼容保留，页面流程已全部免审批直通。": ": pick a backup record → provision an isolated clone on the target host (real import, local or remote) → verify and use it → each row offers \"Restore to another host\": restore this clone's backup data to a managed or ad-hoc host (target DB / overwrite policy / selected tables optional); it runs on the existing restore channel, results appear in Restore Records and the notification center → snapshots and one-click rollback to a snapshot are also available → auto-destroy on expiry. Legacy approval fields are kept for compatibility only; the flow is fully approval-free.",
+    "通知": "Notifications",
+    "通知中心": "Notifications",
+    "未读": "Unread",
+    "已读": "Read",
+    "全部已读": "Mark all as read",
+    "备份与恢复结果自动通知": "Backup and restore results are notified automatically",
+    "标记已读": "Mark read",
+    "标记未读": "Mark unread",
+    "暂无通知": "No notifications",
+    " 条未读）": " unread)",
+    "两种捕获模式（按被保护卷的环境选择）": "Two capture modes (choose by the protected volume's environment)",
+    "周期快照（CDC 差分）：每周期读一遍整卷，按内容分块只存变化块（跨恢复点天然去重），RPO = 周期（最小 5 秒，默认 60 秒）。任何块设备/镜像文件可用，无内核依赖。": "Periodic snapshot (CDC diff): reads the whole volume each cycle and stores only changed blocks by content (deduplicated across points); RPO = period (min 5s, default 60s). Works for any block device/image file, no kernel dependency.",
+    "IO 级（dm-thin 快照 + 块差异）：每周期只建一个 thin 快照（毫秒级元数据操作），用 thin_delta 精确取出两个快照之间变化的块并只传这些块，RPO 可到 1 秒。依赖被保护主机已装 Agent（或纳管 SSH，root 执行 lvm2）、被保护卷为 thin LV、主机装有 thin-provisioning-tools；它复用内核自带的 device-mapper target，不需要安装自研过滤驱动。": "IO-level (dm-thin snapshot + block delta): each cycle creates a thin snapshot (millisecond metadata operation) and uses thin_delta to get exactly the blocks changed between two snapshots, transferring only those; RPO down to 1s. Requires the Agent (or managed SSH, root for lvm2) on the protected host, a thin LV, and thin-provisioning-tools; it reuses the kernel's built-in device-mapper target, so no self-developed filter driver is needed.",
+    "两种模式都不捕获「周期内被覆盖的历史」（要回放到单次写需要写路径拦截，本平台的 IO 级模式粒度是 dm-thin chunk，默认 64KiB）。": "Neither mode captures history overwritten within a cycle (replaying every single write requires write-path interception; IO-level granularity here is the dm-thin chunk, 64KiB by default).",
+    "捕获模式": "Capture mode",
+    "周期快照（CDC 差分）—— RPO = 周期，最小 5 秒": "Periodic snapshot (CDC diff) — RPO = period, min 5s",
+    "IO 级（dm-thin 快照 + 块差异）—— RPO 最小 1 秒": "IO-level (dm-thin snapshot + block delta) — RPO down to 1s",
+    "快照方式（仅周期快照模式生效）": "Snapshot method (periodic mode only)",
+    "IO 级要求：被保护卷为 thin LV、主机已装 Agent/SSH（root）与 thin-provisioning-tools。": "IO-level requires a thin LV, and the Agent/SSH (root) plus thin-provisioning-tools on the host.",
+    "最小值 5（IO 级模式为 1），RPO 即该周期。": "Minimum 5 (1 in IO-level mode); RPO equals this period.",
+    "任务巡检": "Task inspection",
+    "任务巡检：备份任务健康度巡检（成功/失败、连续失败、未按计划执行、RPO 逾期）": "Task inspection: backup task health (success/failure, consecutive failures, missed schedules, RPO breaches)",
+    "SQL导出（真实取数）": "SQL export (real data)",
+    "连接来源": "Connection source",
+    "平台侧原生直连、服务端游标分批取数：内存只与批大小有关，可导出远超内存的结果集；只读（单条 SELECT / WITH）。": "Native direct connection with server-side cursor batching: memory depends only on the batch size, so result sets far larger than memory can be exported; read-only (single SELECT / WITH).",
+    "批大小": "Batch size",
+    "gzip 压缩": "gzip compression",
+    "WHERE（可选）": "WHERE (optional)",
+    "ORDER BY（可选）": "ORDER BY (optional)",
+    "只读 SQL": "Read-only SQL",
+    "仅允许单条 SELECT / WITH；写操作会被拒绝。": "Only a single SELECT / WITH is allowed; write operations are rejected.",
+    "刷新产物列表": "Refresh artifacts",
+    "最近产物": "Recent artifacts",
+    "当前为仿真示例：本页生成的是仿真行（用于演示脱敏规则效果），不读取备份里的真实数据。": "Simulated sample: this page generates simulated rows (to demonstrate masking rules) and does not read real data from backups.",
+    "需要导出真实数据请用「SQL 导出」标签页（只读 SELECT / 整表分批，可再叠加列脱敏）。": "To export real data, use the \"SQL export\" tab (read-only SELECT / full-table batching, optionally with column masking).",
+    "本页功能已并入「数据价值挖掘 → SQL 导出」标签页，此处保留仅为兼容旧书签/直链。": "This page is merged into \"Data Value Mining → SQL export\"; it remains only for old bookmarks/direct links.",
+    "对象存储恢复": "Object storage recovery",
+    "虚拟机恢复": "VM recovery",
+    "操作系统恢复": "OS recovery",
+    "AI大模型恢复": "AI model recovery",
+    "网络设备恢复": "Network device recovery",
+    "数据恢复：按备份类型分别恢复（数据库 / 文件与 NAS / 对象存储 / 虚拟机 / 操作系统 / AI 大模型 / 网络设备），另含恢复校验与特殊恢复":
+      "Data recovery by type (database / file & NAS / object storage / VM / OS / AI model / network device), plus restore verification and special recovery",
+    "数据库恢复：逻辑/物理备份、全量与增量、任意时间点（PITR/SCN）":
+      "Database recovery: logical/physical, full & incremental, any point in time (PITR/SCN)",
+    "文件与 NAS 恢复：文件目录 / 归档 / 群晖共享 / 容器与 K8s 文件级产物":
+      "File & NAS recovery: directories / archives / Synology shares / container & K8s file-level artifacts",
+    "对象存储恢复：OBS / OSS / COS / S3 / MinIO（可按对象清单颗粒级恢复）":
+      "Object storage recovery: OBS / OSS / COS / S3 / MinIO (granular restore by object list)",
+    "虚拟机恢复：整机还原 / 新虚拟机克隆 / 隔离网络启动":
+      "VM recovery: full restore / clone to new VM / isolated-network boot",
+    "操作系统恢复：整机裸机/文件级还原到目标主机":
+      "OS recovery: bare-metal or file-level restore to a target host",
+    "AI大模型恢复：权重 / 数据集 / 向量索引 / 元数据跨层一致恢复点":
+      "AI model recovery: weights / datasets / vector indexes / cross-layer consistent recovery point",
+    "网络设备恢复：配置备份回滚到设备或暂存目录":
+      "Network device recovery: roll configuration back to the device or a staging directory",
+    "恢复校验：对产物做工具级深度校验（达梦 dmrman / Oracle RMAN VALIDATE / SQL Server VERIFYONLY / PG pg_restore --list）":
+      "Restore verification: tool-level deep checks (DM dmrman / Oracle RMAN VALIDATE / SQL Server VERIFYONLY / PG pg_restore --list)",
+    "特殊恢复：常规恢复不可用时的最后手段——SSH 只读扫描文件系统，按库型列出残留的数据文件/日志/控制文件并拉回平台；不自动修复数据库一致性（文件系统层，非扇区雕刻）":
+      "Special recovery: last resort when normal restore is impossible — read-only SSH scan of the filesystem to list leftover data/log/control files and pull them back; does not repair database consistency (filesystem level, not sector carving)",
+    "操作系统": "Operating system",
+    "AI 大模型": "AI model",
+    "网络设备": "Network device",
+    "整机还原 · 文件级回写": "Full restore · file-level write-back",
+    "权重 · 数据集 · 向量索引": "Weights · datasets · vector indexes",
+    "配置备份回滚": "Configuration rollback",
+    "容器/K8s备份": "Containers/K8s backup",
+  });
+
+  // 卷级持续保护：注册预检（快照方案/空间/首轮传输量）
+  Object.assign(EN, {
+    "预检": "Preflight",
+    "注册前先确认：卷多大、快照能不能建、首轮要传多少。":
+      "Before registering, check: volume size, whether a snapshot can be created, and how much the first transfer needs.",
+    "请先填写卷路径": "Please enter the volume path first",
+    "正在探测目标主机…": "Probing the target host…",
+    "预检失败：路径不存在或无法访问": "Preflight failed: path missing or inaccessible",
+    "首轮传输": "First transfer",
+    "（之后仅传变化块）": " (only changed blocks afterwards)",
+    "快照空间": "Snapshot space",
+    "VG 空闲 ": "VG free ",
+    " / 需要 ": " / required ",
+    "零预分配（写时复制）": "No pre-allocation (copy-on-write)",
+    "卷较大：首轮需完整传输一次，建议先评估带宽或错峰。":
+      "Large volume: the first round transfers the whole volume; evaluate bandwidth or run off-peak.",
+  });
+
+  // 数据迁移
+  Object.assign(EN, {
+    "迁移计划": "Migration plans",
+  });
+
+  // 保留策略审计（定期清理弹窗）
+  Object.assign(EN, {
+    "建议：": "Suggested:",
+    "天 /": "days /",
+    "份": "copies",
+    "按建议值设置到未配置任务": "Apply to tasks without a retention policy",
+    "保留天数与份数至少填一个": "Set at least one of retention days or copies",
   });
 
   return {

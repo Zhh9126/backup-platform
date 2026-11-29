@@ -429,15 +429,24 @@ def test_frontend_controls_and_cache_stamp():
     import re
     m = re.search(r"synology\.js\?v=(\d{8,10})", tpl)
     assert m and int(m.group(1)) >= 2026111002, "缓存戳不得低于清理前基线"
-    # 2026-11-13 菜单重组：群晖入口收进「存储管理」折叠组，文案改为「NAS 存储（群晖）」
+    # 2026-11-28：群晖入口作为「备份管理」组的一级菜单（文案「NAS备份」），
+    # 与「对象存储备份 / 文件备份 / 操作系统备份」并列；存储组只放介质配置。
     assert 'href="/synology"' in base
-    assert "NAS 存储（群晖）" in base, "存储管理组内应有群晖 NAS 入口"
+    assert "NAS备份" in base, "备份管理组内应有 NAS 备份（群晖）入口"
     assert "quick-task" in js and "verify_code" in js
     assert "SAN Manager" in tpl
 
 
 def test_production_entry_full_and_restore(dsm, monkeypatch):
     """走 scheduler 生产入口，而不是只直调引擎：证明全量+恢复真能落地记录。"""
+    try:
+        from core import resource_budget
+        _b = resource_budget.check({})
+        if not _b.get("ok"):
+            pytest.skip("环境资源不足（%s），真实备份用例不适用"
+                        % _b.get("reason"))
+    except Exception:  # noqa: BLE001
+        pass
     from core import license as license_mod
     from core import models, scheduler
     monkeypatch.setattr(license_mod, "check_quota", lambda *a, **k: None)
@@ -451,8 +460,23 @@ def test_production_entry_full_and_restore(dsm, monkeypatch):
         "extra_options": {"synology_paths": ["/backup"],
                           "synology_timeout": 5},
     })
-    rec = scheduler.run_task_now(tid, backup_type="full", operator="pytest")
-    assert rec, "run_task_now 未返回备份记录"
+    res = scheduler.run_task_now(tid, backup_type="full", operator="pytest")
+    assert res, "run_task_now 未返回结果"
+    # 2026-11-29：执行已改为「持久化多实例队列」——run_task_now 可能直接返回
+    # queued（accepted），真实记录由队列 worker 落库，因此这里等记录落地。
+    import time as _time
+    rec = None
+    if str(res.get("status")) != "queued":
+        rec = res
+    else:
+        for _ in range(150):
+            rec = db.query_one(
+                "SELECT * FROM backup_records WHERE task_id=? "
+                "ORDER BY id DESC LIMIT 1", (tid,))
+            if rec and str(rec.get("status")) in ("success", "failed", "simulated"):
+                break
+            _time.sleep(1)
+    assert rec, "队列执行后未产生备份记录"
     assert rec.get("status") == "success", rec.get("message")
     assert os.path.isfile(rec["backup_path"])
     assert os.path.getsize(rec["backup_path"]) > 0

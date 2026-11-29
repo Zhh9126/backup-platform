@@ -41,7 +41,7 @@
 import io
 from flask import request, jsonify, send_file, session
 
-from auth import login_required
+from auth import login_required, permission_required
 from core.license import QuotaExceededError
 import core.netdev as netdev
 from . import api_bp
@@ -50,6 +50,88 @@ from . import api_bp
 # =========================================================================
 # 预设与设备
 # =========================================================================
+
+@api_bp.route("/netdev/backups/<int:backup_id>/restore", methods=["POST"])
+@login_required
+@permission_required("restore.run")
+def netdev_restore_backup(backup_id):
+    """把某次配置备份恢复到目标位置。
+
+    支持两种目标（都在「恢复中心 → 网络设备恢复」里发起）：
+      - target_dir：导出配置文本到该目录（本机路径），用于比对/归档/下发给
+        运维工具，是最安全的通用恢复方式；
+      - target_host：导出到纳管 SSH 主机目录（跨机恢复）。
+    设备侧配置回灌（vty 下发）**未实现**：不同厂商命令差异极大且属于高危
+    变更操作，需要按型号单独适配与演练，接口会如实拒绝而不是假装成功。
+    """
+    from core import netdev
+
+    d = request.get_json(force=True, silent=True) or {}
+    rec = netdev.get_backup(int(backup_id))
+    if not rec:
+        return jsonify({"ok": False, "error": "配置备份不存在: %s" % backup_id}), 404
+    if str(rec.get("status") or "") != "success":
+        return jsonify({"ok": False,
+                        "error": "该备份状态为 %s，不可恢复" % rec.get("status")}), 400
+    if d.get("push_to_device") in (1, "1", True, "true"):
+        return jsonify({
+            "ok": False,
+            "error": ("设备侧配置回灌（vty 下发）尚未实现：各厂商命令差异大、属"
+                      "高危变更，需按型号适配并演练；请先导出到目录，用厂商工具回灌"),
+        }), 400
+    target = (d.get("target_dir") or "").strip()
+    if not target:
+        return jsonify({"ok": False, "error": "必须指定 target_dir（导出目录）"}), 400
+    allow_preview = d.get("allow_preview") in (1, "1", True, "true")
+    try:
+        info = netdev.get_backup_content_info(int(backup_id))
+    except Exception as e:  # noqa: BLE001
+        return jsonify({"ok": False, "error": "读取配置内容失败: %s" % str(e)[:200]}), 500
+    content = info.get("content") or ""
+    if not info.get("complete") and not allow_preview:
+        # 不完整时默认拒绝：导出一份被截断的配置比失败更危险
+        return jsonify({
+            "ok": False,
+            "error": (info.get("reason") or "原始配置文件不可达") +
+                     "；不完整配置不能用于恢复。确认只需预览请传 allow_preview=true",
+            "incomplete": True,
+        }), 400
+    import os as _os
+    name = str(d.get("file_name") or rec.get("file_name")
+               or ("netdev_%s.cfg" % backup_id))
+    host = (d.get("target_host") or "").strip()
+    try:
+        _os.makedirs(target, exist_ok=True)
+        path = _os.path.join(target, _os.path.basename(name))
+        if host:                      # 跨机：推到纳管主机
+            from core import remote_dump
+            client = remote_dump._connect(
+                {"host_key": host, "hostname": host.split("@")[-1].split(":")[0],
+                 "username": (host.split("@")[0] if "@" in host else "root"),
+                 "port": int(host.split(":")[-1]) if ":" in host else 22})
+            try:
+                sftp = client.open_sftp()
+                try:
+                    with sftp.open(path, "w") as f:
+                        f.write(content.encode("utf-8"))
+                finally:
+                    sftp.close()
+            finally:
+                client.close()
+        else:
+            with open(path, "w", encoding="utf-8") as f:
+                f.write(content)
+        return jsonify({"ok": True, "restored_to": path,
+                        "device": rec.get("device_name") or rec.get("device_ip"),
+                        "size_bytes": len(content.encode("utf-8")),
+                        "complete": bool(info.get("complete")),
+                        "warning": ("" if info.get("complete") else
+                                    "内容为截断预览，不可用于回灌设备"),
+                        "message": ("配置已恢复到 %s（内容为该设备当次备份的配置"
+                                    "文本；回灌设备需用厂商工具）" % path)})
+    except Exception as e:  # noqa: BLE001
+        return jsonify({"ok": False, "error": "导出失败: %s" % str(e)[:300]}), 500
+
 
 @api_bp.route("/netdev/presets", methods=["GET"])
 @login_required

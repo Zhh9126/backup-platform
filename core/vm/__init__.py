@@ -292,6 +292,20 @@ def unprotect(vm_id: int) -> dict:
 
 
 # ---------------- 备份触发 ----------------
+def _vm_log(level, message, vm=None, detail="", task_id=None):
+    """虚拟机备份/恢复事件的系统日志（日志中心可见）。
+
+    2026-11-27 现场缺陷：VM 备份失败只落在 vm_jobs/页面提示，system_logs
+    里没有记录，用户在日志中心完全看不到虚拟机备份失败原因。
+    """
+    try:
+        db.add_log(level, "vm_backup", str(message)[:1000],
+                   task_id=task_id or ((vm or {}).get("task_id") or None),
+                   detail=str(detail or "")[:4000])
+    except Exception:
+        pass
+
+
 def trigger_backup(vm_id: int, backup_type: str = "incremental") -> dict:
     """人工触发一次虚拟机备份（走平台既有调度器入口）。"""
     vm = models.get_vm_protected(int(vm_id))
@@ -307,7 +321,20 @@ def trigger_backup(vm_id: int, backup_type: str = "incremental") -> dict:
     from core.engines.base import BackupType
     bt = BackupType(backup_type) if backup_type in ("full", "incremental") \
         else BackupType.INCREMENTAL
-    res = engine.run_backup(bt)
+    name = vm.get("vm_name") or ("vm-%s" % vm_id)
+    try:
+        res = engine.run_backup(bt)
+    except Exception as exc:
+        msg = (str(exc) or type(exc).__name__).strip()
+        _vm_log("ERROR", "虚拟机备份失败：%s | %s" % (name, msg), vm=vm, detail=msg)
+        raise
+    if res.success:
+        _vm_log("INFO", "虚拟机备份完成：%s | %s | %s"
+                % (name, bt.value, db.human_size(int(res.size_bytes or 0))),
+                vm=vm)
+    else:
+        _vm_log("ERROR", "虚拟机备份失败：%s | %s" % (name, (res.message or "")[:400]),
+                vm=vm, detail=res.message)
     return {"ok": bool(res.success), "message": res.message,
             "artifact": res.backup_path or "", "size": res.size_bytes}
 
@@ -336,6 +363,8 @@ def _start_job(vm_id: int, rp_id: int, mode: str, spec: dict, operator: str = ""
 
     def _work():
         vm = models.get_vm_protected(int(vm_id))
+        _name = (vm or {}).get("vm_name") or ("vm-%s" % vm_id)
+        _mode_label = {"verify": "恢复校验", "clone": "克隆切换"}.get(mode, "恢复")
         try:
             from core.operation_lease import operation_lease
             with operation_lease("vm-recovery:%s" % vm_id) as ensure_owned:
@@ -349,6 +378,11 @@ def _start_job(vm_id: int, rp_id: int, mode: str, spec: dict, operator: str = ""
                     models.update_vm_job(job_id, {
                         "status": status, "progress": 100,
                         "message": res.message, "finished_at": db.now_iso()})
+                    _vm_log("INFO" if res.success else "ERROR",
+                            "虚拟机%s%s：%s | %s" % (_mode_label,
+                                                     "完成" if res.success else "失败",
+                                                     _name, (res.message or "")[:300]),
+                            vm=vm, detail=res.message)
                     return
                 rp = models.get_vm_recovery_point(int(rp_id))
                 res = engine.restore(rp.get("artifact_path") or "",
@@ -366,10 +400,18 @@ def _start_job(vm_id: int, rp_id: int, mode: str, spec: dict, operator: str = ""
                 models.update_vm_job(job_id, dict({
                     "status": "ready" if res.success else "failed", "progress": 100,
                     "message": res.message, "finished_at": db.now_iso()}, **extra))
+                _vm_log("INFO" if res.success else "ERROR",
+                        "虚拟机%s%s：%s | %s" % (_mode_label,
+                                                 "完成" if res.success else "失败",
+                                                 _name, (res.message or "")[:300]),
+                        vm=vm, detail=res.message)
         except Exception as e:
+            msg = "作业异常: %s" % str(e)[:300]
             models.update_vm_job(job_id, {
-                "status": "failed", "message": "作业异常: %s" % str(e)[:300],
+                "status": "failed", "message": msg,
                 "finished_at": db.now_iso()})
+            _vm_log("ERROR", "虚拟机%s失败：%s | %s" % (_mode_label, _name, msg),
+                    vm=vm, detail=str(e))
 
     threading.Thread(target=_work, name="vm-job-%s" % job_id, daemon=True).start()
     return job_id

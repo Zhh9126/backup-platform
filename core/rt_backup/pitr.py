@@ -70,6 +70,19 @@ _T06_CDC_ENGINES = ("oracle", "kingbase", "dameng")
 # 用户/前端传入的「无时区」时间点（可选秒）——需补时区后再做字符串比较
 _NAIVE_TS_RE = re.compile(r"^\d{4}-\d{2}-\d{2}[T ]\d{2}:\d{2}(:\d{2})?$")
 
+# binlog 文件名里的序号（mysql-bin.000007 → 7），用于段排序与"基准之前"判定。
+# 直接用字符串比较在序号跨位数（.000009 vs .000010）时恰好成立，但一旦用户
+# 自定义了非零填充的 log-bin 前缀就会错，因此按数值比较。
+_BINLOG_NUM_RE = re.compile(r"(\d+)$")
+
+
+def _binlog_sort_key(name: str) -> Tuple[int, str]:
+    """binlog 文件排序键：有数字后缀按数字，否则按字符串兜底。"""
+    m = _BINLOG_NUM_RE.search(str(name or ""))
+    if m:
+        return (int(m.group(1)), str(name))
+    return (0, str(name))
+
 
 def normalize_ts(ts: str) -> str:
     """把目标时间点归一成与 recovery_journal.pit_at 相同的格式。
@@ -264,17 +277,19 @@ class PITRRestore:
     # ==================================================================
     def restore(self, task_id: int, target_ts: str = "", target: dict = None,
                 operator: str = "", dry_run: bool = False,
-                force: bool = False) -> dict:
+                force: bool = False, confirm_same_db: bool = False) -> dict:
         """串行执行同一任务的 PITR，避免并发覆盖同一目标库/目录。"""
         from core.operation_lease import operation_lease
         with operation_lease("rt-pitr:%s" % int(task_id), ttl=300) as ensure_owned:
-            result = self._restore_locked(task_id, target_ts, target, operator, dry_run, force)
+            result = self._restore_locked(task_id, target_ts, target, operator,
+                                          dry_run, force, confirm_same_db)
             ensure_owned()
             return result
 
     def _restore_locked(self, task_id: int, target_ts: str = "", target: dict = None,
                         operator: str = "", dry_run: bool = False,
-                        force: bool = False) -> dict:
+                        force: bool = False,
+                        confirm_same_db: bool = False) -> dict:
         """执行 PITR 恢复。
 
         Args:
@@ -319,8 +334,51 @@ class PITRRestore:
                     "duration_sec": round(time.time() - t0, 3),
                     "restore_id": restore_id}
 
-        # 仿真判定：演示模式 / demo 任务 / 链上存在仿真产物
+        # ---- 安全闸 1：未指定目标 = 原位覆盖，必须显式确认 ----
+        # 旧实现缺省把 target 回落到任务自身实例（pitr._target_conn），
+        # 客户端只传 task_id 就会**覆盖生产库**且无任何确认，与
+        # scheduler.run_restore_now 的同名确认闸口（confirm_same_db）不一致。
+        _tgt = target or {}
+        _explicit_target = any(str(_tgt.get(k) or "").strip() for k in
+                               ("db", "target_db", "target_dir", "host",
+                                "target_host"))
+        if plan.kind == KIND_DB_LOG and not _explicit_target and not confirm_same_db:
+            message = ("未指定恢复目标：本次会按源库名恢复到**源实例**（原位覆盖），"
+                       "现有数据将被改写且不可撤销。异名/异实例恢复请传 "
+                       "target={host,port,db}；确需原地覆盖请传 confirm_same_db=true。")
+            restore_id = self._record(task, plan, target, started_at,
+                                      ST_FAILED, message, operator)
+            self.logger.warning("[rt.pitr] task=%s %s", task_id, message)
+            return {"ok": False, "message": message, "plan": plan.to_dict(),
+                    "simulated": False, "need_confirm": True,
+                    "duration_sec": round(time.time() - t0, 3),
+                    "restore_id": restore_id}
+
+        # ---- 安全闸 2：恢复前自动预检（与常规恢复同一套闸门） ----
+        # CDC 恢复此前**完全绕过** backup_precheck（产物/sha256/工具/空间），
+        # 是唯一一条没有环境预检的恢复入口。
         sim_reason = self._simulate_reason(task, plan)
+        if not sim_reason:
+            _pf = self._precheck(plan, _tgt)
+            if _pf and not _pf.get("ok"):
+                _fails = [it.get("message", "") for it in _pf.get("items", [])
+                          if it.get("level") == "fail"]
+                message = ("恢复预检未通过，已拦截本次 CDC 恢复: "
+                           + "；".join(_fails)[:400])
+                restore_id = self._record(task, plan, target, started_at,
+                                          ST_FAILED, message, operator)
+                self.logger.warning("[rt.pitr] task=%s %s", task_id, message)
+                return {"ok": False, "message": message, "plan": plan.to_dict(),
+                        "simulated": False, "precheck": _pf,
+                        "duration_sec": round(time.time() - t0, 3),
+                        "restore_id": restore_id}
+            if _pf:
+                _warns = [it.get("message", "") for it in _pf.get("items", [])
+                          if it.get("level") == "warn"]
+                if _warns:
+                    self.logger.info("[rt.pitr] task=%s 预检风险提醒: %s",
+                                     task_id, "；".join(_warns)[:300])
+
         try:
             if sim_reason:
                 outcome = self._simulate(task, plan, target, sim_reason)
@@ -362,6 +420,48 @@ class PITRRestore:
             if k in outcome:
                 result[k] = outcome[k]
         return result
+
+    # ------------------------------------------------------------------
+    # 恢复前预检（复用常规恢复的同一套探测）
+    # ------------------------------------------------------------------
+    @staticmethod
+    def _precheck_enabled() -> bool:
+        """开关取自 system_config.restore_auto_precheck（默认开）。"""
+        try:
+            raw = db.get_system_config("restore_auto_precheck")
+        except Exception:                       # noqa: BLE001
+            return True
+        if raw is None or raw == "":
+            return True
+        return str(raw).strip().lower() in ("1", "true", "on", "yes")
+
+    def _precheck(self, plan: RestorePlan, target: dict) -> Optional[dict]:
+        """对链头全量产物做可恢复性预检；无记录/异常时返回 None（不阻断）。"""
+        if not self._precheck_enabled() or not plan.base_point:
+            return None
+        rec_id = int(getattr(plan.base_point, "record_id", 0) or 0)
+        if not rec_id:
+            return None
+        rec = db.query_one("SELECT * FROM backup_records WHERE id=?", (rec_id,))
+        if not rec:
+            return None
+        host_info = None
+        try:
+            tid = (target or {}).get("target_host_id")
+            if tid:
+                from core import ssh_hosts
+                host_info = ssh_hosts.get_host(int(tid), include_secret=True)
+        except Exception:                       # noqa: BLE001
+            host_info = None
+        target_db = str((target or {}).get("db")
+                        or (target or {}).get("target_db") or "").strip()
+        try:
+            from core import backup_precheck
+            return backup_precheck.precheck_restore(dict(rec), host_info,
+                                                    target_db or None)
+        except Exception as exc:                # noqa: BLE001
+            self.logger.warning("[rt.pitr] 恢复前预检执行异常（放行）: %s", exc)
+            return None
 
     # ------------------------------------------------------------------
     # 具体恢复路径
@@ -449,23 +549,26 @@ class PITRRestore:
                 "binlog_dir": log_dir,
             })
             # 多段逐文件回放：修复旧版只回放单个 binlog 文件的跨段缺口。
-            # 段序列按链序组装；基准全量位点所在段用 base pos 起始，其余段
-            # 从文件头 4 开始；最后一段用 stop_position 精确截断
-            # （--stop-datetime 由 restore_extras 并用兜底）。
-            segments = []
+            # 段序**必须按 binlog 文件序号**排（而不是入链顺序）：封存时刻
+            # 受轮转/手动触发影响，链序可能与真实日志顺序不一致，乱序回放
+            # 会把后发生的事务先应用，导致主键冲突/数据错乱。
             log_points = [p for p in plan.chain
                           if p.rp_kind == RP_DB_LOG and p.object_key]
+            log_points.sort(key=lambda p: _binlog_sort_key(p.binlog_file))
             base_file = (getattr(plan.base_point, "binlog_file", "") or "")
+            segments = []
             for idx, p in enumerate(log_points):
                 seg_file = (p.binlog_file or "")
-                if base_file and seg_file and seg_file < base_file:
+                if base_file and seg_file and _binlog_sort_key(seg_file) < \
+                        _binlog_sort_key(base_file):
                     continue  # 基准全量之前的段（内容已含在全量中）
                 start = 4
                 if base_file and seg_file == base_file \
                         and int(plan.base_point.binlog_pos or 0) > 4:
                     start = int(plan.base_point.binlog_pos)
                 stop = None
-                if idx == len(log_points) - 1 and plan.stop_binlog_file \
+                is_last = idx == len(log_points) - 1
+                if is_last and plan.stop_binlog_file \
                         and seg_file == plan.stop_binlog_file \
                         and int(plan.stop_binlog_pos or 0) > 4:
                     stop = int(plan.stop_binlog_pos)
@@ -473,6 +576,7 @@ class PITRRestore:
                                  "stop_pos": stop})
             if segments:
                 conn["segments"] = segments
+                conn["stop_datetime"] = plan.target_ts
             raw = restore_extras.mysql_pitr_restore(full_path, plan.target_ts, conn)
         elif engine_key in _PG_ENGINES:
             conn.setdefault("data_dir", target.get("data_dir") or "")
@@ -574,11 +678,11 @@ def build_plan(task_id: int, target_ts: str = "",
 
 def restore(task_id: int, target_ts: str = "", target: dict = None,
             operator: str = "", dry_run: bool = False,
-            force: bool = False) -> dict:
+            force: bool = False, confirm_same_db: bool = False) -> dict:
     """便捷入口：执行 PITR 恢复。"""
     return PITRRestore().restore(int(task_id), target_ts, target=target,
                                  operator=operator, dry_run=dry_run,
-                                 force=force)
+                                 force=force, confirm_same_db=confirm_same_db)
 
 
 def list_points(task_id: int, start: str = None, end: str = None,

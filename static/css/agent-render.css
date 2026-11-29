@@ -39,7 +39,7 @@
   margin: 8px 0;
   padding: 6px 10px;
   border-left: 3px solid #cbd5e1;
-  background: #f8fafc;
+  background: var(--page-bg);
   color: #475569;
   font-size: 13px;
   border-radius: 0 6px 6px 0;
@@ -58,7 +58,7 @@
 .ag-pre {
   margin: 8px 0;
   padding: 10px 12px;
-  background: #f8fafc;
+  background: var(--page-bg);
   border: 1px solid #e2e8f0;
   border-radius: 8px;
   font-size: 12.5px;
@@ -81,7 +81,7 @@
   border-radius: 8px;
   overflow: auto;
   max-height: 420px;
-  background: #fff;
+  background: var(--card-bg);
 }
 
 .ag-table {
@@ -93,7 +93,7 @@
   position: sticky;
   top: 0;
   z-index: 1;
-  background: #f1f5f9;
+  background: var(--page-bg);
   color: #475569;
   font-weight: 600;
   font-size: 12.5px;
@@ -106,7 +106,7 @@
   border-color: #eef2f6 !important;
   vertical-align: middle;
 }
-.ag-table > tbody > tr:hover > td { background: #f8fafc; }
+.ag-table > tbody > tr:hover > td { background: var(--page-bg); }
 .ag-td-num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .ag-td-status { white-space: nowrap; }
 
@@ -123,10 +123,10 @@
 .ag-badge-success { color: #15803d; background: #dcfce7; }
 .ag-badge-failed  { color: #b91c1c; background: #fee2e2; }
 .ag-badge-running { color: #1d4ed8; background: #dbeafe; }
-.ag-badge-pending { color: #475569; background: #f1f5f9; }
-.ag-badge-never   { color: #64748b; background: #f1f5f9; }
+.ag-badge-pending { color: #475569; background: var(--page-bg); }
+.ag-badge-never   { color: #64748b; background: var(--page-bg); }
 .ag-badge-warn    { color: #b45309; background: #fef3c7; }
-.ag-badge-skip    { color: #64748b; background: #f1f5f9; }
+.ag-badge-skip    { color: #64748b; background: var(--page-bg); }
 .ag-badge-high    { color: #b91c1c; background: #fee2e2; }
 .ag-badge-medium  { color: #b45309; background: #fef3c7; }
 .ag-badge-low     { color: #15803d; background: #dcfce7; }
@@ -138,7 +138,7 @@
   border: 1px solid #e2e8f0;
   border-left: 3px solid #cbd5e1;
   border-radius: 8px;
-  background: #fff;
+  background: var(--card-bg);
   overflow: hidden;
 }
 .ag-step-success { border-left-color: #22c55e; }
@@ -156,7 +156,7 @@
   color: #334155;
 }
 .ag-step > summary::-webkit-details-marker { display: none; }
-.ag-step > summary:hover { background: #f8fafc; }
+.ag-step > summary:hover { background: var(--page-bg); }
 
 .ag-step-ico { color: #0D9488; font-size: 14px; }
 .ag-step-label { font-weight: 600; color: #1E293B; white-space: nowrap; }
@@ -214,7 +214,7 @@
   padding: 4px 10px;
   border: 1px solid #e2e8f0;
   border-radius: 999px;
-  background: #fff;
+  background: var(--card-bg);
   color: #334155;
   font-size: 12.5px;
   line-height: 1.5;
@@ -233,14 +233,14 @@
 .ag-cand-st {
   padding: 0 6px;
   border-radius: 999px;
-  background: #f1f5f9;
+  background: var(--page-bg);
   color: #64748b;
   font-size: 11px;
 }
 .ag-cand-st-success { background: #dcfce7; color: #15803d; }
 .ag-cand-st-failed { background: #fee2e2; color: #b91c1c; }
 .ag-cand-st-warn { background: #fef3c7; color: #b45309; }
-.ag-cand-st-never { background: #f1f5f9; color: #64748b; }
+.ag-cand-st-never { background: var(--page-bg); color: #64748b; }
 
 /* ---------- 窄屏适配 ---------- */
 @media (max-width: 768px) {

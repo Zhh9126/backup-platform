@@ -2,6 +2,7 @@
 """备份任务巡检 API：触发巡检、查询巡检记录、导出、调度。"""
 import json
 from collections import Counter
+import config
 from flask import request, jsonify, Response
 
 from auth import login_required
@@ -102,8 +103,16 @@ def export_inspection_records():
     fmt = (request.args.get("format") or "csv").lower()
     rows = models.list_inspections(limit=5000)
     headers = ["ID", "任务ID", "任务名", "类型", "巡检时间", "结果", "详情", "触发方式"]
-    table = [[r.get("id"), r.get("task_id"), r.get("task_name"), r.get("db_type"),
-              r.get("started_at"), r.get("status"), r.get("detail"), r.get("triggered_by")]
+    # 类型/结果/触发方式都转中文：导出件是给客户看的，不能出现 object_storage 这类原始 key
+    _result_names = {"pass": "正常", "warn": "警告", "fail": "异常"}
+    _trig_names = {"manual": "手动", "schedule": "定时", "api": "接口",
+                   "batch": "批量", "agent": "Agent"}
+    table = [[r.get("id"), r.get("task_id"), r.get("task_name"),
+              config.DB_DISPLAY_NAMES.get(r.get("db_type"), r.get("db_type")),
+              r.get("started_at"),
+              _result_names.get(r.get("status"), r.get("status")),
+              r.get("detail"),
+              _trig_names.get(r.get("triggered_by"), r.get("triggered_by"))]
              for r in rows]
     # 汇总
     status_count = Counter((r.get("status") or "") for r in rows)

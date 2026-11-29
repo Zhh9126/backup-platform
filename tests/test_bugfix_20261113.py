@@ -23,12 +23,18 @@
 10. 同步通道（run_task_now 非 file 分支）完全没有进程内去重，手动连点
     或手动与调度撞车会并发跑同一任务、覆盖同一产物。
 """
+import atexit
 import os
+import shutil
 import sys
 import tempfile
 
 # ---------------- 0. 隔离运行：临时元数据库 + 临时备份根目录 ----------------
-_TMP = os.path.join(tempfile.mkdtemp(prefix="bp_bugfix1113_"), "work")
+# 2026-11-28：此前 module 级 mkdtemp 从不清理，每跑一次就在 /tmp 留一个
+# bp_bugfix1113_* 目录（实测积了 25 个），小磁盘机器上属于测试泄漏。
+_TMP_ROOT = tempfile.mkdtemp(prefix="bp_bugfix1113_")
+atexit.register(shutil.rmtree, _TMP_ROOT, True)
+_TMP = os.path.join(_TMP_ROOT, "work")
 _MODULE_DB = os.path.join(_TMP, "instance", "meta.db")
 os.makedirs(os.path.dirname(_MODULE_DB), exist_ok=True)
 os.environ["META_DB_PATH"] = _MODULE_DB

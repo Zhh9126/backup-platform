@@ -110,8 +110,14 @@ class JDBCLogicalEngine(BackupEngine):
         return jaydebeapi.connect(drv_cls, url, [user, pw], jars=str(jar))
 
     def _tables(self, conn) -> list:
-        """用户指定 tables 优先；否则列出当前库可见表（schema.table）。"""
-        want = self.extra.get("jdbc_tables") or []
+        """用户指定表优先；否则列出**当前库**的表（schema.table，已去重）。
+
+        2026-11-27 真机暴露两处：①这里原来只认 ``jdbc_tables``，上层配置的
+        ``tables`` 被静默忽略；②``getTables(None, None, "%")`` 会把整个实例
+        所有库的同名表都列出来（实测 MySQL 一个库 3 张表被展开成 34 条），
+        既重复导出又把跨库同名表混在一起（恢复时互相覆盖）。
+        """
+        want = (self.extra.get("jdbc_tables") or self.extra.get("tables") or [])
         if isinstance(want, str):
             want = [x.strip() for x in want.split(",") if x.strip()]
         if want:
@@ -120,14 +126,19 @@ class JDBCLogicalEngine(BackupEngine):
         try:
             md = getattr(conn, "jconn", None) or conn._connection
             meta = md.getMetaData()
-            out = []
-            rs = meta.getTables(None, None, "%", ["TABLE", "BASE TABLE"])
+            catalog = str(self.task.get("db_name") or "").strip() or None
+            out, seen = [], set()
+            rs = meta.getTables(catalog, None, "%", ["TABLE", "BASE TABLE"])
             while rs.next():
                 schema = rs.getString("TABLE_SCHEM") or ""
                 name = rs.getString("TABLE_NAME") or ""
                 if not name:
                     continue
-                out.append(("%s.%s" % (schema, name)) if schema else name)
+                full = ("%s.%s" % (schema, name)) if schema else name
+                if full in seen:
+                    continue
+                seen.add(full)
+                out.append(full)
             rs.close()
             return out
         finally:
@@ -149,6 +160,7 @@ class JDBCLogicalEngine(BackupEngine):
         fetch = int(self.extra.get("jdbc_fetch_size") or 5000)
         tables = []
         rows_total = 0
+        exported, skipped, partial = [], [], []
         try:
             tables = self._tables(conn)
             if not tables:
@@ -163,27 +175,47 @@ class JDBCLogicalEngine(BackupEngine):
                 try:
                     for tname in tables:
                         ddl, cols, jtypes = self._table_ddl(conn, tname), *self._table_meta(conn, tname)[1:]
+                        # 先确认能读，再落表定义。2026-11-27 DM7 现场：系统表
+                        # SYSDBA.SYSALERTHISTORIES 在 all_tables 里有登记但不可查询；
+                        # 旧逻辑「先写 table 行再 SELECT」既让整包直接失败，又会把
+                        # 它写成「建表成功但 0 行」——恢复端看不出数据是丢了还是空。
+                        try:
+                            cur.execute("SELECT * FROM %s" % tname)
+                        except Exception as e:                    # noqa: BLE001
+                            skipped.append("%s（%s）" % (tname, str(e)[:120]))
+                            continue
                         f.write(json.dumps({"type": "table", "name": tname,
                                             "ddl": ddl, "columns": cols,
                                             "jdbc_types": jtypes},
                                            ensure_ascii=False) + "\n")
+                        exported.append(tname)
+                        rows_before = rows_total
                         try:
-                            cur.execute("SELECT * FROM %s" % tname)
-                        except Exception as e:
-                            return BackupResult(
-                                False, BackupStatus.FAILED,
-                                backup_path=out_path,
-                                message="读取表 %s 失败: %s" % (tname, str(e)[:200]))
-                        while True:
-                            batch = cur.fetchmany(fetch)
-                            if not batch:
-                                break
-                            for row in batch:
-                                vals = [self._encode_value(v) for v in row]
-                                f.write(json.dumps({"type": "row", "table": tname,
-                                                    "values": vals},
-                                                   ensure_ascii=False) + "\n")
-                                rows_total += 1
+                            while True:
+                                batch = cur.fetchmany(fetch)
+                                if not batch:
+                                    break
+                                for row in batch:
+                                    vals = [self._encode_value(v) for v in row]
+                                    f.write(json.dumps({"type": "row", "table": tname,
+                                                        "values": vals},
+                                                       ensure_ascii=False) + "\n")
+                                    rows_total += 1
+                        except Exception as e:                    # noqa: BLE001
+                            # 已写入部分行：如实记为「数据不完整」，不假装是完整表
+                            partial.append("%s（已写 %d 行后中断：%s）"
+                                           % (tname, rows_total - rows_before,
+                                              str(e)[:100]))
+                    if skipped or partial:
+                        payload = {"type": "summary", "tables": len(exported),
+                                   "rows": rows_total,
+                                   "skipped": skipped[:200],
+                                   "partial": partial[:200]}
+                        if len(skipped) > 200 or len(partial) > 200:
+                            # 整实例导出时不可读对象可能上百条，产物里要留痕
+                            # 但不能无限膨胀
+                            payload["truncated"] = True
+                        f.write(json.dumps(payload, ensure_ascii=False) + "\n")
                 finally:
                     try:
                         cur.close()
@@ -198,11 +230,44 @@ class JDBCLogicalEngine(BackupEngine):
             except Exception:
                 pass
         size = os.path.getsize(out_path) if os.path.isfile(out_path) else 0
+        notes = []
+        if skipped:
+            notes.append("跳过 %d 张不可读表（%s）"
+                         % (len(skipped), "；".join(skipped[:3])))
+        if partial:
+            notes.append("%d 张表数据不完整（%s）"
+                         % (len(partial), "；".join(partial[:2])))
+        detail = "\n".join(skipped + partial)[:4000]
+        if notes and self._strict_tables():
+            return BackupResult(
+                False, BackupStatus.FAILED, backup_path=out_path, size_bytes=size,
+                message="JDBC 逻辑备份不完整：%s" % "；".join(notes),
+                detail_log=detail)
+        msg = ("JDBC 逻辑备份成功：%d 张表 / %d 行 / %.1f KB（%s 驱动）"
+               % (len(exported), rows_total, size / 1024.0, self._driver_type()))
+        if notes:
+            msg += "；注意：%s（明细见产物 summary 行）" % "；".join(notes)
+        scope_note = self._scope_note()
+        if scope_note:
+            msg += "；" + scope_note
         return BackupResult(
             True, BackupStatus.SUCCESS, backup_path=out_path, size_bytes=size,
             original_size_bytes=size, duration_sec=round(time.time() - started, 2),
-            message="JDBC 逻辑备份成功：%d 张表 / %d 行 / %.1f KB（%s 驱动）"
-                    % (len(tables), rows_total, size / 1024.0, self._driver_type()))
+            message=msg, detail_log=detail)
+
+    def _scope_note(self) -> str:
+        """备份范围补充说明（子类如达梦用它报告被排除的系统表数量）。"""
+        return ""
+
+    def _strict_tables(self) -> bool:
+        """表读取失败是否直接判备份失败。
+
+        默认 False：一张不可读的系统表/坏对象不该让整库永远备份不了（DM7
+        ``SYSALERTHISTORIES`` 就是这个坑）。严格场景可在任务高级选项里设
+        ``jdbc_strict_tables=true``，任何跳过都判失败。
+        """
+        v = (self.extra or {}).get("jdbc_strict_tables")
+        return str(v).strip().lower() in ("1", "true", "yes", "on")
 
     def _encode_value(self, v):
         """单值编码钩子：默认走通用 ``_encode``，子类可覆盖（如 Clob 取值）。"""

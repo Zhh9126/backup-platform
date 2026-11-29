@@ -73,6 +73,36 @@ def meta():
     return jsonify(build_meta())
 
 
+@api_bp.route("/system/storage-safety", methods=["GET"])
+@login_required
+def storage_safety_status():
+    """备份落点持久化评估：容器未挂卷（critical/warning）+ 迁移候选目录。
+
+    2026-11-27 现场：备份写在容器可写层，重建容器即全丢，旧实现只在日志文件
+    里打一行 warning。这里给出可评估结论 + 可一键迁移的候选目录。
+    """
+    from core import storage_safety
+    try:
+        info = storage_safety.assess()
+        return jsonify({"success": True, **info})
+    except Exception as e:                           # noqa: BLE001
+        return jsonify({"success": False, "error": str(e)[:300]}), 500
+
+
+@api_bp.route("/system/storage-safety/migrate", methods=["POST"])
+@permission_required("security.manage")
+def storage_safety_migrate():
+    """把备份根目录切到已挂载目录，并（默认）搬移既有产物。"""
+    from core import storage_safety
+    b = request.get_json(silent=True) or {}
+    try:
+        res = storage_safety.migrate(b.get("target_root"),
+                                     move=bool(b.get("move", True)))
+        return jsonify({"success": True, **res})
+    except (TypeError, ValueError, OSError) as e:
+        return jsonify({"success": False, "error": str(e)[:300]}), 400
+
+
 @api_bp.route("/path-info", methods=["GET"])
 @login_required
 def path_info():
@@ -207,7 +237,15 @@ def _dashboard_payload():
     status_counter = Counter(r["status"] for r in records)
     db_counter = Counter(t["db_type"] for t in tasks)
     total_size = sum((r.get("size_bytes") or 0) for r in records)
-    db_task_count = sum(1 for t in tasks if t.get("db_type") != "file")
+    # 口径与授权/配额一致（config.NON_DATABASE_BACKUP_TYPES）：
+    # 文件级产物（file/NAS/Docker/K8s/SAN）与对象存储都不属于「数据库备份任务」，
+    # 此前只排除 file，导致 NAS/容器/LAN-Free 任务被算进数据库任务卡。
+    def _is_db_task(t):
+        return (t.get("db_type") or "") not in config.NON_DATABASE_BACKUP_TYPES
+
+    db_task_count = sum(1 for t in tasks if _is_db_task(t))
+    # 「文件备份任务」卡点击下钻到 /file_backup（该页只列 db_type=file），
+    # 计数必须与目标页一致；其它文件级类型（NAS/容器/LAN-Free）各有独立入口。
     file_task_count = sum(1 for t in tasks if t.get("db_type") == "file")
     total_size_gb = round(total_size / (1024 ** 3), 2)
     # ---- 运营态势指标（保护/RPO/趋势/风险/容量/实时/告警） ----
@@ -992,7 +1030,10 @@ def _insights(tasks, records, total_size):
     try:
         obj, inst = {}, {}
         for t in tasks:
-            if (t.get("db_type") or "") == "file":
+            # 覆盖率只统计「数据库实例/库」对象：非数据库负载（文件/NAS/容器/
+            # 对象存储/LAN-Free）没有库名概念，混进来会把桶名、目录路径当成
+            # 「库」计入保护对象，虚高覆盖率。
+            if (t.get("db_type") or "") in config.NON_DATABASE_BACKUP_TYPES:
                 continue
             host = (t.get("host") or "-").strip() or "-"
             dbn = (t.get("db_name") or "-").strip() or "-"

@@ -478,7 +478,7 @@
         T("剧本只生成不执行，需在「恢复剧本」页发起并逐步审批"))) return;
     BKP.api("POST", "/api/dr/switch-runs/" + rid + "/compensation/runbook", {})
       .then(function (r) {
-        BKP.toast(T("处置剧本已生成") + " #" + r.runbook_id, "success", 6000);
+        BKP.toast(T("处置剧本已生成") + "（剧本 " + r.runbook_id + "）", "success", 6000);
         window.location.href = "/runbook";
       })
       .catch(function (e) {

@@ -148,6 +148,11 @@ def _connect_dameng(host: str, port: int, user: str, password: str,
 
 class DamengSourceReader(SourceReader):
     def connect(self) -> Any:
+        from . import jdbc_bridge
+        # 数据通道：默认 JDBC（平台内置驱动，目标端零安装）；
+        # SYNC_DB_TRANSPORT=native / flink_config.db_transport 可回退原生驱动
+        if jdbc_bridge.enabled(self.config):
+            return jdbc_bridge.connect(self.config, "src")
         cfg = self.config
         return _connect_dameng(cfg.src_host, config.resolve_port(cfg.src_db_type, cfg.src_port),
                                cfg.src_username, cfg.src_password,
@@ -298,6 +303,11 @@ class DamengSinkWriter(SinkWriter):
     _charset_factor = 3
 
     def connect(self) -> Any:
+        from . import jdbc_bridge
+        # 数据通道：默认 JDBC（平台内置驱动，目标端零安装）；
+        # SYNC_DB_TRANSPORT=native / flink_config.db_transport 可回退原生驱动
+        if jdbc_bridge.enabled(self.config):
+            return jdbc_bridge.connect(self.config, "tgt")
         cfg = self.config
         return _connect_dameng(cfg.tgt_host, config.resolve_port(cfg.tgt_db_type, cfg.tgt_port),
                                cfg.tgt_username, cfg.tgt_password,
@@ -512,6 +522,8 @@ class DamengSinkWriter(SinkWriter):
                 return f"DECIMAL({c.numeric_precision or 18},{c.numeric_scale or 0})"
             return sug
         # 其他
+        self._warn_type(col, "VARCHAR(4000)",
+                        "源类型无已知达梦映射，已降级为 VARCHAR(4000)（可能截断）")
         return "VARCHAR(4000)"
 
     def prepare_table(self, conn: Any, columns: List[ColumnMeta]) -> None:

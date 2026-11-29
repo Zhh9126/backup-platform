@@ -69,11 +69,21 @@ def test_ops_group_contains_monitoring_items():
 
 
 def test_storage_group_still_intact():
+    """存储管理组 = 介质与落点（2026-11-28 对齐当前产品口径）。
+
+    「对象存储备份」「NAS 备份」属于备份对象，已在「备份管理」组里作为一级入口；
+    存储组只放介质/落点配置（存储池、介质总览、磁带库、FTP/NFS/外挂）。
+    原断言仍要求对象存储与 NAS 在存储组内，属过期断言。
+    """
     html = _html()
     sub = _sub_block(html, "storageNavSub")
-    for href in ("/storage", "/object_storage", "/tape", "/synology",
+    for href in ("/storage", "/tape", "/storage-media",
                  "/storage?kind=ftp", "/storage?kind=nfs", "/storage?kind=mount"):
         assert 'href="%s"' % href in sub, f"{href} 丢失"
+    backup_group = html.split("备份管理", 1)[1].split('id="storageNavParent"', 1)[0]
+    for href in ("/object_storage", "/synology"):
+        assert 'href="%s"' % href in backup_group, f"{href} 应在备份管理组"
+        assert 'href="%s"' % href not in sub, f"{href} 不应重复出现在存储组"
 
 
 def test_logout_remains_top_level():

@@ -41,6 +41,63 @@ DRIVERS_DIR = Path(__file__).resolve().parent.parent / "drivers"
 
 # db_type -> JDBC 驱动配置（jar / 驱动类 / URL 模板 / 探活 SQL / 拉库 SQL）
 DRIVER_CONFIG = {
+    # ---- 2026-11-28 长尾库扩充（对齐 ZBackup / 鼎甲清单）----
+    # 说明：jar 名与驱动类取自各家官方文档；**未装 jar 时连接会明确报
+    # 「驱动缺失」，不会静默失败**。URL 模板里的 {host}/{port}/{db} 由
+    # core.jdbc 统一替换。
+    "gbase": {
+        "jar": "gbase-connector-java-8.3.81.53.jar",
+        "class": "com.gbase.jdbc.Driver",
+        "url": "jdbc:gbase://{host}:{port}/{db}?useSSL=false"
+               "&connectTimeout=8000&socketTimeout=15000",
+        "probe": "SELECT 1",
+        "list_sql": "SHOW DATABASES",
+        "filter": ("information_schema", "performance_schema", "gbase", "sys"),
+    },
+    "sap_hana": {
+        "jar": "ngdbc-2.19.16.jar",
+        "class": "com.sap.db.jdbc.Driver",
+        "url": "jdbc:sap://{host}:{port}/?databaseName={db}&reconnect=true",
+        "probe": "SELECT 1 FROM DUMMY",
+    },
+    "informix": {
+        "jar": "ifxjdbc-15.0.0.1.jar",
+        "class": "com.informix.jdbc.IfxDriver",
+        "url": "jdbc:informix-sqli://{host}:{port}/{db}:INFORMIXSERVER=informix",
+        "probe": "SELECT 1 FROM systables WHERE tabid=1",
+    },
+    "cache": {
+        "jar": "cache-jdbc-2.0.0.jar",
+        "class": "com.intersys.jdbc.CacheDriver",
+        "url": "jdbc:Cache://{host}:{port}/{db}",
+        "probe": "SELECT 1",
+    },
+    "shentong": {
+        "jar": "oscarJDBC16.jar",
+        "class": "com.oscar.Driver",
+        "url": "jdbc:oscar://{host}:{port}/{db}",
+        "probe": "SELECT 1",
+    },
+    "sinodb": {
+        "jar": "sinodb-jdbc-1.0.jar",
+        "class": "com.sinodb.jdbc.Driver",
+        "url": "jdbc:sinodb-sqli://{host}:{port}/{db}",
+        "probe": "SELECT 1 FROM systables WHERE tabid=1",
+    },
+    "kbase": {
+        "jar": "kbase-jdbc-1.0.jar",
+        "class": "com.kbase.jdbc.Driver",
+        "url": "jdbc:kbase://{host}:{port}/{db}",
+        "probe": "SELECT 1",
+    },
+    "hive": {
+        "jar": "hive-jdbc-standalone-3.1.3.jar",
+        "class": "org.apache.hive.jdbc.HiveDriver",
+        "url": "jdbc:hive2://{host}:{port}/{db}",
+        "probe": "SELECT 1",
+        "list_sql": "SHOW DATABASES",
+        "filter": ("default",),
+    },
     "mysql": {
         "jar": "mysql-connector-j-8.4.0.jar",
         "class": "com.mysql.cj.jdbc.Driver",
@@ -186,6 +243,26 @@ DRIVER_CONFIG = {
         "probe": "SELECT 1",
         "list_sql": "SELECT datname FROM pg_database WHERE datistemplate = false ORDER BY 1",
         "filter": (),
+    },
+    # 优炫 UXDB / TiDB：插件早已注册（PG/MySQL 协议），但 JDBC 侧只有页面注册模板、
+    # 没有内置 jar → 一旦切到 JDBC 数据通道就连不上。这里用同族驱动补齐。
+    "uxdb": {
+        "jar": "postgresql-42.7.5.jar",
+        "class": "org.postgresql.Driver",
+        "url": "jdbc:postgresql://{host}:{port}/{db}?connectTimeout=8&socketTimeout=15",
+        "probe": "SELECT 1",
+        "list_sql": "SELECT datname FROM pg_database WHERE datistemplate = false ORDER BY 1",
+        "filter": (),
+    },
+    "tidb": {
+        "jar": "mysql-connector-j-8.4.0.jar",
+        "class": "com.mysql.cj.jdbc.Driver",
+        "url": "jdbc:mysql://{host}:{port}/{db}?useSSL=false&allowPublicKeyRetrieval=true"
+               "&serverTimezone=Asia/Shanghai&useUnicode=true&characterEncoding=utf8"
+               "&connectTimeout=8000&socketTimeout=15000",
+        "probe": "SELECT 1",
+        "list_sql": "SHOW DATABASES",
+        "filter": ("information_schema", "performance_schema", "mysql", "sys"),
     },
     "vastbase": {
         "jar": "postgresql-42.7.5.jar",
@@ -793,9 +870,32 @@ def _ensure_jvm():
         # 顶层 = 数据库驱动 jar（>100KB 防损坏/错误页）；drivers/jdbc/ = 依赖库
         # （jackson/httpclient/slf4j 等，小文件用 >10KB 防损坏），随 classpath 一起加载，
         # 且不进驱动管理页列表（页面只展示数据库驱动，避免噪音行）。
-        jars = [str(p) for p in DRIVERS_DIR.glob("*.jar") if p.stat().st_size > 100000]
+        _core_jars = [p for p in DRIVERS_DIR.glob("*.jar") if p.stat().st_size > 100000]
+        # 同名类冲突：opengauss-jdbc 这个定制包把驱动放在 org/postgresql/Driver.class，
+        # 与官方 postgresql-*.jar 完全同名。classpath 先者胜 → 之前一直加载 openGauss
+        # 驱动去连原生 PG：它会发非法协议小版本(3.51)并查 openGauss 专有列
+        # datcompatibility，报 "Protocol error. Session setup failed."（真机复现）。
+        # 用 AIDBM_JDBC_PROFILE=opengauss 可反转为 openGauss 优先（两者互斥，需按部署选）。
+        _profile = (os.environ.get("AIDBM_JDBC_PROFILE") or "postgresql").strip().lower()
+
+        def _jar_rank(p) -> int:
+            n = p.name.lower()
+            if _profile.startswith("opengauss"):
+                return 0 if "opengauss" in n else 1
+            # 默认：官方 PG 驱动优先，openGauss 包靠后（避免遮蔽）
+            if n.startswith("postgresql"):
+                return 0
+            if "opengauss" in n:
+                return 2
+            return 1
+
+        _core_jars.sort(key=lambda p: (_jar_rank(p), p.name))
+        jars = [str(p) for p in _core_jars]
+        # 依赖库阈值 2000：SCRAM 认证必需 saslprep-1.1.jar 只有 3.8KB，
+        # 用 10KB 阈值会把它漏掉 → PG 10+（默认 scram-sha-256）JDBC 报
+        # "Protocol error. Session setup failed."，平台却显示驱动齐全。
         jars += [str(p) for p in (DRIVERS_DIR / "jdbc").glob("*.jar")
-                 if p.stat().st_size > 10000]
+                 if p.stat().st_size > 2000]
         if not jars:
             raise RuntimeError(f"drivers/ 目录下未发现 JDBC 驱动 jar：{DRIVERS_DIR}")
         import jpype

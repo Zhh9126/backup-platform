@@ -1,8 +1,8 @@
 {% extends "base.html" %}
 {% block content %}
 <div class="page-header">
-  <h4 class="page-title"><i class="bi bi-shield-exclamation"></i> 防勒索保护</h4>
-  <p class="text-muted mb-0">检测 → 保护 → 响应 → 可观测：自动安全检测、保留锁定、恢复安全门、最后可信恢复点</p>
+  <h4 class="page-title"><i class="bi bi-shield-exclamation"></i> 数据安全</h4>
+  <p class="text-muted mb-0"><b>平台级防线</b>：对所有任务、所有备份、所有恢复入口自动生效 —— 备份后检测 → 可疑隔离 → 保留锁定 → 恢复安全门 → 每任务最后一个可信恢复点 → 产物不可变</p>
 </div>
 
 <div class="alert alert-info py-2 small">
@@ -13,6 +13,15 @@
 
 <div id="rwNotice" class="alert d-none py-2 small"></div>
 <div class="row g-3 mb-3" id="rwKpi"></div>
+
+<div class="page-card mb-3 py-2 px-3 d-flex flex-wrap align-items-center gap-3 small">
+  <span class="fw-semibold"><i class="bi bi-diagram-3"></i> 平台级生效范围</span>
+  <span>任务 <b id="rwScopeTasks">-</b></span>
+  <span>备份记录 <b id="rwScopeRecords">-</b></span>
+  <span>已自动检测 <b id="rwScopeScanned">-</b>（<b id="rwScopePct">-</b>%）</span>
+  <span>最近检测 <b id="rwScopeLast">-</b></span>
+  <span id="rwScopeGates" class="text-muted"></span>
+</div>
 
 <div class="row g-3">
   <div class="col-lg-7">
@@ -57,5 +66,5 @@
 </div>
 {% endblock %}
 {% block scripts %}
-<script src="/static/js/ransomware.js?v=2026111107"></script>
+<script src="/static/js/ransomware.js?v=2026112914"></script>
 {% endblock %}

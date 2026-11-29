@@ -1,0 +1,117 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="toolbar">
+  <div>
+    <div class="page-title" data-i18n="SQL 导出">SQL 导出</div>
+    <div class="page-sub" data-i18n="平台侧直连导出：服务端游标分批取数，内存只与批大小有关，可导出远超内存的结果集（只读，单条 SELECT/WITH）">平台侧直连导出：服务端游标分批取数，内存只与批大小有关，可导出远超内存的结果集（只读，单条 SELECT/WITH）</div>
+  </div>
+  <button class="btn btn-outline-secondary btn-sm" id="seRefresh" data-i18n="刷新列表">刷新列表</button>
+</div>
+
+<div class="alert alert-info py-2 small" role="alert">
+  <i class="bi bi-info-circle"></i>
+  <span data-i18n="本页功能已并入「数据价值挖掘 → SQL 导出」标签页，此处保留仅为兼容旧书签/直链。">本页功能已并入「数据价值挖掘 → SQL 导出」标签页，此处保留仅为兼容旧书签/直链。</span>
+</div>
+
+<div class="page-card p-3 mb-3">
+  <h6 class="mb-3" data-i18n="1. 连接来源">1. 连接来源</h6>
+  <div class="row g-2">
+    <div class="col-md-3"><label class="form-label" data-i18n="来源">来源</label>
+      <select class="form-select" id="seSource">
+        <option value="task" data-i18n="从备份任务带入">从备份任务带入</option>
+        <option value="manual" data-i18n="手工填写连接">手工填写连接</option>
+      </select></div>
+    <div class="col-md-5" id="seTaskWrap"><label class="form-label" data-i18n="备份任务">备份任务</label>
+      <select class="form-select" id="seTask"><option value="" data-i18n="请选择任务">请选择任务</option></select></div>
+    <div class="col-md-4 d-flex align-items-end">
+      <div class="form-text" data-i18n="选择任务会复用其连接参数（含密码），无需重复输入。">选择任务会复用其连接参数（含密码），无需重复输入。</div>
+    </div>
+  </div>
+  <div class="row g-2 mt-1" id="seManualFields">
+    <div class="col-md-2"><label class="form-label" data-i18n="库型">库型</label>
+      <select class="form-select" id="seDbType"></select></div>
+    <div class="col-md-3"><label class="form-label" data-i18n="主机">主机</label>
+      <input class="form-control" id="seHost" placeholder="127.0.0.1"></div>
+    <div class="col-md-1"><label class="form-label" data-i18n="端口">端口</label>
+      <input class="form-control" id="sePort" type="number"></div>
+    <div class="col-md-2"><label class="form-label" data-i18n="库 / 实例">库 / 实例</label>
+      <input class="form-control" id="seDb" placeholder="可选"></div>
+    <div class="col-md-2"><label class="form-label" data-i18n="用户名">用户名</label>
+      <input class="form-control" id="seUser"></div>
+    <div class="col-md-2"><label class="form-label" data-i18n="密码">密码</label>
+      <input class="form-control" id="sePass" type="password" autocomplete="off"></div>
+  </div>
+</div>
+
+<div class="page-card p-3 mb-3">
+  <h6 class="mb-3" data-i18n="2. 导出内容">2. 导出内容</h6>
+  <div class="row g-2 mb-2">
+    <div class="col-md-3"><label class="form-label" data-i18n="导出方式">导出方式</label>
+      <select class="form-select" id="seMode">
+        <option value="sql" data-i18n="自定义 SQL（只读）">自定义 SQL（只读）</option>
+        <option value="table" data-i18n="整表导出">整表导出</option>
+      </select></div>
+    <div class="col-md-2"><label class="form-label" data-i18n="格式">格式</label>
+      <select class="form-select" id="seFmt">
+        <option value="csv">CSV</option>
+        <option value="tsv">TSV</option>
+        <option value="sql" data-i18n="SQL（INSERT 语句，需填表名）">SQL（INSERT 语句，需填表名）</option>
+      </select></div>
+    <div class="col-md-2"><label class="form-label" data-i18n="批大小（行/批）">批大小（行/批）</label>
+      <input class="form-control" id="seBatch" type="number" value="1000" min="1" max="20000"></div>
+    <div class="col-md-2"><label class="form-label" data-i18n="最大行数（0=不限）">最大行数（0=不限）</label>
+      <input class="form-control" id="seMaxRows" type="number" value="0" min="0"></div>
+    <div class="col-md-3 d-flex align-items-end"><div class="form-check">
+      <input class="form-check-input" type="checkbox" id="seCompress" checked>
+      <label class="form-check-label" data-i18n="gzip 压缩产物">gzip 压缩产物</label></div></div>
+  </div>
+  <div id="seSqlWrap">
+    <label class="form-label" data-i18n="SQL（单条只读查询）">SQL（单条只读查询）</label>
+    <textarea class="form-control font-monospace" id="seSql" rows="5" placeholder="SELECT * FROM t_order WHERE created_at >= '2026-01-01'"></textarea>
+    <div class="form-text" data-i18n="只允许 SELECT / WITH / SHOW / DESCRIBE / EXPLAIN，拒绝多语句与任何写操作。">只允许 SELECT / WITH / SHOW / DESCRIBE / EXPLAIN，拒绝多语句与任何写操作。</div>
+  </div>
+  <div class="row g-2 mt-1">
+    <div class="col-md-3"><label class="form-label" data-i18n="表名（整表导出 / INSERT 目标表）">表名（整表导出 / INSERT 目标表）</label>
+      <input class="form-control" id="seTable" placeholder="t_order">
+      <div class="form-text" data-i18n="整表导出必填；格式选 SQL 时也必填（决定 INSERT INTO 哪张表）。">整表导出必填；格式选 SQL 时也必填（决定 INSERT INTO 哪张表）。</div></div>
+    <div class="col-md-9" id="seTableWrap" style="display:none">
+      <div class="row g-2">
+        <div class="col-md-3"><label class="form-label" data-i18n="Schema（可选）">Schema（可选）</label>
+          <input class="form-control" id="seSchema"></div>
+        <div class="col-md-5"><label class="form-label" data-i18n="WHERE 条件（可选）">WHERE 条件（可选）</label>
+          <input class="form-control" id="seWhere" placeholder="id > 1000"></div>
+        <div class="col-md-4"><label class="form-label" data-i18n="列（逗号分隔，可空）">列（逗号分隔，可空）</label>
+          <input class="form-control" id="seColumns" placeholder="id,name,amount"></div>
+      </div>
+    </div>
+  </div>
+  <div class="mt-3">
+    <button class="btn btn-primary" id="seRun"><i class="bi bi-play-circle me-1"></i><span data-i18n="开始导出">开始导出</span></button>
+    <span class="text-muted small ms-2" id="seHint"></span>
+  </div>
+</div>
+
+<div class="page-card p-3 mb-3" id="seResultCard" style="display:none">
+  <h6 class="mb-2" data-i18n="导出结果">导出结果</h6>
+  <div id="seResult"></div>
+</div>
+
+<div class="page-card p-3">
+  <div class="d-flex justify-content-between align-items-center mb-2">
+    <h6 class="mb-0" data-i18n="最近导出产物">最近导出产物</h6>
+    <span class="text-muted small" id="seRoot"></span>
+  </div>
+  <div class="table-responsive">
+    <table class="table align-middle mb-0">
+      <thead><tr>
+        <th>#</th><th data-i18n="文件名">文件名</th><th data-i18n="大小">大小</th>
+        <th data-i18n="创建时间">创建时间</th><th data-i18n="操作">操作</th>
+      </tr></thead>
+      <tbody id="seList"></tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/sql_export_page.js') }}?v=2026112802"></script>
+{% endblock %}

@@ -321,8 +321,58 @@ def policy_preview(policy: dict) -> dict:
     }
 
 
+# 没有「逻辑/物理」语义的备份类型（元数据里 vm/os 为 None，只靠能力表会漏判）
+_NO_MODE_TYPES = frozenset({
+    "file", "synology", "object_storage", "docker", "k8s", "vm", "os",
+    "ndmp", "hdfs",
+})
+
+
+def _task_supports_mode(db_type: str, mode: str) -> bool:
+    """该库型是否有 logical/physical 语义。
+
+    文件 / 对象存储 / 容器 / 虚拟机 / 操作系统 备份**没有**「逻辑/物理」之分，
+    策略若把 backup_mode 一并下发，会把它们的 backup_mode 改成 logical/physical
+    （容器任务本已把 backup_mode 归一为 db_type），污染引擎行为。
+    查不到能力信息时保守返回 True（不改变旧行为）。
+    """
+    if str(db_type or "").strip().lower() in _NO_MODE_TYPES:
+        return False
+    try:
+        from core.engines import engine_meta_map
+        meta = (engine_meta_map() or {}).get(str(db_type or "")) or {}
+        modes = meta.get("backup_modes")
+        if isinstance(modes, (list, tuple)) and modes:
+            return str(mode) in [str(x) for x in modes]
+    except Exception:  # noqa: BLE001 - 能力元数据异常时按支持处理
+        pass
+    return True
+
+
+def filter_fields_for_task(fields: dict, task: dict) -> tuple:
+    """按任务类型能力过滤策略下发字段，返回 (字段, 被跳过的键列表)。
+
+    唯一需要过滤的是 `backup_mode`：文件 / 对象存储 / 容器 / 虚拟机 / 操作系统
+    没有「逻辑/物理」语义，被写成 logical/physical 会污染引擎行为。
+    `models._append_policy_binding` 与 `sync_bound_tasks` 必须共用这一处判断，
+    否则一边剔除、另一边又补回来（2026-11-28 真机实测）。
+    """
+    out = dict(fields or {})
+    skipped = []
+    bm = out.get("backup_mode")
+    if bm and not _task_supports_mode(str((task or {}).get("db_type") or ""), bm):
+        out.pop("backup_mode", None)
+        skipped.append("backup_mode")
+    return out, skipped
+
+
 def sync_bound_tasks(policy_id: int) -> dict:
-    """把策略的调度/保留级联下发给所有绑定任务，并重载调度器。"""
+    """把策略的调度/保留级联下发给所有绑定任务，并重载调度器。
+
+    覆盖**所有备份类型**（数据库 / 文件 / 对象存储 / 容器 / 虚拟机 / 操作系统）：
+    调度（schedule_type / cron / interval / mixed）、保留（retention_days/count）
+    是任务表通用列，对所有类型都生效；只有 `backup_mode` 按库型能力过滤。
+    """
     pol = models.get_protection_policy(int(policy_id))
     if not pol:
         return {"ok": False, "updated": 0, "fields": {}, "tasks": [],
@@ -332,11 +382,18 @@ def sync_bound_tasks(policy_id: int) -> dict:
     # extra_options 里的不可变锁天数一起刷新（保持「策略是唯一事实源」）
     fields["policy_id"] = int(policy_id)
     tasks = models.list_tasks_by_policy(int(policy_id)) or []
-    updated, failed = [], []
+    updated, failed, mode_skipped = [], [], []
     for t in tasks:
+        _tf, _skipped = filter_fields_for_task(fields, t)
+        if _skipped:
+            mode_skipped.append({"id": t.get("id"),
+                                 "name": t.get("name"),
+                                 "db_type": t.get("db_type"),
+                                 "skipped": _skipped})
         try:
-            models.update_task(int(t["id"]), dict(fields))
-            updated.append({"id": t["id"], "name": t.get("name")})
+            models.update_task(int(t["id"]), _tf)
+            updated.append({"id": t["id"], "name": t.get("name"),
+                            "db_type": t.get("db_type")})
         except Exception as e:
             failed.append({"id": t.get("id"), "name": t.get("name"), "error": str(e)})
     reloaded = False
@@ -348,4 +405,6 @@ def sync_bound_tasks(policy_id: int) -> dict:
         except Exception:
             pass
     return {"ok": not failed, "updated": len(updated), "fields": fields,
-            "tasks": updated, "failed": failed, "scheduler_reloaded": reloaded}
+            "tasks": updated, "failed": failed, "scheduler_reloaded": reloaded,
+            # 如实回报「哪些任务只下发了调度/保留、没有改备份模式」
+            "mode_skipped": mode_skipped}

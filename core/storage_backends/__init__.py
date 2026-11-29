@@ -27,8 +27,13 @@ BACKEND_REGISTRY: dict[type[StorageBackend]] = {
     # 2026-11-13：按「存储介质」补齐外挂/NFS 与 FTP 通道
     "mount": MountStorageBackend,       # 外挂介质 / NFS / CIFS 挂载点
     "dedup": DedupRepoStorageBackend,   # 2026-11-26：zBackup 式内容寻址去重仓库
-    # 明文 FTP 默认禁用，只有显式 AIDBM_ENABLE_INSECURE_FTP=true 才注册。
+    # 明文 FTP 默认禁用，只有显式 AIDBM_ENABLE_INSECURE_FTP=true 才注册（见下方）。
 }
+# 2026-11-28 修复：此前注释写了"条件注册"但代码根本没注册 ftp —— 用户即使
+# 设置 AIDBM_ENABLE_INSECURE_FTP=true 也拿不到后端（工厂报"不支持的存储类型"）。
+# 现在按注释意图条件注册；TYPE_META/check_dependencies 的动态门控保持不变。
+if os.environ.get("AIDBM_ENABLE_INSECURE_FTP", "false").lower() == "true":
+    BACKEND_REGISTRY["ftp"] = FTPStorageBackend
 
 # Tier 显示名
 TIER_NAMES = {

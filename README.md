@@ -25,6 +25,19 @@ Oracle · MySQL · MariaDB · PostgreSQL · Kingbase（金仓） · DM（达梦�
 
 ---
 
+> **未发布（本地工作区，2026-11-29）**：本轮交付 **站内通知中心**（右上角铃铛，所有备份/恢复终态自动入箱，
+> 未读角标、已读/未读、点击跳转）、**对外 Open API**（备份/恢复能力对外开放，7 个端点 + 单个 Bearer 头，
+> 默认关闭恢复能力）、**Agent 版本检查与自动升级**（维护窗口 + 每批台数 + 失败自动回滚 + 依赖插件一并升级）、
+> **NDMP v4 控制面协议栈**（XDR/连接/认证/设备画像/磁带操作，可直连 NAS 探测）、**IO 级 CDP**
+> （dm-thin 快照 + `thin_delta` 块差异，RPO 可到 1s，只传变化块）、**多级目录选择性恢复**
+> （`only_paths` 支持精确/目录前缀/通配，且保留原层级）、**克隆服务「恢复到异机」**、**卷级 CDP 双模式**；
+> 随后构建离线镜像。
+
+> **未发布（本地工作区，2026-11-28）**：**主机磁盘保护**改造——备份/恢复的大产物改走任务暂存目录
+> （不再写死 `/tmp`，tmpfs 自动规避 + 开写前空间预检 + 用后清理），备份侧与恢复侧主要落点已改造，
+> 部分通道已完成真机验证，剩余落点与未验证项在[暂存目录策略](#主机磁盘保护暂存目录stage策略)与更新日志「未发布」中逐条标注；
+> **尚未提交 git、未构建镜像、未进离线包**，现网 v3.0.1 镜像不含这些修复。
+
 > **当前能力要点（v3.0.1）**：在 v3.0.0 基础上重点强化**文件备份链路**——
 > **传输级 CDC 去重**（对标 zbackup：Gear 滚动哈希内容定义分块 + 内容寻址全局块库，
 > 远端临时推 python3 分块脚本只拉缺失块，实测 20MB 改 512KB 实传 524KB、节省 97.4%，零安装用完即删）；
@@ -100,6 +113,95 @@ v2.2.0（2026-11-05）——近两个月主线：AI 大模型数据备份（v2.0
 
 ---
 
+## 主机磁盘保护：暂存目录（stage）策略
+
+备份/恢复过程中的整库中间产物（逐库 `.sql`、xtrabackup 目录、恢复包、解包目录）可达 GB 级。
+客户机磁盘往往很小，`/tmp` 常常是 **tmpfs（内存盘）或根分区**——直接写 `/tmp` 会把数据库服务器撑爆
+（本平台实测过远端可用内存掉到 48MB、sshd 连 banner 都不发的场景）。因此大产物统一走「任务暂存目录」：
+
+| 机制 | 实现 | 行为 |
+|---|---|---|
+| 目录解析 | `core/remote_dump.resolve_stage_dir(client, task)` | 优先级 `extra_options.backup_stage_dir` > `BACKUP_REMOTE_STAGE`（默认 `/tmp/bk_stage`）；**探测到 tmpfs 自动改投非 tmpfs 数据盘**（`/var/tmp`→`/data`→`/opt`→`$HOME/.aidbm_stage`，取可用最大），结果按主机缓存 30 分钟（**只缓存探测成功的结果**——目录不存在时先 `mkdir -p` 再 `stat`，否则首次使用规避不生效） |
+| 空间预检 | `core/remote_dump.ensure_remote_stage_ok(client, task, dir, label, need_bytes=)` | 开写前检查：空闲 < 预算 → **任务直接失败并给处置指引**（不跑到中途 ENOSPC）；与根分区同盘、空闲 < 2GB → 告警并入任务消息。`need_bytes` 由恢复链路按待写入字节数精确给出 |
+| 统一入口（推荐） | `core/remote_dump.prepare_stage(client, task, kind, label, need_bytes=, need_factor=)` | 一次完成「解析 → 建目录 → 空间预检 → 告警回传」，返回 `(stage_dir, warn)`；空间不足抛 `RuntimeError`。**新代码一律用它**，避免漏掉其中任何一步（12 处调用点已于 2026-11-28 收敛） |
+| 用后清理 | 远端脚本 `trap 'rm -rf "$WORK"' EXIT` + 调用方 `finally` | 工作目录、恢复包、临时 cnf/脚本不残留 |
+
+**已改造**（2026-11-27 ~ 11-28，逐项标注验证状态）：
+
+| 落点 | 改造 | 验证 |
+|---|---|---|
+| MySQL/MariaDB 全实例恢复：恢复包、远端 cnf、解包工作目录 | 全部落暂存目录 + 上传前预检 | 仅代码/回归，**未真机复跑该恢复通道** |
+| 跨主机恢复（`core/cross_host.py`）：恢复包上传路径、全实例解包 `WORK`、结束清理恢复包与解压中间件 | 上传前按包体积 3 倍预检；`file` 单包恢复未指定目标目录时改暂存目录旁 `restore` | **真机**（本机 SSH 通道）：上传落 `bk_stage`、返回后包已删除、文件解出正确 |
+| 自定义脚本恢复：恢复包 + 恢复脚本 | 落暂存目录，执行后 `rm -f`（此前永久留在 `/tmp`） | **真机**：脚本读到 `PLATFORM_BACKUP_FILE` 为暂存路径，返回后文件已清理 |
+| 文件跨主机恢复链（全量 + 增量）推送归档 | 落暂存目录，按整链体积预检 | **真机**：推送落 `bk_stage`，解出中文文件正确 |
+| PG / 金仓 / openGauss 全实例备份：逐库 dump 工作目录 | `stage` 参数注入 + 脚本首部 `mkdir -p` | **真机**：PG 5785 全实例 1.8MB/40 成员，生产分发入口实跑；无残留 |
+| MySQL/MariaDB 全实例备份：逐库 `.sql` 工作目录（流式通道 + 旧 bytes 通道） | 同上 | **真机**：MySQL 3307 全实例 104MB/67 成员；父目录不存在时自动创建；无残留 |
+| Oracle 在线热备（原 `cp` 一份 + `tar czf` 一份 = **2 倍峰值**） | `tar -czf -` 直出 stdout（状态行走 stderr），平台流式落盘；`hot_copy_stream=false` 保留可续传回退；目录改 `resolve_stage_dir` 并由 root 预建 + `chown` 给数据库 OS 用户 | **真机 171 19c** 8/8：流式与回退双通道各 101KB/4 成员、`v$backup ACTIVE=0`、work/tar.gz/`hc_*` 零残留 |
+| **Windows 全部暂存**（文件备份打包、跨主机恢复包、OS 备份恢复包，原 `C:/Windows/Temp`） | 新增 `windows_stage_dir()`/`ensure_win_stage_ok()`/`prepare_stage_win()`：默认 `%ProgramData%\AIDBM\stage`（普通用户可建），可被 `backup_stage_dir` 覆盖，写前按盘空间预检 | **真机 192.168.1.24** 5/5：打包/恢复包均落 `C:\ProgramData\AIDBM\stage`，`C:/Windows/Temp` 零 aidbm 残留，恢复 9 文件 |
+| 达梦 dexp 远端 dmp/log 与临时目录 | 拉回成功后补 `cleanup_remote_artifacts`（此前**从不清理**，每跑一次永久留一份整库产物） | 代码/回归（无在线达梦实例，未真机） |
+| Oracle expdp 产物 | dmp 必须在 DATA_PUMP_DIR（工具限制），拉回流式直拉**不二次打包**，成功后清 dmp/log/marker/脚本 | **真机 171** 4/4：356KB 原生 dmp 头、无 tar.gz、DATA_PUMP_DIR 零残留 |
+| MySQL 物理恢复校验 prepare 目录（原 `/tmp/xb_verify_*`） | 落暂存目录 + 按 2.2 倍预算预检 | 仅代码/回归，**未真机复跑该校验** |
+| Redis 恢复临时 rdb（原 `/tmp/dump_restore.rdb`） | 改数据目录旁的临时名（与最终 rdb 同分区），替换后删除 | 仅代码/回归，**未真机复跑 Redis 恢复** |
+| Chroma 恢复、PG 系远端表级恢复、达梦 PITR 备份集 | 已改暂存目录 + 预检 | 仅代码/回归，**未真机复跑** |
+
+**尚未改造（仍写死 `/tmp`，如实标注）**：
+
+| 位置 | 现状 | 影响 |
+|---|---|---|
+| `core/engines/file.py` 引擎侧**链式**跨主机恢复（`_try_file_cross_host_restore`）未填目标目录 | 仍默认 `/tmp/restore` | 用户数据静默落 `/tmp`，建议后续改为强制显式指定目标目录 |
+| `core/engines/neo4j.py` / `core/engines/container.py` | 默认 stage 为 `/tmp/neo4j_bk_stage` / `/tmp/aidbm_container_stage` | 可通过 `extra_options` 覆盖，但默认仍在 `/tmp` |
+| `core/remote_dump.py` PG 系自定义格式恢复中转归档 | `/tmp/bp_custom_rst_*.dump` | 整库归档写客户机 `/tmp` |
+| 平台侧本地临时包（如 `/tmp/xb_verify_*.tar.gz`） | 平台机 `/tmp` | 客户机已不受影响，但**平台机磁盘小同样会满** |
+| 控制类小文件（`bk_rdump.cnf`、socket、dimp/dmrman 日志、badblock 临时 SQL/RMAN） | 保持 `/tmp` | KB 级，不占容量，无需改造 |
+
+> **使用建议**：默认暂存目录仍是 `/tmp/bk_stage`，与根分区同盘时**只告警不拦截**。客户机根分区小
+> （常见 20~40G 且跑着数据库）请在任务高级选项配置「远端暂存目录」`backup_stage_dir` 指向独立数据盘，
+> 预检才能真正兜住「空间不够」。
+
+---
+
+## 备份架构（数据面怎么走）
+
+平台把「控制面」与「数据面」分开：控制面（策略、调度、预检、审计、通知）永远在平台侧；
+数据面按环境选最合适的通道，同一套任务/记录/校验/告警语义不变。
+
+| 架构 | 数据面路径 | 适用场景 | 前提/边界 |
+|---|---|---|---|
+| **无代理（Agentless，SSH）** | 平台 → SSH → 目标机执行 DBMS 自带工具（mysqldump/xtrabackup/pg_basebackup/dexp…）→ SFTP 回传 | 绝大多数数据库；目标机**零安装、用完即清** | 需纳管 SSH 主机（root 或 sudo） |
+| **有代理（Agent + 插件）** | 目标机常驻轻量 Agent 本地执行，平台只下发指令与收结果 | 目标机在隔离网段、或需块级/CDP 能力 | 装一个统一 Agent（多能力由插件提供），支持**版本检查与自动升级** |
+| **LAN-Free（SAN 直连磁带）** | 挂载共享 SAN 存储的备份代理机直接经 **FC HBA → 磁带库 `/dev/nst*`** 写带，**备份数据不经 IP 网络** | 大容量库（TB 级）夜间窗口紧、LAN 成为瓶颈 | 代理机需 FC HBA 且能看到 SAN 挂载点与带机；平台只走控制面 |
+| **NDMP（NAS 带外）** | 平台/备份机 → NDMP（默认 10000）→ NAS 自行读文件系统写带库 | NetApp / EMC Isilon / 华为 / 群晖等 NAS | 控制面已实现（连接/认证/设备画像/磁带操作），**数据面搬运需真机联调**；实际备份当前走 `ndmjob` |
+| **CDP · 周期快照** | 按周期读整卷 + 内容分块去重（可跨文件去重） | 任意块设备/镜像文件、虚拟机磁盘 | RPO = 采集周期（最小 5s）；读放大会占用源端 IO |
+| **CDP · IO 级（dm-thin）** | 每周期建 **thin 快照**（毫秒级元数据）→ `thin_delta` 取变化块 → 只传这些块 | LVM thin 卷、要求秒级 RPO | 需 thin LV + `thin-provisioning-tools`；粒度=chunk（默认 64KiB），RPO 可到 **1s** |
+| **对象存储 / 文件/NAS** | 平台直连对象 API 或 SFTP/FileStation 拉取；支持多级目录与按路径选择性恢复 | 文件服务器、对象桶、群晖 DSM | 文件/NAS 支持 `only_paths`（精确/前缀/通配），恢复保留原目录层级 |
+
+**LAN-Free 典型拓扑**
+
+```
+                        ┌────────────── 控制面（IP）──────────────┐
+   平台（调度/策略/审计） │  SSH：下发任务、读进度、收校验结果        │
+                        └───────────────┬────────────────────────┘
+                                        │ SSH
+                          ┌─────────────▼─────────────┐
+                          │ 备份代理主机               │
+                          │  · 挂载 SAN 共享存储       │  ← 数据从这里读
+                          │  · FC HBA                 │
+                          └─────────────┬─────────────┘
+                                        │ FC / SCSI（数据面，不经 IP 网络）
+                                ┌───────▼────────┐
+                                │ 磁带库 /dev/nst*│
+                                └────────────────┘
+```
+
+数据面在 FC 上跑意味着：业务 LAN 不被备份流量挤占、可跑满带机吞吐；
+代价是必须有一台能同时看到 SAN 与带机的代理主机（引擎：`core/engines/san.py`，
+任务里填 SAN 挂载点与磁带设备即可，平台不读裸 LUN）。
+
+**选型建议**：库小、追求零安装 → 无代理；隔离网段或要块级 → Agent；
+TB 级且带机就位 → LAN-Free；NAS 原生带库 → NDMP；要求分钟级以内 RPO → IO 级 CDP。
+
+---
+
 ## 功能总览
 
 ### 1. 备份能力
@@ -127,6 +229,10 @@ v2.2.0（2026-11-05）——近两个月主线：AI 大模型数据备份（v2.0
 | 存储池加密 | AES-256-GCM 信封式，密钥来源：环境变量 / 系统设置托管 / 外部 KMS |
 | **备份并行预算** | 平台并发上限 × 单任务引擎并行 ≈ 8 路（`AIDBM_BACKUP_PARALLEL_TARGET` 可调，0=关）。平台并发被压到 1~2 路时单任务自动提升内部并行，成员排队与 drift 随之下降；记录消息标注「排队等待 Xs（平台并发上限 N 路）」与并行口径，drift 可归因 |
 | **单任务引擎并行** | MySQL 物理备份 XtraBackup `--parallel`（本机/远端）；PostgreSQL/金仓/openGauss `pg_dump -j`（自动切目录格式 -Fd 并打包单文件，恢复通道自建库）；全实例逻辑备份逐库并发 dump（manifest 记 `parallel_dump`）。任务级 `extra_options.engine_parallel`（0=强制串行）覆盖，默认受保护策略并行度约束（core 4 / important 2 / general 1）|
+| **LAN-Free（SAN 直连磁带）** | 挂载共享 SAN 存储的备份代理机经 **FC HBA → 磁带库 `/dev/nst*`** 写带，**备份数据不经 IP 网络**（`core/engines/san.py`）；平台只走控制面（SSH 下发 + 校验），不读裸 LUN；详见[备份架构](#备份架构数据面怎么走) |
+| **NDMP（NAS 带外）** | 已实现 **NDMP v4 控制面协议栈**：XDR 编解码、`CONNECT_OPEN`、认证（NONE/PLAINTEXT/MD5）、`CONFIG_GET_HOST_INFO/SERVER/BUTYPE/FS/TAPE/SCSI`、`TAPE_OPEN/CLOSE/MTIO`，可直连 NAS 做连接测试与**设备画像**（主机名/系统/版本/认证方式）；数据面搬运（`DATA_START`）明确提示需真机联调，当前实际备份走 `ndmjob` |
+| **IO 级 CDP（秒级 RPO）** | dm-thin 快照（毫秒级元数据）+ `thin_delta` 精确取「两快照间变化的块」，只传变化块；实测 256MB 卷单次改动只传 **1 块 / 64KiB**、RPO 可到 **1s**；基线 + 增量块顺序回放即可恢复到任意恢复点 |
+| **Agent 版本自动升级** | 平台包版本 vs 主机自报版本逐台比对 → 一键/批量升级（复用幂等部署，**失败自动回滚**）→ 支持 `off/manual/auto` + **维护窗口**（可跨零点）+ 每批台数，避免高峰重启；**依赖插件（XtraBackup 等）可一并升级**；升级历史可查 |
 | 备份插件 | 服务端插件市场（XtraBackup / MariaDB Backup / pgBackRest / MongoDB Tools 等），支持离线包安装 |
 | 虚拟机备份（整机） | PVE / KVM(libvirt) / ESXi / Hyper-V 纳管 → 保护策略 → 恢复点 → 原地还原 / 克隆新 VM（新 UUID/MAC/隔离网络/TTL 回收）/ 自动恢复验证；libvirt 通道已真机端到端验证（外部快照→convert→blockcommit 回切业务无停机、克隆、原位还原），libvirt ≥6.0 支持真块级增量，低版本诚实回退全量；复用平台既有调度、保留、存储分层与告警 |
 | 可插拔数据库类型 | 「数据库类型」页界面新增：填脚本模板（备份/增量/全实例/恢复/校验/列库/连通性）+ 能力声明，运行时渲染为 `CustomDBEngine` 注入引擎注册表，与内置引擎同一调度链路；`{{KEY}}` 占位渲染为 `${PLATFORM_KEY}`，脚本不落明文密码 |
@@ -139,6 +245,7 @@ v2.2.0（2026-11-05）——近两个月主线：AI 大模型数据备份（v2.0
 |---|---|
 | 一键恢复 | 备份记录 → 目标实例（库级）或目标目录（文件级）|
 | 恢复预检 | 发起前逐项探测产物完整性（sha256 基线）/结构/目标端可达/恢复工具/解包空间，问题挡在执行前 |
+| 恢复包落盘与空间预检 | 恢复包与解包目录落**任务暂存目录**（不再写死 `/tmp`，tmpfs 自动规避），上传前按包体积预检，空间不足在执行前拦截（详见[主机磁盘保护](#主机磁盘保护暂存目录stage策略)）|
 | 恢复点安全检测 | 启发式三查（体积突变/熵值/结构嗅探）识别勒索加密等可疑恢复点；结论落库、自动隔离、阻断恢复/下载，强制恢复留 critical 审计（离线无病毒库，如实标注非查杀）|
 | 表级并行导入 | MySQL 逻辑备份恢复自动拆分 dump 并行导入（`RESTORE_PARALLEL` 可调）|
 | 物理恢复并行化 | XtraBackup `--prepare` 附带 `--parallel` |
@@ -153,6 +260,10 @@ v2.2.0（2026-11-05）——近两个月主线：AI 大模型数据备份（v2.0
 | **数据对比（银行校验体系）** | 结构/元数据校验（列类型归一/可空/主键逐列比对）+ 行数 + checksum + 随机抽样 PK 定位核验 + PK 分块归并；quick/standard/deep 三级校验；行数不一致自动路由精确 missing 定位 |
 
 管理服务器的 SQLite 元数据库与平台密钥可在线生成加密灾备包，并在服务停机时独立校验和恢复。操作步骤见[平台目录灾备](docs/catalog_disaster_recovery.md)。
+
+| **多级目录选择性恢复** | 文件 / NAS / 对象存储支持 `only_paths`：精确文件、目录前缀（取整棵子树）、通配（`dir/*/子目录`）三种写法；**恢复时保留原多级目录层级**（不拍平），跨主机（Linux）同样支持；对象恢复到文件树时中文 key 按原样还原目录名 |
+| **克隆服务 → 恢复到异机** | 克隆（VDB）列表每行提供「恢复到异机」：目标可选纳管主机或手填异机、可选目标库/覆盖策略/部分表；复用既有恢复通道（安全门/预检/审计/通知一致），同步返回真实结果与预检报告 |
+
 
 ### 2.1 备份后自动校验（记录列表的「校验✓」验的是什么）
 
@@ -362,54 +473,76 @@ python run.py
 
 ---
 
-## 外部 API 调用（Bearer Token）
+## 外部 API 调用（对外能力：备份 / 恢复）
 
-平台提供 REST API 供外部系统调用，认证方式为 **Bearer Token**。
+「接口对接中心 → **对外能力（备份 / 恢复）**」把备份与恢复**对外开放**，配置只有三件事：
+**一个地址** + **一个请求头** + **两个能力开关**。不需要签名算法，不需要 AppKey/Secret 配对。
 
-### 获取令牌
+### 三步接入
 
-登录 Web 页面 → 浏览器控制台（F12）执行：
+1. 页面点「**一键生成**」拿接入密钥（明文只显示一次，平台只存哈希）；
+2. 勾选「允许第三方触发备份」（**恢复默认关闭**，避免误覆盖生产库）；
+3. 用下面的 curl 打通：`ping → tasks → backup → 轮询记录`。
 
-```javascript
-fetch("/api/tokens", {
-  method: "POST",
-  headers: {"Content-Type": "application/json"},
-  body: JSON.stringify({name: "外部监控系统"})
-}).then(r => r.json()).then(d => console.log(d.token));
-```
+### 端点（7 个）
 
-返回的 `token`（`bk_` 前缀）明文仅此一次展示，平台仅存哈希。
+| 方法 | 路径 | 说明 |
+|---|---|---|
+| GET | `/api/open/v1/ping` | 连通性 + 当前能力开关自检 |
+| GET | `/api/open/v1/tasks` | 可执行任务列表（id/名称/库型/模式/上次结果/来源库） |
+| POST | `/api/open/v1/backup` | 触发备份 `{task_id 或 task_name, backup_type: full/incremental}` |
+| GET | `/api/open/v1/records?task_id=` | **按任务查最近备份结果**（备份是异步入队，这是正确轮询口） |
+| GET | `/api/open/v1/records/{id}` | 查单条备份结果 |
+| POST | `/api/open/v1/restore` | 触发恢复 `{record_id, target_db, target_host_id 或 target_host…}` |
+| GET | `/api/open/v1/restores?record_id=` | 查恢复进度/结果 |
+
+统一返回 `{"ok":true,...}` / `{"ok":false,"error":"..."}`；备份与恢复都是 **202 + poll 地址**。
 
 ### 调用示例
 
 ```bash
+BASE=http://<服务器IP>:8080/api
+TOKEN="<一键生成的那串密钥>"
+
+# 1) 连通性
+curl -s -H "Authorization: Bearer $TOKEN" $BASE/open/v1/ping
+
+# 2) 有哪些任务可跑
+curl -s -H "Authorization: Bearer $TOKEN" "$BASE/open/v1/tasks"
+
+# 3) 触发全量备份（异步）
+curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"task_id":1291,"backup_type":"full"}' $BASE/open/v1/backup
+# → {"ok":true,"accepted":true,"queue_id":34,"poll":"/api/open/v1/records?task_id=1291&limit=1"}
+
+# 4) 轮询结果
+curl -s -H "Authorization: Bearer $TOKEN" "$BASE/open/v1/records?task_id=1291&limit=1"
+
+# 5) 触发恢复（需先开启「允许触发恢复」）
+curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"record_id":717,"target_db":"e2e_restore"}' $BASE/open/v1/restore
+```
+
+> 内部管理 API（`/api/tasks`、`/api/records` 等，见下方历史示例）仍然可用且更全，
+> 适合深度集成；对外 Open API 是面向第三方系统的**稳定子集**，字段精简、行为可预期。
+
+<details>
+<summary>历史内部 API 示例（Bearer Token，功能更全）</summary>
+
+```bash
 TOKEN="bk_xxxxxxxx"
-
-# 列出备份任务
 curl -s -H "Authorization: Bearer $TOKEN" http://<服务器IP>:8080/api/tasks
-
-# 立即执行一次全量备份
 curl -s -X POST -H "Authorization: Bearer $TOKEN" \
   -H "Content-Type: application/json" -d '{"backup_type":"full"}' \
   http://<服务器IP>:8080/api/tasks/22/run
-
-# 查询最近备份记录
-curl -s -H "Authorization: Bearer $TOKEN" \
-  "http://<服务器IP>:8080/api/records?limit=10"
-
-# 触发巡检
-curl -s -X POST -H "Authorization: Bearer $TOKEN" \
-  http://<服务器IP>:8080/api/inspection/run
-
-# 数据同步任务迁移前预校验
-curl -s -X POST -H "Authorization: Bearer $TOKEN" \
-  http://<服务器IP>:8080/api/sync-tasks/9/precheck
-
-# 数据迁移（预检查 → 结构 → 全量 → 校验 一站式）
-curl -s -X POST -H "Authorization: Bearer $TOKEN" \
-  -H "Content-Type: application/json" -d '{"plan_id":1}' \
-  http://<服务器IP>:8080/api/migration/run
+curl -s -H "Authorization: Bearer $TOKEN" "http://<服务器IP>:8080/api/records?limit=10"
+curl -s -X POST -H "Authorization: Bearer $TOKEN" http://<服务器IP>:8080/api/inspection/run
+curl -s -X POST -H "Authorization: Bearer $TOKEN" http://<服务器IP>:8080/api/sync-tasks/9/precheck
+curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/json" \
+  -d '{"plan_id":1}' http://<服务器IP>:8080/api/migration/run
 ```
+
+</details>
 
 ---
 
@@ -678,11 +811,13 @@ docker build -t backup-platform:local .
 ## 使用说明（导航结构）
 
 - **概览**：仪表盘（任务数、累计备份体积、成功失败统计、四维健康度、近 7 天趋势）
-- **备份管理**：数据库备份、文件备份、对象存储备份（MinIO / OSS / COS / S3 兼容）、虚拟机备份（PVE / KVM / ESXi / Hyper-V）、存储管理（三级存储 + 合成全量）、备份策略、无 Agent、备份插件、实时备份（CDC / PITR）
-- **数据恢复管理**：数据恢复、恢复校验、数据对比、数据库部署
+- **备份管理**：数据库备份、文件备份、对象存储备份（MinIO / OSS / COS / S3 兼容）、NAS 备份、网络设备备份、操作系统备份、虚拟机备份（PVE / KVM / ESXi / Hyper-V）、容器/K8s 备份、AI 模型备份、存储管理（三级存储 + 合成全量）、备份策略、实时备份（CDC / PITR）、卷级持续保护（CDC / IO 级 CDP 双模式）
+- **数据恢复管理**：数据恢复、数据库恢复、文件/NAS恢复、对象存储恢复、虚拟机恢复、操作系统恢复、AI 大模型恢复、恢复校验、特殊恢复、数据对比
 - **记录**：备份记录、恢复记录
-- **灾备管理**：数据迁移、数据同步、容灾链路、克隆服务
-- **运维**：运维运营分析、巡检、AI 智能助手（交付版）、智能告警、数据价值挖掘、系统日志、系统设置、用户管理（RBAC）
+- **灾备管理**：数据迁移、数据同步、克隆服务（含「恢复到异机」）、容灾总览 / 链路 / 一键切换 / 巡检 / 切换演练 / 恢复剧本
+- **运维监控**：运维运营分析、任务巡检、任务监控、报表中心、智能告警、数据价值挖掘（含 SQL 导出）、AI智能助手
+- **系统设置**：系统参数、数据安全、接口对接中心（含**对外能力：备份/恢复**）、Agent管理（含**版本与自动升级**）、备份插件、用户管理、系统日志
+- **右上角通知中心**：所有备份/恢复终态自动入箱，未读角标、已读/未读、点击跳转对应记录
 
 > 菜单按当前账号权限自动收敛：`viewer` 仅见只读入口，`operator` 不见系统设置 / 用户管理 / 数据库类型，`admin` 全量可见。
 
@@ -720,6 +855,34 @@ docker build -t backup-platform:local .
 - 默认账号请立即修改（首登会标记 `must_change_password`）；生产环境建议限制来源 IP
 
 ## 更新日志
+
+### 未发布（2026-11-27 ~ 11-28，仅在本地工作区）
+
+> **状态如实标注**：本节改动**未提交 git、未打 tag、未构建镜像、未打进离线包**。
+> 现网 `ghcr.io/zhh9126/backup-platform:v3.0.1` 与 `aidbm_3.0.1_offline.tar.gz` **不含**这些修复，
+> 行为仍是旧版（大产物写客户机 `/tmp`）。要生效需重新构建镜像并交付。
+
+- **主机磁盘保护（主题）**：备份/恢复的大产物统一改走「任务暂存目录」——不再写死 `/tmp`，
+  tmpfs 自动规避、开写前空间预检（`need_bytes` 精确预算）、用后清理。逐点覆盖与未覆盖清单见
+  [主机磁盘保护：暂存目录（stage）策略](#主机磁盘保护暂存目录stage策略)。
+- **备份侧**：PG/金仓/openGauss 全实例逐库 dump、MySQL/MariaDB 全实例逐库 `.sql`（流式与旧 bytes 双通道）
+  的工作目录改暂存目录；脚本首部补 `mkdir -p`（`mktemp -d` 不自建父目录，配置到未创建的挂载点会直接失败）。
+- **恢复侧**：跨主机恢复（恢复包/解包目录/结束清理）、自定义脚本恢复（包与脚本落暂存目录并清理，
+  此前永久留在 `/tmp`）、文件跨主机恢复链、Chroma 恢复、PG 系远端表级恢复、达梦 PITR 备份集、
+  MySQL 物理恢复校验 prepare 目录、Redis 恢复临时 rdb（改数据目录旁同分区并删除）全部改暂存目录。
+- **Oracle 非归档应急热备**：默认备份目录 `/tmp/hotcopy` → 任务暂存目录 `/hotcopy`（`extra.backup_dir` 仍优先）。
+- **验证（真实库，非桩）**：MySQL 3307 全实例备份 104MB/67 成员、PG 5785 全实例 1.8MB/40 成员，
+  工作目录均落在指定暂存目录、父目录自动创建、结束后暂存目录与 `/tmp` 均无 `bp_*` 残留；
+  PG 全实例走**生产分发入口** `remote_db_dump_to_file` 实跑通过；跨主机恢复/自定义脚本恢复/文件链恢复
+  以本机 SSH 通道真实执行（上传落 `bk_stage`、包已清理、数据解出正确）。
+  回归 185 passed（含 remote_stage / custom_backup / file_transfer / stream_pool / mysql_pitr / restore_precheck 等域）。
+- **未真机验证（不得视为已验收）**：MySQL 全实例**恢复**、Chroma 恢复、PG 表级恢复、达梦 PITR、
+  Oracle 热备、MySQL 物理恢复校验、Redis 恢复——代码与回归已过，但未在真实库上复跑该通道。
+- **仍写死 `/tmp`（未改造）**：`file.py` 跨主机恢复未填目标目录时默认 `/tmp/restore`（用户数据静默落 `/tmp`，
+  计划改为强制显式指定）；Neo4j / 容器引擎默认 stage；PG 自定义格式恢复中转归档 `/tmp/bp_custom_rst_*.dump`；
+  平台机本地临时包 `/tmp/xb_verify_*.tar.gz`。控制类小文件（cnf/socket/日志）保持 `/tmp`，不占容量。
+- **后续计划**：把「resolve_stage_dir + ensure_remote_stage_ok + 日志」收成单一 `prepare_stage()` 助手替换
+  现有多处各自调用（防漏点）；再按上表逐项清剩余 `/tmp` 落点并逐通道真机复跑。
 
 ### v3.0.1（2026-11-26，已打 tag）
 

@@ -4,13 +4,18 @@
 用本机 bash 直跑指纹脚本（dd/stat/sha256sum 均为 POSIX 工具，与远端语义
 一致），验证解析/重组/块库命中/损坏兜底/全局记账。
 """
+import atexit
 import os
+import shutil
 import subprocess
 import sys
 import tempfile
 
 _BASE = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
+# 2026-11-28：此前 module 级 mkdtemp 从不清理，每跑一次就在 /tmp 留 44MB
+# （实测积了 1.5GB / 34 个 dedup_src_test_*），小磁盘机器上直接把根分区吃满。
 _TMP = tempfile.mkdtemp(prefix="dedup_src_test_")
+atexit.register(shutil.rmtree, _TMP, True)
 os.environ["CODEBUDDY_SAFE_DELETE_ENABLED"] = "0"
 os.environ["META_DB_PATH"] = os.path.join(_TMP, "meta.db")
 os.environ["BACKUP_ROOT"] = _TMP

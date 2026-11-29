@@ -7,15 +7,19 @@
 - failed 以「已启用且 last_status='failed'」的任务判定，另附最近失败作业明细。
 - 虚拟机走 vm_protected / vm_jobs 实表，不折算成备份任务。
 """
-from datetime import datetime
+import re
+from datetime import datetime, timedelta
 
 from flask import jsonify
 
+import config
 from auth import login_required
 from core import db, models
 from . import api_bp
 
-_FILE_TYPES = {"file", "file_sync"}
+# 文件级产物统一取自 config.FILE_LEVEL_BACKUP_TYPES（file/NAS/Docker/K8s/SAN），
+# 否则新增负载会被大屏归到「数据库」分组里。
+_FILE_TYPES = set(config.FILE_LEVEL_BACKUP_TYPES) | {"file_sync"}
 _OBJECT_TYPES = {"object_storage", "object-storage", "objectstorage", "s3", "oss", "cos", "obs"}
 _VM_TYPES = {"vm", "virtual", "vsphere", "esxi", "hyperv"}
 
@@ -44,6 +48,14 @@ def _safe_int(v) -> int:
         return int(v or 0)
     except (TypeError, ValueError):
         return 0
+
+
+def _short_reason(msg, limit: int = 90) -> str:
+    """失败原因单行摘要（大屏表格用）：压掉换行/连续空白，超长截断。"""
+    s = re.sub(r"\s+", " ", str(msg or "").replace("\r", " ").replace("\n", " ")).strip()
+    if not s:
+        return "未返回失败原因（详见记录日志）"
+    return s[:limit] + ("…" if len(s) > limit else "")
 
 
 @api_bp.route("/screen/board", methods=["GET"])
@@ -95,6 +107,7 @@ def screen_board():
 
     # ---- 正在运行的作业明细（大屏滚动条用） ----
     name_map = {t["id"]: t.get("name") for t in tasks}
+    task_by_id = {t["id"]: t for t in tasks}
     type_map = {t["id"]: _classify(t.get("db_type")) for t in tasks}
     running_jobs = []
     if running_ids:
@@ -118,18 +131,30 @@ def screen_board():
     failed_jobs = []
     try:
         rows = db.query(
-            "SELECT id, task_id, started_at, size_bytes FROM backup_records "
-            "WHERE status='failed' ORDER BY started_at DESC LIMIT 20")
+            "SELECT id, task_id, started_at, finished_at, size_bytes, message, "
+            "db_type, quarantined FROM backup_records "
+            "WHERE status='failed' ORDER BY started_at DESC LIMIT 30")
         for r in rows:
             tid = _safe_int(r.get("task_id"))
+            task = task_by_id.get(tid) or {}
             failed_jobs.append({
                 "record_id": r.get("id"),
                 "task_id": tid,
                 "task_name": name_map.get(tid) or ("任务 %s" % tid),
-                "group": type_map.get(tid) or "db",
+                "group": type_map.get(tid) or _classify(r.get("db_type")),
                 "started_at": r.get("started_at"),
+                "finished_at": r.get("finished_at"),
+                # 地点/范围：备份记录没有主机列，取任务配置的主机
+                "host": (task.get("host") or "-"),
+                "biz_system": task.get("biz_system") or "-",
+                "reason": _short_reason(r.get("message")),
+                "quarantined": _safe_int(r.get("quarantined")) == 1,
             })
-    except Exception:
+    except Exception as exc:            # noqa: BLE001
+        # 不能静默：查询出错时表格会一直空，看上去像「没有失败」，
+        # 实际是 SQL/列名错了（本轮真机就是被这个 except 盖住的）。
+        logging.getLogger(__name__).warning(
+            "[screen] 失败作业查询异常（表格将为空）: %s", exc)
         failed_jobs = []
 
     totals = {
@@ -139,11 +164,121 @@ def screen_board():
         "failed": sum(g["failed"] for g in ordered),
     }
 
+    # ---------------- 真实统计（全部来自 backup_records / rt_capture_state） ----
+    now = datetime.now()
+    day_ago = (now - timedelta(hours=24)).strftime("%Y-%m-%d %H:%M:%S")
+    week_ago = (now - timedelta(days=7)).strftime("%Y-%m-%d %H:%M:%S")
+    today = now.strftime("%Y-%m-%d")
+
+    def _cnt(sql, args=()):
+        try:
+            row = db.query_one(sql, args) or {}
+            return _safe_int(row.get("n"))
+        except Exception:
+            return 0
+
+    jobs_24h = _cnt("SELECT COUNT(*) AS n FROM backup_records WHERE started_at>=?", (day_ago,))
+    ok_24h = _cnt("SELECT COUNT(*) AS n FROM backup_records WHERE started_at>=? "
+                  "AND status IN ('success','simulated')", (day_ago,))
+    fail_24h = _cnt("SELECT COUNT(*) AS n FROM backup_records WHERE started_at>=? "
+                    "AND status='failed'", (day_ago,))
+    fail_today = _cnt("SELECT COUNT(*) AS n FROM backup_records WHERE started_at LIKE ? "
+                      "AND status='failed'", (today + "%",))
+    ok_today = _cnt("SELECT COUNT(*) AS n FROM backup_records WHERE started_at LIKE ? "
+                    "AND status IN ('success','simulated')", (today + "%",))
+    # 保护覆盖率：启用任务中「近 7 天有过成功作业」的占比
+    # 只算「当前启用」的任务：否则停用任务的历史成功会让覆盖率突破 100%
+    covered_7d = _cnt("SELECT COUNT(DISTINCT r.task_id) AS n "
+                      "FROM backup_records r JOIN backup_tasks t ON t.id=r.task_id "
+                      "WHERE r.status IN ('success','simulated') AND r.started_at>=? "
+                      "AND COALESCE(t.enabled,0)=1", (week_ago,))
+    # RPO 达标：实时保护任务中健康灯为绿的比例（无实时任务时给 None，不编造）
+    rt_total = _cnt("SELECT COUNT(*) AS n FROM rt_capture_state")
+    rt_green = _cnt("SELECT COUNT(*) AS n FROM rt_capture_state WHERE health='green'")
+
+    def _pct(a, b, digits=1):
+        if not b:
+            return None
+        return round(a * 100.0 / b, digits)
+
+    kpi = {
+        "jobs_24h": jobs_24h,
+        "success_24h": ok_24h,
+        "failed_24h": fail_24h,
+        "success_today": ok_today,
+        "failed_today": fail_today,
+        "success_rate": _pct(ok_24h, jobs_24h),
+        "fail_rate": _pct(fail_24h, jobs_24h),
+        "protect_rate": _pct(covered_7d, totals["enabled"], 0),
+        "rpo_pass_rate": _pct(rt_green, rt_total, 0) if rt_total else None,
+        "rt_total": rt_total,
+        "covered_tasks": covered_7d,
+        # 综合保护指数：成功率 60% + 覆盖率 40%（无 24h 作业时只用覆盖率），
+        # 公式写在页面上，避免"看起来是算出来的分"却无从解释
+        "index": (round((ok_24h / jobs_24h) * 60 + (covered_7d / totals["enabled"]) * 40)
+                  if jobs_24h and totals["enabled"]
+                  else (round(covered_7d / totals["enabled"] * 100) if totals["enabled"] else None)),
+    }
+
+    # ---------------- 近 7 天失败分布（按备份类型） ----------------
+    fail_group = {k: 0 for k, _l, _i in GROUP_META}
+    try:
+        for r in db.query("SELECT task_id, COUNT(*) AS n FROM backup_records "
+                          "WHERE status='failed' AND started_at>=? GROUP BY task_id",
+                          (week_ago,)):
+            g = type_map.get(_safe_int(r.get("task_id"))) or "db"
+            fail_group[g] = fail_group.get(g, 0) + _safe_int(r.get("n"))
+    except Exception:
+        pass
+    fail_by_group = [{"key": k, "label": label, "count": fail_group.get(k, 0)}
+                     for k, label, _i in GROUP_META]
+
+    # ---------------- 实时告警（真实派生：失败作业 / 连续失败 / 从未成功） ----
+    alerts = []
+    for j in failed_jobs[:10]:
+        alerts.append({
+            "time": j.get("started_at") or "",
+            "scope": j.get("biz_system") or "-",
+            "location": j.get("host") or "-",
+            "type": "备份失败",
+            "status": "未恢复",
+            "level": "high",
+            "detail": j.get("reason") or "",
+        })
+    last_ok_map = {}
+    try:
+        for r in db.query("SELECT task_id, MAX(started_at) AS t FROM backup_records "
+                          "WHERE status IN ('success','simulated') GROUP BY task_id"):
+            last_ok_map[_safe_int(r.get("task_id"))] = r.get("t")
+    except Exception:
+        last_ok_map = {}
+    for t in tasks:
+        if _safe_int(t.get("enabled")) != 1:
+            continue
+        if (t.get("last_status") or "") != "failed":
+            continue
+        has_ok = bool(last_ok_map.get(_safe_int(t.get("id"))))
+        alerts.append({
+            "time": t.get("last_run_at") or t.get("updated_at") or "",
+            "scope": t.get("biz_system") or "-",
+            "location": t.get("host") or "-",
+            "type": "连续失败" if has_ok else "从未成功",
+            "status": "未恢复",
+            "level": "high" if not has_ok else "mid",
+            "detail": t.get("name") or "",
+        })
+    # 时间倒序（空时间排最后），最多 14 条
+    alerts.sort(key=lambda a: a.get("time") or "", reverse=True)
+    alerts = alerts[:14]
+
     return jsonify({
         "success": True,
         "data": {
             "groups": ordered,
             "totals": totals,
+            "kpi": kpi,
+            "fail_by_group": fail_by_group,
+            "alerts": alerts,
             "running_jobs": running_jobs,
             "failed_jobs": failed_jobs,
             "generated_at": datetime.now().strftime("%Y-%m-%d %H:%M:%S"),

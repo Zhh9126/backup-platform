@@ -23,23 +23,30 @@ def test_restore_requires_confirmation_and_blocks_traversal(env):
   x=b"{}";i=tarfile.TarInfo("../escape");i.size=len(x);t.addfile(i,io.BytesIO(x))
  with pytest.raises(ValueError,match="不安全"):os_backup.restore_backup(str(bad),str(env/"out"),True)
 
-def test_remote_backup_uses_managed_host_and_resumable_pull(env,monkeypatch):
+def test_remote_backup_uses_managed_host_and_streaming_pull(env,monkeypatch):
+ """远程 OS 备份：流式直采（远端零暂存），不再是「远端落 stage + SFTP 续传」。"""
+ import io
+ import tarfile
  import core.remote_dump as rd
+ import core.engines.file as fmod
+ import core.stream_pool as sp
  host={"host_key":"root@test:22","hostname":"test","username":"root"}
- monkeypatch.setattr(rd,"remote_exec_capture",lambda *a,**k:{"returncode":0,"stdout":"","stderr":""})
+ monkeypatch.setattr(rd,"remote_exec_capture",
+                     lambda *a,**k:{"returncode":0,"stdout":"","stderr":""})
  monkeypatch.setattr(rd,"_connect",lambda h:object())
- def pull(client,remote,local,**kw):
-  from pathlib import Path
-  import tarfile
-  with tarfile.open(local,"w:gz") as t:
-   data=b"remote"
-   import io
-   i=tarfile.TarInfo("files/etc.conf");i.size=len(data);t.addfile(i,io.BytesIO(data))
-  return {"size":Path(local).stat().st_size}
- monkeypatch.setattr(rd,"sftp_pull_resumable",pull)
- monkeypatch.setattr(rd,"remote_exec_capture",lambda *a,**k:{"returncode":0,"stdout":"","stderr":""})
+ seen=[]
+ def pipe(client,cmd,out_path,**kw):
+  seen.append(cmd)
+  with tarfile.open(out_path,"w") as t:
+   data=b"remote";i=tarfile.TarInfo("files/etc.conf");i.size=len(data)
+   t.addfile(i,io.BytesIO(data))
+  return {"rc":0,"written":len(data),"err":"","sha256":"","cost":0}
+ monkeypatch.setattr(fmod,"_ssh_exec_pipe_to_file",pipe)
+ monkeypatch.setattr(sp,"pool_tee_for_task",lambda *a,**k:(None,""))
  out=os_backup.create_remote_backup(host,"/etc","remote")
- assert out["status"]=="success" and out["source_root"] if "source_root" in out else True
+ assert out["status"]=="success"
+ assert seen and " -cf - " in seen[0], seen
+ assert " -czf " not in seen[0], seen
 
 def test_label_with_slash_is_safe_filename(env):
  src=env/"src";src.mkdir();(src/"x").write_text("x")

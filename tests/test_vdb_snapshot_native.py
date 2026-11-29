@@ -166,7 +166,13 @@ def test_create_snapshot_auto_falls_back_and_records_reason(monkeypatch):
     monkeypatch.setattr(vs, "export_snapshot", _logical_ok)
     monkeypatch.setattr(vs, "apply_retention", lambda **k: [])
     monkeypatch.setattr(cs.db, "query", lambda *a, **k: [])
-    monkeypatch.setattr(cs.db, "execute", lambda *a, **k: 1)
+    # 2026-11-27：clone_service 的 create_snapshot 走 operation_lease 租约，
+    # 租约首建行也用 db.execute——若把 execute 整体替成返回 1，租约行永不落库，
+    # 后续 renew 找不到持有者 → 误报「执行租约已丢失」。这里只吞业务 SQL。
+    _real_execute = cs.db.execute
+    monkeypatch.setattr(cs.db, "execute",
+                        lambda sql, *a, **k: (_real_execute(sql, *a, **k)
+                                              if "scheduler_leases" in str(sql) else 1))
     monkeypatch.setattr(cs.db, "add_log", lambda *a, **k: None)
     monkeypatch.setattr(svc, "_snapshot_row", lambda sid, rid=None: {"id": sid})
     svc.create_snapshot(1, kind="auto")

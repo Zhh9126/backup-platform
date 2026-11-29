@@ -133,7 +133,25 @@ class _FakePlugin(BasePlugin):
 
 _FakeReader._store = {}
 _FakeWriter.writes = {}
-registry.register("fakep", _FakePlugin)
+import pytest
+
+
+@pytest.fixture(scope="module", autouse=True)
+def _fake_plugin():
+    """只在**本模块**内注册 fakep，退出时注销。
+
+    此前是模块级注册且从不清理：后续 test_ui_db_types 的契约断言
+    （registry.available() == META["sync_types"]）会因多出 fakep 而失败，
+    这类跨测试污染让全量跑与单跑结论不一致。
+    """
+    registry.register("fakep", _FakePlugin)
+    try:
+        yield
+    finally:
+        try:
+            registry._plugins.pop("fakep", None)
+        except Exception:                  # noqa: BLE001
+            pass
 
 
 def _cfg(tables=None, **kw) -> SyncConfig:

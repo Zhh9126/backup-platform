@@ -13,8 +13,10 @@
 - dameng   : dimp 导入
 
 通用流程：
-1. SFTP 上传 backup_path 到目标主机的 /tmp/bk_restore_<ts>.<ext>
-2. SSH 在目标主机上调用对应恢复命令
+1. SFTP 上传 backup_path 到目标主机的任务暂存目录（resolve_stage_dir，
+   不再写死 /tmp：客户机 /tmp 常是 tmpfs 或根分区，恢复包会把它撑满），
+   上传前做一次空间预检（ensure_remote_stage_ok）
+2. SSH 在目标主机上调用对应恢复命令（解包工作目录同样落在暂存目录）
 3. 流式捕获执行日志
 4. 返回结果
 """
@@ -41,6 +43,22 @@ def _guard_db_name(name: str, kind: str = "目标库") -> str:
             "非法的%s名 %r：不允许空白与 shell 特殊字符"
             "（'\"`\\;|&$<>() 等），以免远端恢复命令被注入。" % (kind, s))
     return s
+
+
+def _stage_task_for(target_host_info: dict, task: dict = None) -> dict:
+    """构造「目标主机」的暂存目录解析上下文。
+
+    ``resolve_stage_dir`` 的 tmpfs 规避探测按 ssh_host_key/host 做 30 分钟缓存，
+    而跨主机恢复的目标主机与源任务主机不是同一台——必须把目标主机标识注入，
+    否则会误用源主机的探测结果，把大包写到目标机的 tmpfs 上。
+    显式配置的 ``extra_options.backup_stage_dir`` 原样保留（用户意图）。
+    """
+    st = dict(task or {})
+    info = target_host_info or {}
+    hk = str(info.get("host_key") or info.get("hostname") or "").strip()
+    if hk:
+        st["ssh_host_key"] = f"{hk}|xrestore"
+    return st
 
 
 def _host_key_policy():
@@ -143,9 +161,13 @@ def _is_real_error(s: str) -> bool:
 
 
 def cross_host_restore(db_type: str, backup_path: str, target_host_info: dict,
-                        target_db: str = "", extra: dict = None, log=None) -> dict:
+                        target_db: str = "", extra: dict = None, log=None,
+                        task: dict = None) -> dict:
     """跨主机恢复主入口。
     返回 {ok, message, target_path}。
+
+    task: 源任务字典（可选，仅用于解析暂存目录与空间预检所需的
+    ``extra_options.backup_stage_dir`` / 任务 id / 上次产物大小）。
     """
     extra = extra or {}
     log = log or (lambda x: None)
@@ -155,6 +177,7 @@ def cross_host_restore(db_type: str, backup_path: str, target_host_info: dict,
     log(f"跨主机恢复: {db_type} -> {target_host_info.get('hostname')}")
     client = _build_ssh(target_host_info)
     tmp_plain = None
+    remote = ""
     try:
         from core.remote_dump import _resolve_remote_bin
         # 压缩产物处理：平台默认 zstd 压缩。优先在目标机解压（有 zstd/gunzip）；
@@ -185,7 +208,23 @@ def cross_host_restore(db_type: str, backup_path: str, target_host_info: dict,
 
         ts = time.strftime("%Y%m%d_%H%M%S")
         fname = f"bk_restore_{ts}_{os.path.basename(upload_path)}"
-        remote = f"/tmp/{fname}"
+        # 远端暂存目录：不再写死 /tmp（客户机 /tmp 常是 tmpfs=内存盘或根分区，
+        # 恢复包 + 解包目录会把机器撑满，与备份侧同款事故）。按目标主机解析，
+        # 并在上传前做空间预检——空间不够要在这里失败，而不是上传到一半 ENOSPC。
+        from core.remote_dump import prepare_stage
+        stage_task = _stage_task_for(target_host_info, task)
+        try:
+            # 统一入口：解析（含 tmpfs 规避）+ 建目录 + 空间预检；
+            # 恢复包要上传 + 解包，按 3 倍预算（need_factor=3.0）。
+            stage_dir, _warn = prepare_stage(
+                client, stage_task, db_type,
+                label=f"{db_type} 跨主机恢复包", need_factor=3.0)
+        except RuntimeError as _e:
+            return {"ok": False,
+                    "message": f"目标主机暂存空间不足，恢复未开始：{_e}"}
+        if _warn:
+            log(f"[暂存目录提示] {_warn}")
+        remote = f"{stage_dir}/{fname}"
         local_size = os.path.getsize(upload_path)
         log(f"SFTP 上传: {upload_path}({local_size} bytes) -> {remote}")
         up_size = _sftp_upload(client, upload_path, remote, log)
@@ -317,6 +356,22 @@ def cross_host_restore(db_type: str, backup_path: str, target_host_info: dict,
                 os.unlink(tmp_plain)
             except Exception:
                 pass
+        # 清理目标机侧的大文件（恢复包 + 解压出的明文/过滤中间件）。
+        # 此前恢复包永久留在 /tmp，反复恢复会在小磁盘机器上累积撑爆根分区。
+        if remote:
+            _cands = [remote, remote + ".strip"]
+            for _suf in (".gz", ".zst", ".bz2"):
+                if remote.endswith(_suf):
+                    _cands.append(remote[:-len(_suf)])
+            try:
+                _cmd = ("rm -f " + " ".join(shlex_quote(p) for p in _cands)
+                        + " 2>/dev/null")
+                _sess = client.get_transport().open_session()
+                _sess.exec_command(_cmd)
+                _sess.recv_exit_status()
+                _sess.close()
+            except Exception:
+                pass
         try:
             client.close()
         except Exception:
@@ -334,6 +389,10 @@ def _build_full_instance_restore_cmd(db_type: str, remote_pkg: str,
     目标库名 target_db 参数对全实例产物不适用（多库沿用源端库名）。
     """
     host = "127.0.0.1"
+    # 解包工作目录落在「恢复包所在目录」（即目标机的任务暂存目录）：
+    # 不再写死 /tmp，避免 tmpfs/根分区被整库解包内容撑满。
+    work_base = os.path.dirname(remote_pkg) or "/tmp"
+    work_tpl = f"{work_base}/bp_fi_restore.XXXXXX"
     if db_type in ("mysql", "mariadb"):
         port = extra.get("source_port") or 3306
         user = extra.get("source_username") or "root"
@@ -341,7 +400,7 @@ def _build_full_instance_restore_cmd(db_type: str, remote_pkg: str,
         pw_esc = pw.replace("'", "'\\''")
         reset_sql = extra.get("_mysql_reset_sql") or "RESET MASTER"
         return f"""set -e
-WORK=$(mktemp -d /tmp/bp_fi_restore.XXXXXX)
+WORK=$(mktemp -d '{work_tpl}')
 trap 'rm -rf "$WORK"' EXIT
 tar -xzf '{remote_pkg}' -C "$WORK"
 # 用函数封装连接参数：避免带引号命令存入变量后引号不再解析（密码会带上引号）
@@ -405,7 +464,7 @@ echo "RESTORE_SUMMARY ok=$OK fail=$FAIL"
         return f"echo '[ERROR] db_type {db_type} 不支持全实例跨主机恢复'; exit 1"
 
     return f"""set -e
-WORK=$(mktemp -d /tmp/bp_fi_restore.XXXXXX)
+WORK=$(mktemp -d '{work_tpl}')
 trap 'rm -rf "$WORK"' EXIT
 tar -xzf '{remote_pkg}' -C "$WORK"
 {env}
@@ -716,7 +775,9 @@ exit $RC
         return f"mongorestore --host {host} --port {port} {target} --gzip --archive={remote_pkg}"
 
     elif db_type == "file":
-        target = target_db or "/tmp/restore"
+        # 未指定目标目录时不再默认落到 /tmp/restore（小磁盘机器根分区会被
+        # 恢复出来的整棵树撑满），改为暂存目录旁的 restore 目录。
+        target = target_db or (os.path.dirname(remote_pkg) or "/tmp") + "/restore"
         # 目录路径允许空格，统一 shlex.quote，避免 root shell 任意命令执行
         tq = shlex_quote(target)
         return f"mkdir -p {tq} && tar -xzf {shlex_quote(remote_pkg)} -C {tq} && echo '已解压到 '{tq}"

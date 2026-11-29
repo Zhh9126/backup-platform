@@ -493,7 +493,7 @@ class RecoveryJournal:
         issues=[];seen=set()
         for p in points:
             key=(p.pit_at,p.pit_seq)
-            if key in seen: issues.append("恢复点序号重复: %s#%s"%key)
+            if key in seen: issues.append("恢复点序号重复: %s/%s"%key)
             seen.add(key)
             if not p.object_key or not os.path.isfile(p.object_key):
                 issues.append("产物缺失: %s"%p.id);continue

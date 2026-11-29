@@ -49,6 +49,12 @@ class DamengJDBCEngine(JDBCLogicalEngine):
     # 注意：SYSDBA 既是管理员也常被当作业务模式，**不能排除**。
     _SYSTEM_OWNERS = ("SYS", "SYSAUDITOR", "SYSSSO", "SYSDBAOPER",
                       "CTISYS", "CJISYS")
+    # 系统表命名前缀：DM 的系统对象集中在 SYSDBA/SYS 模式下且以 SYS 开头
+    # （SYSOBJECTS / SYSALERTHISTORIES / SYSUSERS …）。这些对象在 all_tables
+    # 里有登记，但部分版本（实测 DM7）不可 SELECT——《2026-11-27 现场》：
+    # 整库备份因为一张 SYSALERTHISTORIES 直接失败。
+    _SYS_TABLE_OWNERS = ("SYSDBA", "SYS")
+    _SYS_TABLE_PREFIX = "SYS"
     _CHAR_TYPES = ("VARCHAR", "VARCHAR2", "CHAR", "CHARACTER",
                    "NCHAR", "NVARCHAR2")
     _NUM_TYPES = ("NUMBER", "NUMERIC", "DECIMAL")
@@ -134,6 +140,94 @@ class DamengJDBCEngine(JDBCLogicalEngine):
             items = [x.strip() for x in str(raw).split(",")]
         return [x.upper() for x in items if x]
 
+    def _include_system_tables(self) -> bool:
+        v = (self.extra or {}).get("include_system_tables")
+        return str(v).strip().lower() in ("1", "true", "yes", "on")
+
+    def _query_tables(self, conn, owners: list) -> list:
+        """表清单元数据：all_tables → SYSOBJECTS → JDBC 元数据 三级降级。
+
+        DM7 早期 build 没有 ``ALL_TABLES`` 兼容视图（或被权限挡住），直接把
+        「找不到表清单」报成备份失败。SYSOBJECTS 是达梦自有系统表，DM7/DM8
+        都有（``SUBTYPE$='UTAB'`` 即用户表）；都不可用时最后退回 JDBC 标准
+        元数据接口（与通用 JDBC 通道同源）。
+        """
+        attempts = []
+        if owners:
+            ph = ",".join(["?"] * len(owners))
+            attempts.append(
+                ("all_tables",
+                 "SELECT owner, table_name FROM all_tables "
+                 "WHERE owner IN (%s) ORDER BY owner, table_name" % ph, list(owners)))
+        else:
+            attempts.append(
+                ("all_tables",
+                 "SELECT owner, table_name FROM all_tables ORDER BY owner, table_name",
+                 None))
+        if owners:
+            ph = ",".join(["?"] * len(owners))
+            attempts.append(
+                ("sysobjects",
+                 "SELECT s.NAME, o.NAME FROM SYSOBJECTS o, SYSOBJECTS s "
+                 "WHERE o.SCHID = s.ID AND o.SUBTYPE$ = 'UTAB' "
+                 "AND s.NAME IN (%s) ORDER BY s.NAME, o.NAME" % ph, list(owners)))
+        else:
+            attempts.append(
+                ("sysobjects",
+                 "SELECT s.NAME, o.NAME FROM SYSOBJECTS o, SYSOBJECTS s "
+                 "WHERE o.SCHID = s.ID AND o.SUBTYPE$ = 'UTAB' "
+                 "ORDER BY s.NAME, o.NAME", None))
+
+        errors = []
+        for label, sql, params in attempts:
+            cur = conn.cursor()
+            try:
+                if params:
+                    cur.execute(sql, params)
+                else:
+                    cur.execute(sql)
+                rows = cur.fetchall() or []
+                self._meta_source = label
+                return [(str(r[0] or ""), str(r[1] or "")) for r in rows]
+            except Exception as e:                   # noqa: BLE001
+                errors.append("%s: %s" % (label, str(e)[:120]))
+            finally:
+                try:
+                    cur.close()
+                except Exception:                    # noqa: BLE001
+                    pass
+        # 最后兜底：JDBC 标准元数据
+        try:
+            md = getattr(conn, "jconn", None) or conn._connection
+            meta = md.getMetaData()
+            rs = meta.getTables(None, None, "%", ["TABLE", "BASE TABLE"])
+            out = []
+            while rs.next():
+                out.append((rs.getString("TABLE_SCHEM") or "",
+                            rs.getString("TABLE_NAME") or ""))
+            rs.close()
+            self._meta_source = "jdbc_metadata"
+            return out
+        except Exception as e:                       # noqa: BLE001
+            errors.append("jdbc_metadata: %s" % str(e)[:120])
+        raise RuntimeError("无法读取达梦表清单（已尝试 all_tables / SYSOBJECTS / "
+                           "JDBC 元数据）：%s" % "；".join(errors))
+
+    def _is_system_table(self, owner: str, table: str) -> bool:
+        """是否是达梦系统表（整库导出应跳过）。
+
+        仅按「SYS 前缀 + 系统模式」判定，不用「名字带 $ / #」这类启发式，
+        避免误伤普通业务表；``include_system_tables=true`` 时整体关闭过滤。
+        """
+        if self._include_system_tables():
+            return False
+        owner_u = str(owner or "").upper()
+        table_u = str(table or "").upper()
+        if owner_u in {x.upper() for x in self._SYSTEM_OWNERS}:
+            return True
+        return (owner_u in self._SYS_TABLE_OWNERS
+                and table_u.startswith(self._SYS_TABLE_PREFIX))
+
     def _tables(self, conn) -> list:
         """要导出的表清单。
 
@@ -152,38 +246,36 @@ class DamengJDBCEngine(JDBCLogicalEngine):
             return names
 
         owners = self._owners()
-        cur = conn.cursor()
-        try:
-            if owners:
-                ph = ",".join(["?"] * len(owners))
-                cur.execute(
-                    "SELECT owner, table_name FROM all_tables "
-                    "WHERE owner IN (%s) ORDER BY owner, table_name" % ph, owners)
-            else:
-                cur.execute("SELECT owner, table_name FROM all_tables "
-                            "ORDER BY owner, table_name")
-            rows = cur.fetchall() or []
-        finally:
-            try:
-                cur.close()
-            except Exception:                        # noqa: BLE001
-                pass
+        rows = self._query_tables(conn, owners)
 
-        system = set(self._SYSTEM_OWNERS)
-        out, seen = [], set()
+        out, seen, dropped = [], set(), []
         for row in rows:
             owner = str(row[0] or "").strip()
             table = str(row[1] or "").strip()
             # ## 开头是达梦内部表（统计信息等），导出会报非法标识符
             if not table or table.startswith("##"):
                 continue
-            if not owners and owner.upper() in system:
+            # 系统表（SYSDBA.SYSALERTHISTORIES 等）在 all_tables 里有登记，
+            # 但 DM7 上不可查询——不排除就会让整库备份直接失败。
+            if self._is_system_table(owner, table):
+                dropped.append(("%s.%s" % (owner, table)) if owner else table)
                 continue
             full = ("%s.%s" % (owner, table)) if owner else table
             if full not in seen:
                 seen.add(full)
                 out.append(full)
+        self._sys_skipped = dropped
         return out
+
+    def _scope_note(self) -> str:
+        dropped = list(getattr(self, "_sys_skipped", []) or [])
+        if not dropped:
+            return ""
+        sample = "、".join(dropped[:3])
+        more = "" if len(dropped) <= 3 else " 等"
+        return ("已按达梦系统表规则排除 %d 张系统表（%s%s；"
+                "确需导出请设置 include_system_tables=true）"
+                % (len(dropped), sample, more))
 
     def _col_sql(self, dtype, dlen, prec, scale) -> str:
         t = (dtype or "VARCHAR").upper().strip()
@@ -210,30 +302,93 @@ class DamengJDBCEngine(JDBCLogicalEngine):
             return "%s(%d,%d)" % (t, p, s) if s else "%s(%d)" % (t, p)
         return t or "VARCHAR(255)"
 
+    def _query_columns(self, conn, owner, table: str) -> list:
+        """列元数据：all_tab_columns → SYSCOLUMNS → JDBC 元数据 三级降级。
+
+        DM7 的 ``ALL_TAB_COLUMNS`` 兼容视图不一定可用；``SYSCOLUMNS`` 是达梦
+        自有系统表（DM7/DM8 都有），``TYPE$`` 直接是类型名。
+        """
+        errors = []
+        attempts = []
+        if owner:
+            attempts.append((
+                "all_tab_columns",
+                "SELECT column_name, data_type, data_length, data_precision, "
+                "data_scale, nullable FROM all_tab_columns "
+                "WHERE owner=? AND table_name=? ORDER BY column_id",
+                [owner, table]))
+            attempts.append((
+                "syscolumns",
+                "SELECT c.NAME, c.TYPE$, c.LENGTH$, c.PREC, c.SCALE, c.NULLABLE$ "
+                "FROM SYSCOLUMNS c WHERE c.ID = (SELECT o.ID FROM SYSOBJECTS o, "
+                "SYSOBJECTS s WHERE o.SCHID = s.ID AND o.SUBTYPE$ = 'UTAB' "
+                "AND o.NAME = ? AND s.NAME = ?) ORDER BY c.COLID",
+                [table, owner]))
+        else:
+            attempts.append((
+                "all_tab_columns",
+                "SELECT column_name, data_type, data_length, data_precision, "
+                "data_scale, nullable FROM all_tab_columns "
+                "WHERE table_name=? ORDER BY column_id", [table]))
+            attempts.append((
+                "syscolumns",
+                "SELECT c.NAME, c.TYPE$, c.LENGTH$, c.PREC, c.SCALE, c.NULLABLE$ "
+                "FROM SYSCOLUMNS c WHERE c.ID IN (SELECT o.ID FROM SYSOBJECTS o "
+                "WHERE o.SUBTYPE$ = 'UTAB' AND o.NAME = ?) ORDER BY c.COLID",
+                [table]))
+
+        for label, sql, params in attempts:
+            cur = conn.cursor()
+            try:
+                cur.execute(sql, params)
+                rows = cur.fetchall() or []
+                if rows:
+                    self._col_source = label
+                    return [self._norm_col_row(r) for r in rows]
+            except Exception as e:                   # noqa: BLE001
+                errors.append("%s: %s" % (label, str(e)[:120]))
+            finally:
+                try:
+                    cur.close()
+                except Exception:                    # noqa: BLE001
+                    pass
+        # 兜底：JDBC 标准元数据（列名 + 类型名，不带精度/可空性）
+        try:
+            md = getattr(conn, "jconn", None) or conn._connection
+            meta = md.getMetaData()
+            rs = meta.getColumns(None, owner or None, table, "%")
+            out = []
+            while rs.next():
+                out.append((rs.getString("COLUMN_NAME"),
+                            rs.getString("TYPE_NAME"),
+                            rs.getInt("COLUMN_SIZE"), None, None, "Y"))
+            rs.close()
+            if out:
+                self._col_source = "jdbc_metadata"
+            return out
+        except Exception as e:                       # noqa: BLE001
+            errors.append("jdbc_metadata: %s" % str(e)[:120])
+        if errors:
+            self.logger.warning("[%s] 列元数据降级全部失败: %s",
+                                self.task_name, "；".join(errors))
+        return []
+
+    @staticmethod
+    def _norm_col_row(row) -> tuple:
+        """归一 SYSCOLUMNS / all_tab_columns 的行差异（可空性 0/1 与 Y/N）。"""
+        nullable = row[5]
+        if isinstance(nullable, (int, float)) and not isinstance(nullable, bool):
+            is_null = int(nullable) != 0
+        else:
+            is_null = str(nullable or "Y").strip().upper() in ("Y", "YES", "TRUE", "1")
+        return (row[0], row[1], row[2], row[3], row[4], "Y" if is_null else "N")
+
     def _table_meta(self, conn, tname: str):
-        """从 ``all_tab_columns`` 重建列清单与 CREATE TABLE（达梦方言）。"""
+        """重建列清单与 CREATE TABLE（达梦方言，元数据三级降级）。"""
         owner, _, table = str(tname).rpartition(".")
         table = table or str(tname)
         owner = owner or None
-        cur = conn.cursor()
-        try:
-            if owner:
-                cur.execute(
-                    "SELECT column_name, data_type, data_length, data_precision, "
-                    "data_scale, nullable FROM all_tab_columns "
-                    "WHERE owner=? AND table_name=? ORDER BY column_id",
-                    [owner, table])
-            else:
-                cur.execute(
-                    "SELECT column_name, data_type, data_length, data_precision, "
-                    "data_scale, nullable FROM all_tab_columns "
-                    "WHERE table_name=? ORDER BY column_id", [table])
-            rows = cur.fetchall() or []
-        finally:
-            try:
-                cur.close()
-            except Exception:                        # noqa: BLE001
-                pass
+        rows = self._query_columns(conn, owner, table)
 
         defs, cols, jtypes = [], [], []
         for row in rows:

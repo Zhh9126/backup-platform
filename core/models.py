@@ -21,6 +21,7 @@ TASK_FIELDS = [
     "storage_backend", "remote_host", "remote_port", "remote_user",
     "remote_password", "remote_path", "remote_key", "compress",
     "extra_options", "demo_only", "policy_id",
+    "backup_transport",
     "mixed_backup", "full_schedule_type", "full_schedule_expr",
     "full_schedule_days", "incremental_schedule_type", "incremental_schedule_expr",
     "incremental_schedule_days", "bandwidth_limit", "compress_level",
@@ -186,13 +187,12 @@ def create_task(data: dict) -> int:
         # 商业授权与配额强校验（社区免费版每类限 FREE_MAX_QUOTA 个）
         from core import license as license_mod
         _dt = data.get("db_type")
-        if _dt in ("file", "synology"):
-            # 群晖是 NAS 文件级备份，归入 file 配额，不挤占数据库任务名额
-            license_mod.check_quota("file")
-        elif _dt == "object_storage":
-            license_mod.check_quota("object_storage")
-        else:
-            license_mod.check_quota("database")
+        # 配额分组统一由 config.backup_quota_group 判定：
+        # 群晖 NAS / Docker 容器 / K8s 命名空间 / SAN LAN-Free 都是文件级产物，
+        # 归入 file 配额，不挤占数据库任务名额（此前 san 漏写，导致 Python 侧扣
+        # database 名额、SQL 守卫却按 file 组计数，口径自相矛盾）。
+        _quota_group = config.backup_quota_group(_dt)
+        license_mod.check_quota(_quota_group)
         # 可选「按授权服务器数计量」：默认关闭，开启后同一主机多任务只占一个名额
         license_mod.check_server_quota(data.get("host"))
 
@@ -236,13 +236,21 @@ def create_task(data: dict) -> int:
         cols = list(data.keys())
         sql = "INSERT INTO backup_tasks ({}) VALUES ({})".format(
             ",".join(cols), ",".join("?" * len(cols)))
-        if db.current_backend() == "sqlite" and not license_mod.is_licensed():
+        if db.current_backend() == "sqlite" and not license_mod.effective_pro():
             # SQLite 把配额判断和 INSERT 放在同一条写语句中，
             # 多个 Web 进程也不能同时消耗最后一个名额。
-            kind = data.get("db_type")
-            predicate = ("db_type IN ('file','synology')" if kind in ("file", "synology")
-                         else "db_type='object_storage'" if kind == "object_storage"
-                         else "db_type NOT IN ('file','synology','object_storage')")
+            # 守卫条件必须与上面的 check_quota 分组同源（config.backup_quota_group），
+            # 否则会出现「Python 侧按 database 校验、SQL 侧按 file 统计」的矛盾。
+            _kind_group = config.backup_quota_group(data.get("db_type"))
+            if _kind_group == "file":
+                predicate = "db_type IN (%s)" % config.sql_type_list(
+                    config.FILE_LEVEL_BACKUP_TYPES)
+            elif _kind_group == "object_storage":
+                predicate = "db_type IN (%s)" % config.sql_type_list(
+                    config.OBJECT_STORAGE_BACKUP_TYPES)
+            else:
+                predicate = "db_type NOT IN (%s)" % config.sql_type_list(
+                    config.NON_DATABASE_BACKUP_TYPES)
             guarded_sql = "INSERT INTO backup_tasks ({}) SELECT {} WHERE "                 "(SELECT COUNT(1) FROM backup_tasks WHERE {}) < ?".format(
                     ",".join(cols), ",".join("?" * len(cols)), predicate)
             conn = db.get_conn()
@@ -371,8 +379,15 @@ def list_tasks(include_secret: bool = False, db_type: str = None,
     sql = "SELECT * FROM backup_tasks"
     where, params = [], []
     if db_type:
-        where.append("db_type=?")
-        params.append(db_type)
+        # 支持逗号分隔多值：容器备份页/菜单要一次看 docker+k8s 两类任务
+        # （同 db_type_exclude 的多值语义，保持 SQL 参数化）。
+        dt = [x.strip() for x in str(db_type).split(",") if x.strip()]
+        if len(dt) > 1:
+            where.append("db_type IN (%s)" % ",".join("?" * len(dt)))
+            params.extend(dt)
+        else:
+            where.append("db_type=?")
+            params.append(dt[0] if dt else db_type)
     if db_type_exclude:
         # 支持逗号分隔多值（"文件备份"页排除 file；"数据库备份"页要一次排除
         # file/vm/object_storage/synology —— 非数据库的备份对象各有独立入口，
@@ -496,7 +511,11 @@ def _append_policy_binding(sets: list, params: list, task_id: int,
     # 策略托管的调度与保留字段（不覆盖调用方显式传入的同名列）
     try:
         from core import policy_schedule as _ps
-        for c, v in _ps.policy_task_fields(pol).items():
+        # 按任务类型能力过滤：文件/对象存储/容器/虚拟机/OS 不能被写 backup_mode
+        # （必须与 sync_bound_tasks 共用同一处判断，否则会互相覆盖）
+        _pf, _ = _ps.filter_fields_for_task(_ps.policy_task_fields(pol),
+                                            task or {})
+        for c, v in _pf.items():
             if f"{c}=?" in sets:
                 continue
             sets.append(f"{c}=?")
@@ -784,9 +803,12 @@ _MODE_BY_DB_TYPE = {
     "vm": "vm",
     "synology": "nas",
     "netdev": "nas",
+    # 容器化负载：产物是「镜像 + 运行时配置 + 卷数据」的容器备份包
+    "docker": "docker",
+    "k8s": "k8s",
 }
 _VALID_BACKUP_MODES = {"logical", "physical", "custom", "hot_copy",
-                       "file", "object", "vm", "nas"}
+                       "file", "object", "vm", "nas", "docker", "k8s"}
 
 
 def effective_backup_mode(task: dict) -> str:
@@ -799,9 +821,13 @@ def effective_backup_mode(task: dict) -> str:
     """
     task = task or {}
     raw = str(task.get("backup_mode") or "").strip().lower()
+    dt = str(task.get("db_type") or "").strip().lower()
+    # 容器化负载：不管任务里填的 logical/physical，产物形态固定是「容器备份包」，
+    # 记录页必须如实显示为容器备份（2026-11-27 新增类型，无历史数据包袱）
+    if dt in ("docker", "k8s"):
+        return _MODE_BY_DB_TYPE[dt]
     if raw in _VALID_BACKUP_MODES:
         return raw
-    dt = str(task.get("db_type") or "").strip().lower()
     if dt in _MODE_BY_DB_TYPE:
         return _MODE_BY_DB_TYPE[dt]
     return "logical"
@@ -887,8 +913,14 @@ def _records_where(task_id: int = None, keyword: str = None,
         where.append("bt.policy_id=?")
         params.append(policy_id)
     if db_type:
-        where.append("br.db_type=?")
-        params.append(db_type)
+        # 支持逗号分隔多值：容器/K8s 备份页要一次看 docker+k8s 两类的恢复点
+        _dt = [x.strip() for x in str(db_type).split(",") if x.strip()]
+        if len(_dt) > 1:
+            where.append("br.db_type IN (%s)" % ",".join("?" * len(_dt)))
+            params.extend(_dt)
+        else:
+            where.append("br.db_type=?")
+            params.append(_dt[0] if _dt else db_type)
     if keyword:
         # 搜索三字段并集（设计 §4.1.3）：业务系统新值、旧任务名、主机均可命中。
         # NULL LIKE '%kw%' 在 SQLite 中为假值，不会误命中，无需 COALESCE。
@@ -954,7 +986,8 @@ def create_restore(data: dict) -> int:
     return db.execute(sql, tuple(data.values()))
 
 
-def list_restores(limit: int = 100, keyword: str = None) -> list:
+def list_restores(limit: int = 100, keyword: str = None,
+                  db_types: list = None) -> list:
     sql = (
         "SELECT rr.*, "
         "br.db_type AS db_type, br.backup_type AS backup_type, "
@@ -973,6 +1006,11 @@ def list_restores(limit: int = 100, keyword: str = None) -> list:
         kw = f"%{keyword}%"
         where.append("(bt.name LIKE ? OR bt.host LIKE ? OR bt.biz_system LIKE ?)")
         params.extend([kw, kw, kw])
+    if db_types:
+        # 恢复工作台按当前分类过滤（数据库恢复就不显示 SAN/Docker/Redis 的历史）
+        marks = ",".join("?" * len(db_types))
+        where.append("COALESCE(br.db_type,'') IN (%s)" % marks)
+        params.extend([str(t) for t in db_types])
     if where:
         sql += " WHERE " + " AND ".join(where)
     sql += " ORDER BY rr.id DESC LIMIT ?"
@@ -2420,6 +2458,14 @@ def update_rt_config(task_id: int, data: dict) -> dict:
                 continue
         updates.append(f"{key}=?")
         params.append(value)
+    # 开启实时保护必须同时把任务置为启用：守护进程对账口径是
+    # ``rt_enabled=1 AND enabled=1``（models.list_rt_tasks），而通过
+    # 「立即备份/仅手动」建的任务 enabled=0，只改 rt_enabled 会**保存成功但
+    # 永远不启动**（1242 实测：rt_tasks 行有了、worker 不拉）。关闭实时保护
+    # 不回写 enabled，避免把用户的手动备份任务一并停用。
+    if int((data or {}).get("rt_enabled") or 0) == 1 and "enabled=?" not in updates:
+        updates.append("enabled=?")
+        params.append(1)
     if updates:
         updates.append("updated_at=?")
         params.append(db.now_iso())

@@ -23,6 +23,7 @@ drift 超过阈值（max_drift_sec，默认 300s）→ 如实告警：该恢复�
     关键场景应配合停写窗口。
 """
 import json
+import os
 import time
 from typing import Optional
 
@@ -39,6 +40,24 @@ PLAN_TABLE = """CREATE TABLE IF NOT EXISTS ai_protection_plans (
     remark TEXT DEFAULT '',
     created_at TEXT,
     updated_at TEXT
+)"""
+
+GROUP_TABLE = """CREATE TABLE IF NOT EXISTS ai_backup_records (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    plan_id INTEGER,
+    plan_name TEXT DEFAULT '',
+    epoch TEXT DEFAULT '',
+    consistency TEXT DEFAULT '',
+    drift_sec INTEGER DEFAULT 0,
+    ok INTEGER DEFAULT 0,
+    members TEXT DEFAULT '[]',
+    artifact_path TEXT DEFAULT '',
+    layer_count INTEGER DEFAULT 0,
+    total_bytes INTEGER DEFAULT 0,
+    status TEXT DEFAULT 'success',
+    message TEXT DEFAULT '',
+    created_at TEXT,
+    created_by TEXT DEFAULT ''
 )"""
 
 # 七层状态模型（前端展示/成员分层用）
@@ -67,6 +86,13 @@ def init_schema():
     db.execute(PLAN_TABLE)
     try:
         db.execute("ALTER TABLE ai_protection_plans ADD COLUMN cron TEXT DEFAULT ''")
+    except Exception:
+        pass
+    # 组恢复点（AI 大模型恢复的数据源，供恢复中心列出/选取）
+    db.execute(GROUP_TABLE)
+    try:
+        db.execute("CREATE INDEX IF NOT EXISTS idx_ai_group_plan "
+                   "ON ai_backup_records(plan_id, id DESC)")
     except Exception:
         pass
 
@@ -215,8 +241,11 @@ def run_plan(plan_id: int, operator: str = "") -> dict:
             status = rec.get("status") if isinstance(rec, dict) else "failed"
             at = rec.get("started_at") if isinstance(rec, dict) else None
             msg = rec.get("message", "") if isinstance(rec, dict) else ""
-            # run_task_now 可能异步返回 accepted——等终态或超时
-            if isinstance(rec, dict) and status in ("running", "accepted"):
+            # run_task_now 可能异步返回（多实例持久化队列返回 **queued**，
+            # 不是 accepted）——必须等终态，否则刚入队就判失败
+            # （2026-11-28 实测：成员实际备份成功，组恢复点却记成 failed）。
+            if isinstance(rec, dict) and status in (
+                    "queued", "running", "accepted", "pending", "retrying"):
                 rec_id, status, at, msg = _wait_record(tid, rec_id)
             # 状态兜底：取该任务最近记录
             if not rec_id:
@@ -266,10 +295,183 @@ def run_plan(plan_id: int, operator: str = "") -> dict:
     }
     db.execute("UPDATE ai_protection_plans SET last_result=?, updated_at=? WHERE id=?",
                (json.dumps(report, ensure_ascii=False), _now(), plan_id))
+    # 固化「组恢复点」：计划下次运行会覆盖 last_result，历史恢复点必须独立落库，
+    # 否则恢复中心无从列出（AI 大模型恢复此前是空列表的根因）。
+    try:
+        report["group_record_id"] = _persist_group_record(plan, report, operator)
+    except Exception as e:  # noqa: BLE001 - 落库失败不影响本次备份
+        import logging as _lg
+        import traceback as _tb
+        _lg.getLogger(__name__).error(
+            "AI 组恢复点落库失败（计划 %s）: %s\n%s", plan_id, e, _tb.format_exc())
+        db.add_log("warning", "ai_plan",
+                   f"AI 组恢复点落库失败（计划 {plan_id}）: {e}")
     db.add_log("warning" if not (ok and drift_ok) else "info", "ai_plan",
                f"AI 保护计划「{plan['name']}」运行完成：{report['consistency']}"
                f"（epoch={epoch or '-'}，偏差 {drift}s / 阈值 {max_drift}s）")
     return report
+
+
+def _member_artifact(record_id) -> tuple:
+    """成员产物路径与大小（来自 backup_records）。"""
+    if not record_id:
+        return "", 0
+    try:
+        row = db.query_one(
+            "SELECT backup_path, size_bytes FROM backup_records WHERE id=?",
+            (int(record_id),))
+    except Exception:  # noqa: BLE001
+        return "", 0
+    if not row:
+        return "", 0
+    return str(row["backup_path"] or ""), int(row["size_bytes"] or 0)
+
+
+def _persist_group_record(plan: dict, report: dict, operator: str = "") -> int:
+    """把本次运行固化成一条「组恢复点」记录，并落盘清单 JSON。
+
+    为什么落清单：恢复时要按层定位各成员产物（权重/数据集/索引/元数据…），
+    而任务的下次备份会改变「最新产物」；清单把这一次的产物路径钉住，
+    才能做到「恢复到这个组恢复点」而不是「恢复到现在」。
+    """
+    import config as _cfg
+    init_schema()          # 幂等建表（老库首次运行时 ai_backup_records 还不存在）
+    members, total = [], 0
+    for m in (report.get("members") or []):
+        path, size = _member_artifact(m.get("record_id"))
+        # 优先用成员自带的产物路径（调用方已知）；反查记录只是兜底。
+        # 这样即使成员记录后来被保留策略清掉，组恢复点仍能定位产物。
+        if not path:
+            path = str(m.get("artifact_path") or "")
+        if not size:
+            size = int(m.get("size_bytes") or 0)
+        total += size
+        item = dict(m)
+        item["artifact_path"] = path
+        item["size_bytes"] = size
+        members.append(item)
+    store = os.path.join(_cfg.BACKUP_ROOT or "backups", "ai_group",
+                         str(int(plan.get("id") or 0)))
+    os.makedirs(store, exist_ok=True)
+    ts = time.strftime("%Y%m%d_%H%M%S")
+    manifest = os.path.join(store, "ai_group_%s_%s.json"
+                            % (int(plan.get("id") or 0), ts))
+    payload = {"plan_id": plan.get("id"), "plan_name": plan.get("name"),
+               "epoch": report.get("epoch"),
+               "consistency": report.get("consistency"),
+               "drift_sec": report.get("drift_sec"), "members": members}
+    with open(manifest, "w", encoding="utf-8") as f:
+        json.dump(payload, f, ensure_ascii=False, indent=1)
+    status = "success" if (report.get("ok") and report.get("drift_ok")) else "failed"
+    return db.execute(
+        "INSERT INTO ai_backup_records(plan_id,plan_name,epoch,consistency,"
+        "drift_sec,ok,members,artifact_path,layer_count,total_bytes,status,"
+        "message,created_at,created_by) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        (int(plan.get("id") or 0), plan.get("name") or "",
+         report.get("epoch") or "", report.get("consistency") or "",
+         int(report.get("drift_sec") or 0), 1 if report.get("ok") else 0,
+         json.dumps(members, ensure_ascii=False), manifest,
+         len({m.get("layer") for m in members if m.get("layer")}),
+         total, status,
+         "跨层一致" if status == "success" else (report.get("consistency") or ""),
+         _now(), operator or "ai-plan"))
+
+
+def list_group_records(plan_id: Optional[int] = None, limit: int = 100,
+                       only_success: bool = True) -> list:
+    init_schema()
+    sql = "SELECT * FROM ai_backup_records WHERE 1=1"
+    args = []
+    if plan_id:
+        sql += " AND plan_id=?"
+        args.append(int(plan_id))
+    if only_success:
+        sql += " AND status='success'"
+    sql += " ORDER BY id DESC LIMIT ?"
+    args.append(max(1, min(int(limit or 100), 500)))
+    out = []
+    for r in db.query(sql, tuple(args)):
+        row = dict(r)
+        try:
+            row["members"] = json.loads(row.get("members") or "[]")
+        except Exception:  # noqa: BLE001
+            row["members"] = []
+        out.append(row)
+    return out
+
+
+def get_group_record(gid: int) -> Optional[dict]:
+    init_schema()
+    row = db.query_one("SELECT * FROM ai_backup_records WHERE id=?", (int(gid),))
+    if not row:
+        return None
+    out = dict(row)
+    try:
+        out["members"] = json.loads(out.get("members") or "[]")
+    except Exception:  # noqa: BLE001
+        out["members"] = []
+    return out
+
+
+def restore_group(gid: int, target_dir: str = "", layers=None,
+                  operator: str = "") -> dict:
+    """按组恢复点恢复 AI 大模型各层产物。
+
+    范围（本轮实现）：**文件类层**（权重/数据集/索引/对象原始文件等）——
+    按清单里各成员的产物路径解包/拷贝到目标目录；数据库类成员不在本函数内
+    重放（那需要用到各自的恢复通道，交给「数据库恢复」按记录恢复）。
+    返回 {restored:[...], skipped:[...], message}。
+    """
+    import shutil
+
+    from core.engines import file as file_engine
+
+    rec = get_group_record(gid)
+    if not rec:
+        raise ValueError("组恢复点不存在: %s" % gid)
+    want = set(layers or [])
+    if not target_dir:
+        raise ValueError("必须指定恢复目标目录")
+    os.makedirs(target_dir, exist_ok=True)
+    restored, skipped = [], []
+    for m in rec.get("members") or []:
+        layer = m.get("layer") or ""
+        if want and layer not in want:
+            continue
+        path = m.get("artifact_path") or ""
+        if not path or not os.path.exists(path):
+            skipped.append({"layer": layer, "task_id": m.get("task_id"),
+                            "reason": "产物不存在或为数据库类成员（请用数据库恢复）",
+                            "artifact_path": path})
+            continue
+        dst = os.path.join(target_dir, layer or ("task_%s" % m.get("task_id")))
+        os.makedirs(dst, exist_ok=True)
+        if os.path.isdir(path):
+            for name in os.listdir(path):
+                src = os.path.join(path, name)
+                if os.path.isdir(src):
+                    shutil.copytree(src, os.path.join(dst, name), dirs_exist_ok=True)
+                else:
+                    shutil.copy2(src, os.path.join(dst, name))
+        else:
+            name = os.path.basename(path)
+            # 归档格式按**魔数**判断（移植 rawfmt）：zstd 需要先解一层，
+            # 后缀判断会把 `.tar.gz.zst` 漏成"直接拷贝压缩包"（此前实测踩到）。
+            from core import rawfmt as _rf
+
+            fmt = _rf.detect(path)
+            if fmt in ("zstd", "gzip", "bzip2", "xz", "tar"):
+                if _rf.looks_like_tar(path):
+                    file_engine.FileBackupEngine._untar_to_dir(path, dst)
+                else:
+                    shutil.copy2(path, os.path.join(dst, name))
+            else:
+                shutil.copy2(path, os.path.join(dst, name))
+        restored.append({"layer": layer, "task_id": m.get("task_id"),
+                         "target": dst, "size_bytes": m.get("size_bytes")})
+    return {"restored": restored, "skipped": skipped,
+            "message": ("AI 组恢复点 %s：恢复 %d 层到 %s（跳过 %d 层）"
+                        % (gid, len(restored), target_dir, len(skipped)))}
 
 
 def _wait_record(task_id: int, record_id, timeout: int = 1800,

@@ -40,6 +40,14 @@ __all__ = ["ObjectStoreError", "ObjectStoreClient"]
 _CHUNK = 8 << 20          # 上传分块大小（同时也是流式下载的分块）
 _RETRY_STATUS = {408, 429, 500, 502, 503, 504}
 
+#: 分片上传（Multipart）：S3 规定单分片最小 5 MiB（最后一片除外）、最大 5 GiB、
+#: 最多 10000 片。默认 64 MiB 以上走分片、每片 16 MiB —— 兼顾内存占用
+#: （单片整块读入）与请求数（100GB 产物 ≈ 6400 片，仍在 10000 上限内）。
+_MULTIPART_THRESHOLD = 64 << 20
+_MULTIPART_PART = 16 << 20
+_MULTIPART_MIN_PART = 5 << 20
+_MULTIPART_MAX_PART = 512 << 20
+
 
 class ObjectStoreError(Exception):
     """对象存储操作失败。携带 status / code / detail 便于上层分类处理。"""
@@ -538,13 +546,29 @@ class ObjectStoreClient:
 
     def upload_file(self, bucket: str, key: str, src: str,
                     content_type: str = "", metadata: dict | None = None,
-                    storage_class: str = "") -> dict:
-        """上传本地文件到对象存储（先用 SHA256 签名，再按块流式发送）。
+                    storage_class: str = "",
+                    multipart_threshold: int | None = None,
+                    part_size: int | None = None) -> dict:
+        """上传本地文件到对象存储。
 
-        单 PUT 上限取决于服务端（AWS S3 5GB、MinIO 同）；超大对象的分片上传
-        （Multipart）尚未实现，遇到上限时引擎会拿到明文错误并如实失败。
+        * 小对象：单次 Put Object（先用 SHA256 签名，再按块流式发送）；
+        * 大对象（默认 ≥64 MiB）：**Multipart Upload** 分片上传——单次 Put
+          的上限是 5 GiB（AWS/MinIO 同），备份产物动辄几十 GB，没有分片上传
+          就等于"大产物必然失败"。
+
+        分片参数可用 ``multipart_threshold`` / ``part_size`` 覆盖（字节），
+        单个分片会整块读进内存（默认 16 MiB，内存占用与对象大小无关）。
         """
         size = os.path.getsize(src)
+        threshold = int(multipart_threshold or _MULTIPART_THRESHOLD)
+        psize = int(part_size or _MULTIPART_PART)
+        psize = max(_MULTIPART_MIN_PART, min(psize, _MULTIPART_MAX_PART))
+        if size >= threshold:
+            return self.upload_file_multipart(
+                bucket, key, src, content_type=content_type,
+                metadata=metadata, storage_class=storage_class,
+                part_size=psize)
+
         payload_sha = self.sha256_file(src)
 
         def sender(conn):
@@ -570,7 +594,135 @@ class ObjectStoreClient:
             body = resp.read()
             self._raise_if_error(resp, body)
             return {"size": size, "etag": (resp.getheader("etag") or "").strip('"'),
-                    "sha256": payload_sha}
+                    "sha256": payload_sha, "multipart": False}
+        finally:
+            conn.close()
+
+    # ------------------------- 分片上传（Multipart） -------------------------
+    def create_multipart_upload(self, bucket: str, key: str,
+                                content_type: str = "",
+                                metadata: dict | None = None,
+                                storage_class: str = "") -> str:
+        """发起分片上传，返回 UploadId。"""
+        hdrs = {"content-type": content_type or "application/octet-stream"}
+        if storage_class:
+            hdrs["x-amz-storage-class"] = storage_class
+            hdrs["x-oss-storage-class"] = storage_class
+        for k, v in (metadata or {}).items():
+            prefix = "x-oss-meta-" if self.provider in ("oss", "aliyun") else "x-amz-meta-"
+            hdrs[prefix + k.lower()] = str(v)
+        resp, conn = self._request("POST", bucket, key, query={"uploads": ""},
+                                   headers=hdrs)
+        try:
+            body = resp.read()
+            self._raise_if_error(resp, body)
+            root = ET.fromstring(body)
+            upload_id = _child_text(root, "UploadId")
+            if not upload_id:
+                raise ObjectStoreError("发起分片上传失败：响应缺少 UploadId")
+            return upload_id
+        finally:
+            conn.close()
+
+    def upload_part(self, bucket: str, key: str, upload_id: str,
+                    part_number: int, data: bytes) -> str:
+        """上传一个分片，返回 ETag（Complete 时必须原样回传）。"""
+        sha = hashlib.sha256(data).hexdigest()
+        resp, conn = self._request(
+            "PUT", bucket, key,
+            query={"partNumber": str(int(part_number)), "uploadId": upload_id},
+            body=data, payload_sha=sha, timeout=None)
+        try:
+            body = resp.read()
+            self._raise_if_error(resp, body)
+            etag = (resp.getheader("etag") or "").strip('"')
+            if not etag:
+                raise ObjectStoreError(
+                    "分片 %s 上传成功但响应缺少 ETag（服务端不符合 S3 语义）"
+                    % part_number)
+            return etag
+        finally:
+            conn.close()
+
+    def complete_multipart_upload(self, bucket: str, key: str, upload_id: str,
+                                  parts: list) -> dict:
+        """合并分片。``parts`` 为 ``[(part_number, etag), ...]``（升序）。"""
+        xml = ["<CompleteMultipartUpload>"]
+        for no, etag in parts:
+            xml.append("<Part><PartNumber>%d</PartNumber><ETag>\"%s\"</ETag></Part>"
+                       % (int(no), str(etag).strip('"')))
+        xml.append("</CompleteMultipartUpload>")
+        body = "".join(xml).encode("utf-8")
+        resp, conn = self._request("POST", bucket, key,
+                                   query={"uploadId": upload_id}, body=body,
+                                   payload_sha=hashlib.sha256(body).hexdigest(),
+                                   timeout=None)
+        try:
+            data = resp.read()
+            self._raise_if_error(resp, data)
+            root = ET.fromstring(data) if data.strip() else None
+            return {"etag": (_child_text(root, "ETag").strip('"')
+                             if root is not None else ""),
+                    "location": (_child_text(root, "Location")
+                                 if root is not None else "")}
+        finally:
+            conn.close()
+
+    def abort_multipart_upload(self, bucket: str, key: str,
+                               upload_id: str) -> None:
+        """放弃分片上传（失败路径必须调用，否则残留分片计费/占空间）。"""
+        resp, conn = self._request("DELETE", bucket, key,
+                                   query={"uploadId": upload_id})
+        try:
+            resp.read()
+        finally:
+            conn.close()
+
+    def upload_file_multipart(self, bucket: str, key: str, src: str,
+                              content_type: str = "", metadata: dict | None = None,
+                              storage_class: str = "",
+                              part_size: int = _MULTIPART_PART) -> dict:
+        """分片上传整个文件（失败自动 abort，不留悬挂分片）。"""
+        size = os.path.getsize(src)
+        part_size = max(_MULTIPART_MIN_PART, min(int(part_size),
+                                                 _MULTIPART_MAX_PART))
+        upload_id = self.create_multipart_upload(
+            bucket, key, content_type=content_type, metadata=metadata,
+            storage_class=storage_class)
+        parts, sent = [], 0
+        sha = hashlib.sha256()
+        try:
+            with open(src, "rb") as f:
+                no = 1
+                while True:
+                    chunk = f.read(part_size)
+                    if not chunk:
+                        break
+                    sha.update(chunk)
+                    etag = self.upload_part(bucket, key, upload_id, no, chunk)
+                    parts.append((no, etag))
+                    sent += len(chunk)
+                    no += 1
+            if sent != size:
+                raise ObjectStoreError(
+                    "分片上传字节数不一致（读 %d / 文件 %d）" % (sent, size))
+            res = self.complete_multipart_upload(bucket, key, upload_id, parts)
+            return {"size": size, "etag": res.get("etag") or "",
+                    "sha256": sha.hexdigest(), "multipart": True,
+                    "parts": len(parts), "part_size": part_size}
+        except Exception:
+            try:
+                self.abort_multipart_upload(bucket, key, upload_id)
+            except Exception:
+                pass
+            raise
+
+    def delete_bucket(self, bucket: str) -> None:
+        """删除桶（要求桶内已空；非空时服务端会如实报错）。"""
+        resp, conn = self._request("DELETE", bucket, "")
+        try:
+            body = resp.read()
+            self._raise_if_error(resp, body)
         finally:
             conn.close()
 

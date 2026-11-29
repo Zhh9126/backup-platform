@@ -240,7 +240,7 @@ def run_inspection(triggered_by: str = "manual") -> dict:
     except Exception:
         pass
     db.add_log("info" if overall == "ok" else "warning", "dr.inspection",
-               "容灾巡检 #%d（%s）：%s" % (rid, triggered_by, summary))
+               "容灾巡检 %d（%s）：%s" % (rid, triggered_by, summary))
     return get_inspection(rid)
 
 

@@ -26,6 +26,11 @@ def _upper(name: str) -> str:
 
 class OracleSourceReader(SourceReader):
     def connect(self) -> Any:
+        from . import jdbc_bridge
+        # 数据通道：默认 JDBC（平台内置驱动，目标端零安装）；
+        # SYNC_DB_TRANSPORT=native / flink_config.db_transport 可回退原生驱动
+        if jdbc_bridge.enabled(self.config):
+            return jdbc_bridge.connect(self.config, "src")
         import oracledb
         cfg = self.config
         port = config.resolve_port(cfg.src_db_type, cfg.src_port)
@@ -161,6 +166,11 @@ class OracleSourceReader(SourceReader):
 
 class OracleSinkWriter(SinkWriter):
     def connect(self) -> Any:
+        from . import jdbc_bridge
+        # 数据通道：默认 JDBC（平台内置驱动，目标端零安装）；
+        # SYNC_DB_TRANSPORT=native / flink_config.db_transport 可回退原生驱动
+        if jdbc_bridge.enabled(self.config):
+            return jdbc_bridge.connect(self.config, "tgt")
         import oracledb
         cfg = self.config
         port = config.resolve_port(cfg.tgt_db_type, cfg.tgt_port)

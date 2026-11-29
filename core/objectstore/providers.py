@@ -95,6 +95,102 @@ PROVIDERS = [
         "region_required": True,
         "note": "OBS 提供 S3 兼容接口形式；具体以官方最新文档为准，未做真实验证。",
     },
+    # ---- 2026-11-28 兼容性矩阵扩展：主流云 S3 兼容接口 ----
+    {
+        "value": "bos",
+        "label": "百度云 BOS（S3 兼容）",
+        "auth": "sigv4", "addressing": "virtual",
+        "default_region": "bj", "endpoint_hint": "s3.bj.bcebos.com",
+        "region_required": True, "verified": False,
+        "note": "BOS 提供 S3 兼容接口；Region 填 bj/gz/su 等。未真机验证。",
+    },
+    {
+        "value": "ks3",
+        "label": "金山云 KS3（S3 兼容）",
+        "auth": "sigv4", "addressing": "virtual",
+        "default_region": "BEIJING", "endpoint_hint": "ks3-cn-beijing.ksyuncs.com",
+        "region_required": True, "verified": False,
+        "note": "KS3 提供 S3 兼容接口。未真机验证。",
+    },
+    {
+        "value": "qiniu",
+        "label": "七牛云 Kodo（S3 兼容）",
+        "auth": "sigv4", "addressing": "virtual",
+        "default_region": "cn-east-1", "endpoint_hint": "s3.cn-east-1.qiniucs.com",
+        "region_required": True, "verified": False,
+        "note": "七牛 Kodo 的 S3 兼容域名。未真机验证。",
+    },
+    {
+        "value": "ufile",
+        "label": "UCloud UFile（S3 兼容）",
+        "auth": "sigv4", "addressing": "virtual",
+        "default_region": "cn-bj", "endpoint_hint": "s3-cn-bj.ufileos.com",
+        "region_required": True, "verified": False,
+        "note": "UFile 的 S3 兼容域名。未真机验证。",
+    },
+    {
+        "value": "qingstor",
+        "label": "青云 QingStor（S3 兼容）",
+        "auth": "sigv4", "addressing": "virtual",
+        "default_region": "pek3a", "endpoint_hint": "s3.pek3a.qingstor.com",
+        "region_required": True, "verified": False,
+        "note": "QingStor 提供 S3 兼容接口。未真机验证。",
+    },
+    {
+        "value": "ecloud",
+        "label": "移动云 ECloud（S3 兼容）",
+        "auth": "sigv4", "addressing": "virtual",
+        "default_region": "cn-east-1", "endpoint_hint": "eos-cn-east-1.cmecloud.cn",
+        "region_required": True, "verified": False,
+        "note": "按移动云 EOS 的 S3 兼容域名填写（区域不同域名不同）。未真机验证。",
+    },
+    {
+        "value": "ctyun",
+        "label": "天翼云 OOS（S3 兼容）",
+        "auth": "sigv4", "addressing": "virtual",
+        "default_region": "cn-north-1", "endpoint_hint": "oos-cn-north-1.ctyunapi.cn",
+        "region_required": True, "verified": False,
+        "note": "按天翼云 OOS 的 S3 兼容域名填写。未真机验证。",
+    },
+    {
+        "value": "ibmcos",
+        "label": "IBM COS（S3 兼容）",
+        "auth": "sigv4", "addressing": "virtual",
+        "default_region": "us-south",
+        "endpoint_hint": "s3.us-south.cloud-object-storage.appdomain.cloud",
+        "region_required": True, "verified": False,
+        "note": "IBM COS 原生 S3 接口，Region 与服务端点必须一致。未真机验证。",
+    },
+    {
+        "value": "bingocloud",
+        "label": "品高云对象存储（S3 兼容）",
+        "auth": "sigv4", "addressing": "path",
+        "default_region": "us-east-1", "endpoint_hint": "对象存储网关IP:端口",
+        "region_required": False, "verified": False,
+        "note": "私有部署网关，建议 path 寻址。未真机验证，请先连接测试。",
+    },
+    {
+        "value": "gcs_s3",
+        "label": "Google Cloud Storage（S3 互操作）",
+        "auth": "sigv4", "addressing": "virtual",
+        "default_region": "auto", "endpoint_hint": "storage.googleapis.com",
+        "region_required": False, "verified": False,
+        "note": "GCS 的 S3 互操作模式需用 HMAC 密钥（非 GCP AK/SK）；未真机验证。",
+    },
+    # ---- 2026-11-29 原生协议补充：Azure Blob（SharedKey，非 S3）----
+    {
+        "value": "azure",
+        "label": "Azure Blob Storage（原生 SharedKey）",
+        "auth": "sharedkey", "addressing": "auto",
+        "default_region": "", "default_port": 443,
+        "secure_default": True, "endpoint_hint": "<账户名>.blob.core.windows.net",
+        "region_required": False, "verified": False,
+        "credential_hint": "用户名填「存储账户名」，密码填「账户密钥」",
+        "note": "Azure 与 S3 鉴权不同（SharedKey），走独立客户端；端点可留空"
+                "（自动推导 <账户>.blob.core.windows.net）。单次 Put Blob 上限"
+                " 5000 MiB；版本捕获需账户侧启用 Blob 版本控制。未真机验证，"
+                "请先点连接测试。",
+    },
     {
         "value": "ceph",
         "label": "Ceph RGW / 自建网关",
@@ -120,6 +216,36 @@ def provider_meta(value: str) -> dict:
 
 
 # ----------------------------- key ↔ 落盘路径 -----------------------------
+def key_to_fs_path(key: str, version_id: str = "") -> str:
+    """对象 key → **文件系统相对路径**（保留原始层级与中文，不百分号编码）。
+
+    与 :func:`key_to_relpath` 的区别：
+      * ``key_to_relpath`` 用于**包内落盘**（百分号编码，文件系统安全、可逆）；
+      * 本函数用于**恢复到文件树**（对象存储「恢复到 Linux/Unix 文件系统」）：
+        目录名应与 key 原样一致（``报告/2026/11月/x.txt``），否则用户看到的
+        是一堆 ``%E6%8A%A5...`` 目录（2026-11-29 实测）。
+
+    安全：逐段过滤 ``..`` / 空段 / 绝对路径，段名过长时截断加哈希，
+    调用方仍应做一次 commonpath 校验。
+    """
+    segs = []
+    for s in str(key or "").replace("\\", "/").split("/"):
+        s = s.strip()
+        if not s or s in (".", ".."):
+            continue
+        if len(s.encode("utf-8")) > 200:
+            digest = hashlib.sha256(s.encode("utf-8")).hexdigest()[:16]
+            s = s[:60] + "~" + digest
+        segs.append(s)
+    if not segs:
+        segs = ["_root_object"]
+    if version_id:
+        vsfx = "@" + hashlib.sha256(
+            str(version_id).encode("utf-8")).hexdigest()[:12]
+        segs[-1] = segs[-1] + vsfx
+    return "/".join(segs)
+
+
 def key_to_relpath(key: str, version_id: str = "") -> str:
     """对象 key → 备份包内相对路径（可逆）。
 
@@ -170,11 +296,30 @@ def build_client(cfg: dict) -> ObjectStoreClient:
     provider = (cfg.get("provider") or "minio").lower()
     meta = provider_meta(provider)
     endpoint = (cfg.get("endpoint") or "").strip()
+    port = cfg.get("port")
+    if port and endpoint and "://" not in endpoint \
+            and ":" not in endpoint.split("/")[0]:
+        endpoint = "%s:%s" % (endpoint.rstrip("/"), port)
+    if provider == "azure":
+        # Azure Blob：SharedKey 鉴权 + 独立端点/列举语义，走专用客户端。
+        # 账户名=任务用户名(access_key)，账户密钥=任务密码(secret_key)；
+        # 端点留空时按 <account>.blob.core.windows.net 推导。
+        from .azure import AzureBlobClient
+        _secure = cfg.get("secure")
+        if _secure is None:
+            _secure = meta.get("secure_default", True)
+        return AzureBlobClient(
+            account=cfg.get("access_key") or "",
+            account_key=cfg.get("secret_key") or "",
+            endpoint=endpoint,
+            secure=bool(_secure),
+            verify_ssl=bool(cfg.get("verify_ssl", False)),
+            addressing=cfg.get("addressing") or meta.get("addressing") or "auto",
+            timeout=int(cfg.get("timeout") or 60),
+            retries=int(cfg.get("retries") or 3),
+        )
     if not endpoint:
         raise ValueError("缺少 endpoint（对象存储端点）")
-    port = cfg.get("port")
-    if port and "://" not in endpoint and ":" not in endpoint.split("/")[0]:
-        endpoint = "%s:%s" % (endpoint.rstrip("/"), port)
     if "://" not in endpoint:
         endpoint = ("https://" if cfg.get("secure", meta.get("secure_default", False))
                     else "http://") + endpoint
@@ -251,7 +396,20 @@ def task_cfg(task: dict) -> dict:
         "restore_create_bucket": bool(ex.get("os_restore_create_bucket", True)),
         "restore_overwrite": str(ex.get("os_restore_overwrite") or "if_newer"),
         "restore_apply_deleted": bool(ex.get("os_restore_apply_deleted", True)),
+        # 分片上传参数（MiB）：留空用客户端默认（64MiB 阈值 / 16MiB 分片）
+        "multipart_threshold": _mb(ex.get("os_multipart_threshold_mb")),
+        "part_size": _mb(ex.get("os_part_size_mb")),
     }
+
+
+def _mb(value):
+    """表单里的 MiB 数值 → 字节（非法/空返回 None，交给客户端默认值）。"""
+    if value in (None, ""):
+        return None
+    try:
+        return max(1, int(float(value) * 1024 * 1024))
+    except (TypeError, ValueError):
+        return None
 
 
 def client_from_task(task: dict) -> ObjectStoreClient:

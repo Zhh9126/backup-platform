@@ -225,13 +225,19 @@
         <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
       </div>
       <div class="modal-body">
-        <div class="d-flex justify-content-between align-items-center mb-2">
+        <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
           <div class="text-muted small" id="bindHint">勾选要绑定到该策略的备份任务：</div>
-          <div class="form-check form-check-inline">
-            <input class="form-check-input" type="checkbox" id="bindSelectAll" onchange="toggleBindAll(this.checked)">
-            <label class="form-check-label small" for="bindSelectAll">全选 / 全不选</label>
+          <div class="d-flex align-items-center gap-2">
+            <select class="form-select form-select-sm" id="bindTypeFilter" style="width:190px" onchange="renderBindList()">
+              <option value="">全部备份类型</option>
+            </select>
+            <div class="form-check form-check-inline mb-0">
+              <input class="form-check-input" type="checkbox" id="bindSelectAll" onchange="toggleBindAll(this.checked)">
+              <label class="form-check-label small" for="bindSelectAll">全选当前筛选</label>
+            </div>
           </div>
         </div>
+        <div class="small text-muted mb-2" id="bindStats"></div>
         <div class="table-responsive" style="max-height:50vh;">
           <table class="table table-sm table-hover align-middle mb-0">
             <thead>

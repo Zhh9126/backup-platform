@@ -26,18 +26,21 @@ CONFIG_KEY = "feature_access"
 # (id, 名称, 分组, 页面路径, 权限点, API 一级段, 是否受保护)
 CATALOG: List[dict] = [
     dict(id="dashboard", name="仪表盘", group="概览",
-         paths=["/"], perms=["dashboard.view"], api=[], protected=True),
+         paths=["/", "/screen"], perms=["dashboard.view"], api=[], protected=True),
     dict(id="backup_task", name="备份任务与记录", group="备份管理",
          paths=["/tasks", "/file_backup", "/records", "/scan-fs",
-                "/netdev", "/synology", "/ai_backup"],
+                "/netdev", "/synology", "/ai_backup", "/container",
+                "/os-backup", "/ransomware", "/volume_cdp"],
          perms=["backup.task.view", "backup.task.manage", "backup.run"],
          api=["tasks", "records", "scan-fs", "netdev", "synology",
-              "file-sync", "hosts", "backup-cleanup", "win-protect"]),
+              "file-sync", "hosts", "backup-cleanup", "win-protect",
+              "volume-cdp"]),
     dict(id="storage", name="存储与介质", group="备份管理",
-         paths=["/storage", "/tape", "/object_storage"],
+         paths=["/storage", "/tape", "/object_storage", "/storage-media",
+                "/remote-pull"],
          perms=["backup.storage.manage"],
          api=["storage", "tape", "pool", "remote-pull", "object-storage",
-              "lifecycle", "dedup", "synthesize"]),
+              "lifecycle", "dedup", "synthesize", "storage-networks"]),
     dict(id="policy", name="备份策略", group="备份管理",
          paths=["/protection"], perms=["backup.policy.manage"],
          api=["policy"]),
@@ -46,12 +49,13 @@ CATALOG: List[dict] = [
          perms=["backup.plugins.manage", "backup.dbtypes.manage"],
          api=["plugins", "jdbc", "db-adapters"]),
     dict(id="realtime", name="实时备份", group="备份管理",
-         paths=["/realtime"], perms=["rt.manage"], api=["rt", "cdc"]),
+         paths=["/realtime", "/cdc", "/rt-timeline"], perms=["rt.manage"],
+         api=["rt", "cdc"]),
     dict(id="restore", name="数据恢复", group="恢复",
          paths=["/restore", "/restore_records"], perms=["restore.run"],
          api=["restores", "oracle-txn"]),
     dict(id="restore_verify", name="恢复校验", group="恢复",
-         paths=["/restore-verify"], perms=["restore.verify.manage"],
+         paths=["/restore-verify", "/test-records"], perms=["restore.verify.manage"],
          api=["restore-test-reports", "restore-verify-policies"]),
     dict(id="data_compare", name="数据对比与价值挖掘", group="数据对比",
          paths=["/data-compare", "/datamining"], perms=["data_compare.run"],
@@ -66,20 +70,21 @@ CATALOG: List[dict] = [
          paths=["/sync"], perms=["dr.sync.manage"],
          api=["sync", "sync-tasks"]),
     dict(id="dr_link", name="容灾链路", group="灾备",
-         paths=["/dr-link"], perms=["dr.link.manage"],
+         paths=["/dr-link", "/dr", "/dr-switch", "/dr-inspection", "/runbook"],
+         perms=["dr.link.manage"],
          api=["disaster-links", "dr-dns"]),
     dict(id="clone", name="克隆服务", group="灾备",
          paths=["/clone", "/vdb"], perms=["dr.clone.manage"],
          api=["clone", "vdb"]),
     dict(id="inspection", name="巡检 / 监控 / 报表", group="运维",
-         paths=["/inspection", "/monitor", "/reports"],
+         paths=["/inspection", "/monitor", "/reports", "/drills"],
          perms=["inspection.manage", "operations.view"],
          api=["inspection", "drills", "job-monitor", "report-center"]),
     dict(id="alert", name="智能告警", group="运维",
          paths=["/alert"], perms=["alert.manage"],
          api=["alerts", "notify-config"]),
     dict(id="logs", name="日志与运维分析", group="运维",
-         paths=["/logs", "/operations"], perms=["logs.view"],
+         paths=["/logs", "/operations", "/sql-export"], perms=["logs.view"],
          api=["logs", "operations"]),
     dict(id="agent", name="Agent 管理", group="运维",
          paths=["/agentless"], perms=["agent.use"],
@@ -89,7 +94,7 @@ CATALOG: List[dict] = [
     dict(id="vm", name="虚拟机备份", group="备份管理",
          paths=["/vm"], perms=["backup.task.view"], api=["vm"]),
     dict(id="system", name="系统设置与用户管理", group="系统",
-         paths=["/settings", "/users"],
+         paths=["/settings", "/users", "/integration", "/brand/asset"],
          perms=["system.settings", "users.manage", "security.manage",
                 "dashboard.view"],
          api=["system", "settings", "rbac", "op-guard", "tokens",
@@ -112,10 +117,47 @@ for _f in CATALOG:
     for _p in _f["perms"]:
         _PERM_OWNERS.setdefault(_p, []).append(_f["id"])
 
+# ---------------------------------------------------------------------------
+# 补充映射（2026-11-28）：新增业务接口若没登记到功能项，停用对应功能后这些
+# 接口仍然可访问（前端菜单藏了、后端还开着）。这里按业务归属补齐，
+# 用追加表而不是逐个改 CATALOG 字面量，改动面最小、也便于审阅。
+# ---------------------------------------------------------------------------
+_EXTRA_API = {
+    "dashboard": ["dashboard", "screen"],
+    "storage": ["chunk-store"],
+    "realtime": ["rt"],
+    "restore": ["recovery", "targets", "instant-mount"],
+    "restore_verify": ["restore-verify-stats", "test-records"],
+    "data_compare": ["data-compare-stats"],
+    "dr_link": ["dr", "dr-inspections", "runbooks", "runbook-runs", "sandbox"],
+    "inspection": ["db-monitor", "protection-gaps"],
+    "logs": ["sql-export"],
+    "agent": ["agent-plugins"],
+    "ai_assistant": ["rag-kb"],
+    "system": ["brand", "integration", "diagnostics", "bw-broker",
+               "host-tuning", "custom-script", "custom-scripts",
+               # 2026-11-29：通知中心 / 传输通道 / 客户防护 / 云网关 / 按需读
+               "notifications", "transport", "client-guard",
+               "cloud-gateway", "blob-crypto", "demandread"],
+    # NDMP（NAS 带外）与 AI 模型备份同属「备份任务」能力域
+    "backup_task": ["container", "os-backup", "nas", "ai-plans", "path-info",
+                    "block", "tags", "ai-backup", "ndmp"],
+}
+for _fid, _apis in _EXTRA_API.items():
+    _f = _BY_ID.get(_fid)
+    if not _f:
+        continue
+    for _a in _apis:
+        if _a not in _f["api"]:
+            _f["api"].append(_a)
+        _API_MAP.setdefault(_a, _fid)
+
 # 管理接口与公开路径豁免：禁用功能后仍要能登录、改配置、查看健康状态
 EXEMPT_API_PREFIXES = (
     "/api/rbac", "/api/health", "/api/meta", "/api/system/license",
     "/api/alerts/config",  # 设置页 AI 告警配置，归入系统设置
+    # 文档与能力探测：不含业务数据，登录/排障/前端契约都需要
+    "/api/openapi", "/api/docs", "/api/capabilities", "/api/verify-code",
 )
 EXEMPT_PAGE_PATHS = frozenset({
     "/", "/login", "/logout", "/health", "/settings", "/users", "/favicon.ico",
@@ -190,11 +232,21 @@ def enabled_features() -> set:
 
 
 def feature_for_path(path: str) -> Optional[dict]:
-    """页面路径或 API 一级段 → 功能项；未登记返回 None（不拦截）。"""
+    """页面路径或 API 一级段 → 功能项；未登记返回 None（不拦截）。
+
+    带参数的页面（如 /brand/asset/logo）走**最长前缀**匹配：只登记精确路径会让
+    这类页面逃过功能开关（停用后仍可访问）。
+    """
     p = (path or "").rstrip("/") or "/"
     fid = _PATH_MAP.get(p)
     if fid:
         return _BY_ID[fid]
+    best_len, best_id = 0, None
+    for prefix, owner in _PATH_MAP.items():
+        if prefix != "/" and p.startswith(prefix + "/") and len(prefix) > best_len:
+            best_len, best_id = len(prefix), owner
+    if best_id:
+        return _BY_ID[best_id]
     if p.startswith("/api/"):
         rest = p[len("/api/"):]
         if rest.startswith("v1/"):

@@ -1,5 +1,6 @@
 /**
- * 数据价值挖掘：资产盘点 / 敏感发现与分级 / 价值评估与治理 / 合规概览 / 脱敏导出。
+ * 数据价值挖掘：资产盘点 / 敏感发现与分级 / 价值评估与治理 / 合规概览 /
+ * 脱敏导出 / SQL 导出（2026-11-29 由独立页面并入，避免两个「导出」入口）。
  *
  * 约定：所有敏感值展示一律使用后端返回的**脱敏样例**，前端不再回显原文，
  * 避免"为治理敏感数据而新做一个泄漏面"。
@@ -472,6 +473,128 @@ window.DataminingPage = (function () {
     });
   }
 
+  // ------------------------------------------------------------------ SQL 导出
+  // 2026-11-29：原独立页面 /sql-export 并入本页同 Tab，接口仍是
+  // POST /api/sql-export（真实只读取数），避免与「脱敏导出（仿真）」混淆。
+  var seInited = false;
+
+  function seShow() {
+    var manual = el("seSource") && el("seSource").value === "manual";
+    if (el("seTaskWrap")) el("seTaskWrap").style.display = manual ? "none" : "";
+    if (el("seManualFields")) el("seManualFields").style.display = manual ? "" : "none";
+    var mode = el("seMode") ? el("seMode").value : "sql";
+    if (el("seSqlWrap")) el("seSqlWrap").style.display = mode === "table" ? "none" : "";
+    if (el("seTableWrap")) el("seTableWrap").style.display = mode === "table" ? "" : "none";
+  }
+
+  async function seLoadTasks() {
+    var r = await api("GET", "/api/v1/tasks?limit=300");
+    var items = (r && r.items) || r || [];
+    var sel = el("seTask");
+    if (!sel) return;
+    sel.innerHTML = '<option value="">请选择任务</option>' + items.map(function (t) {
+      return '<option value="' + esc(t.id) + '">' + esc(t.name) + "（" +
+        esc(t.db_type) + "）</option>";
+    }).join("");
+  }
+
+  function seLoadDbTypes() {
+    var sel = el("seDbType");
+    if (!sel) return;
+    var types = (window.BKP && BKP.META && BKP.META.db_types) || [];
+    sel.innerHTML = types.map(function (t) {
+      return '<option value="' + esc(t) + '">' + esc(t) + "</option>";
+    }).join("");
+  }
+
+  async function seLoadList() {
+    var r = await api("GET", "/api/sql-export/list?limit=30");
+    var items = (r && r.items) || [];
+    var tb = el("seTableBody");
+    if (!tb) return;
+    if (!items.length) {
+      tb.innerHTML = '<tr><td colspan="6" class="text-center text-secondary py-3">' +
+        "暂无导出产物</td></tr>";
+      return;
+    }
+    tb.innerHTML = items.map(function (it) {
+      return '<tr><td class="font-monospace small">' + esc(it.name) + "</td>" +
+        "<td>—</td><td>—</td><td>" + esc(it.size_human || sz(it.bytes)) + "</td>" +
+        "<td>" + esc(it.created_at) + "</td>" +
+        '<td class="text-end"><a class="btn btn-sm btn-outline-primary" href="' +
+        esc(it.download_url) + '">下载</a></td></tr>';
+    }).join("");
+  }
+
+  async function seRun() {
+    var body = {
+      source: el("seSource").value,
+      mode: el("seMode").value,
+      fmt: el("seFmt").value,
+      batch_size: parseInt(el("seBatch").value, 10) || 1000,
+      max_rows: parseInt(el("seMaxRows").value, 10) || 0,
+      compress: !!el("seCompress").checked,
+      table: (el("seTable").value || "").trim(),
+      where: (el("seWhere").value || "").trim(),
+      order_by: (el("seOrderBy").value || "").trim(),
+      sql: (el("seSql").value || "").trim()
+    };
+    if (body.source === "task") {
+      body.task_id = parseInt(el("seTask").value, 10) || 0;
+      if (!body.task_id) { BKP.toast("请选择备份任务", "danger"); return; }
+    } else {
+      body.db_type = el("seDbType").value;
+      body.host = (el("seHost").value || "").trim();
+      body.port = parseInt(el("sePort").value, 10) || null;
+      body.db = (el("seDb").value || "").trim();
+      body.username = (el("seUser").value || "").trim();
+      body.password = el("sePass").value || "";
+      if (!body.host) { BKP.toast("请填写主机", "danger"); return; }
+    }
+    if (body.mode === "table" && !body.table) {
+      BKP.toast("整表导出需要填写表名", "danger"); return;
+    }
+    if (body.mode === "sql" && !body.sql) {
+      BKP.toast("请填写只读 SQL", "danger"); return;
+    }
+    if (body.fmt === "sql" && !body.table) {
+      BKP.toast("SQL（INSERT）格式必须填写表名", "danger"); return;
+    }
+    var btn = el("seRunBtn");
+    BKP.btnBusy && BKP.btnBusy(btn, true);
+    try {
+      var r = await api("POST", "/api/sql-export", body);
+      var box = el("seResult");
+      if (box) {
+        box.innerHTML = '<div class="alert alert-success py-2 mb-0">导出完成：' +
+          esc(r.name) + "（" + esc(r.size_human || "") + "，" +
+          esc(r.rows == null ? "?" : r.rows) + " 行）" +
+          ' <a class="ms-2" href="' + esc(r.download_url) + '">立即下载</a></div>';
+      }
+      BKP.toast("导出完成", "success");
+      await seLoadList();
+    } finally {
+      BKP.btnBusy && BKP.btnBusy(btn, false);
+    }
+  }
+
+  async function initSqlExport() {
+    if (seInited || !el("seSqlExport")) return;
+    seInited = true;
+    seShow();
+    if (el("seSource")) el("seSource").addEventListener("change", seShow);
+    if (el("seMode")) el("seMode").addEventListener("change", seShow);
+    if (el("seRunBtn")) el("seRunBtn").addEventListener("click", function () {
+      seRun().catch(function (e) { BKP.toast("导出失败：" + e.message, "danger"); });
+    });
+    if (el("seRefreshBtn")) el("seRefreshBtn").addEventListener("click", function () {
+      seLoadList().catch(function () {});
+    });
+    seLoadDbTypes();
+    await safe("导出任务列表", seLoadTasks);
+    await safe("导出产物列表", seLoadList);
+  }
+
   // ------------------------------------------------------------------ 入口
   /** 分段容错：任一数据源异常不影响其余看板渲染 */
   async function safe(name, fn) {
@@ -489,6 +612,19 @@ window.DataminingPage = (function () {
     await safe("资产盘点", loadInventory);
     await safe("扫描历史", loadScans);
     await safe("合规概览", loadCompliance);
+    // SQL 导出按需初始化：Tab 首次显示时再拉任务/产物列表
+    var seTabBtn = document.querySelector('[data-bs-target="#dmSqlExport"]');
+    if (seTabBtn) {
+      seTabBtn.addEventListener("shown.bs.tab", function () {
+        initSqlExport().catch(function () {});
+      });
+      // 直链 /datamining#dmSqlExport：hash 命中时直接展开该 Tab 并初始化
+      if ((location.hash || "").toLowerCase() === "#dmsqlexport") {
+        try { bootstrap.Tab.getOrCreateInstance(seTabBtn).show(); }
+        catch (e) { /* 无 Bootstrap 时忽略 */ }
+        initSqlExport().catch(function () {});
+      }
+    }
   }
 
   return { init: init };

@@ -374,7 +374,7 @@ class DbRtCapture:
                     self.last_rp_at = self.last_rp_at or existing.pit_at
                 return existing
 
-        archive, simulated, message = self._locate_full_archive()
+        archive, simulated, message, base_pos = self._locate_full_archive()
         if not archive:
             self.last_error = message
             return None
@@ -390,8 +390,13 @@ class DbRtCapture:
             "is_simulated": 1 if simulated else 0,
             "message": message,
             "retention_days": max(self.rt.log_retention_days * 2, 30),
-            **self._daemon_position_fields(self.daemon.source_position()
-                                           or self.daemon.current_position()),
+            # 链头位点必须是「全量快照对应的日志位点」，**不是**当前源库位点：
+            # 旧实现取 ensure_base 时刻的 source_position()（dump 完成之后），
+            # 比快照点更靠前地丢掉了 dump 期间产生的事务（静默数据丢失）。
+            # 现在由 _locate_full_archive 在自己产出 dump 时**先取位点再 dump**；
+            # 复用历史全量拿不到位点时留空——恢复侧按"从最早的已捕获段回放"
+            # 处理（可能重复应用，会以主键冲突显式失败，但绝不静默丢数据）。
+            **self._daemon_position_fields(base_pos or {}),
         })
         with self._state_lock:
             self.last_rp_id = point.id
@@ -404,9 +409,10 @@ class DbRtCapture:
         """定位可作为链头的全量归档。
 
         Returns:
-            ``(归档路径, 是否仿真, 说明)``；找不到且无法生成时路径为空串。
+            ``(归档路径, 是否仿真, 说明, 链头位点)``；找不到且无法生成时路径为空串。
+            链头位点 = 全量快照对应的日志位点（拿不到时为空字典）。
         """
-        # ① 最近一次成功的全量备份记录
+        # ① 最近一次成功的全量备份记录（历史产物，位点不可知 → 留空）
         row = db.query_one(
             "SELECT * FROM backup_records WHERE task_id=? AND backup_type='full' "
             "AND status IN ('success','simulated') AND backup_path IS NOT NULL "
@@ -415,18 +421,31 @@ class DbRtCapture:
         if row and row.get("backup_path") and os.path.isfile(row["backup_path"]):
             return (row["backup_path"],
                     bool(row.get("status") == "simulated"),
-                    f"复用最近一次全量备份记录 {row.get('id')} 作为恢复链头")
+                    f"复用最近一次全量备份记录 {row.get('id')} 作为恢复链头"
+                    f"（该记录未保存快照位点，恢复时从最早已捕获段回放）",
+                    {})
 
-        # ② 真实环境下尝试立刻做一次全量
+        # ② 真实环境下尝试立刻做一次全量：**必须先取位点再 dump**，
+        #    dump 用 --single-transaction，快照点在 dump 起始处；
+        #    先取位点是保守方向（宁可重复应用，也不静默丢事务）。
         if config.DEMO_MODE != "on" and not self.task.get("demo_only"):
+            pre_pos = {}
+            try:
+                pre_pos = self.daemon.source_position() or {}
+            except Exception as exc:      # noqa: BLE001
+                self.logger.warning("[rt.cdc] task=%s 取全量前位点失败: %s",
+                                    self.task_id, exc)
             archive = self._run_real_full()
             if archive:
-                return archive, False, "已自动执行一次全量备份作为恢复链头"
+                return (archive, False, "已自动执行一次全量备份作为恢复链头"
+                        + (f"（快照位点 {pre_pos.get('binlog_file') or pre_pos.get('wal_lsn')}）"
+                           if pre_pos else "（未取到快照位点，按最早已捕获段回放）"),
+                        pre_pos or {})
 
         # ③ 兜底：生成基准占位归档，保证恢复链有头
         archive = self._write_placeholder_full()
         return (archive, True,
-                "仿真基准全量（尚无真实全量备份，恢复前请先补一次全量）")
+                "仿真基准全量（尚无真实全量备份，恢复前请先补一次全量）", {})
 
     def _run_real_full(self) -> str:
         """调用引擎执行一次真实全量备份。失败返回空串。"""

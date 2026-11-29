@@ -344,7 +344,7 @@
   // ------------------------- 新建 / 编辑 / 保存 -------------------------
   function openEditor(rb) {
     editingId = rb ? rb.id : null;
-    el("rbEditTitle").textContent = rb ? "编辑剧本 #" + rb.id : "新建剧本";
+    el("rbEditTitle").textContent = rb ? "编辑剧本 " + rb.id : "新建剧本";
     el("rbName").value = rb ? rb.name : "";
     el("rbDesc").value = rb ? (rb.description || "") : "";
     el("rbEnabled").checked = rb ? !!rb.enabled : true;
@@ -367,7 +367,7 @@
   window.rbRun = function (id) {
     BKP.api("POST", "/api/runbooks/" + id + "/run", {})
       .then(function (d) {
-        toast("剧本已启动执行（run #" + d.run.id + "）");
+        toast("剧本已启动执行（运行 " + d.run.id + "）");
         loadRuns();
         rbShowRun(d.run.id);
       })
@@ -433,7 +433,7 @@
     BKP.api("GET", "/api/runbook-runs/" + openRunId).then(function (d) {
       var r = d.item;
       if (!r) return;
-      el("rbRunHead").textContent = "run #" + r.id + " · " + (r.runbook_name || "");
+      el("rbRunHead").textContent = "运行 " + r.id + " · " + (r.runbook_name || "");
       el("rbRunSummary").innerHTML =
         statusPill(r.status) + ' <span class="text-muted ms-2">RTO ' +
         (r.rto_sec != null ? r.rto_sec + "s" : "-") +

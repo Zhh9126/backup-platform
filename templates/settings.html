@@ -27,7 +27,7 @@
 
 <!-- 品牌设置：登录页 Logo / 侧栏 Logo / 品牌文字 -->
 <style>
-  .brand-set-card { border: 1px solid #eef1f5; border-radius: 10px; padding: 14px 16px; height: 100%; background: #fff; }
+  .brand-set-card { border: 1px solid var(--border-base); border-radius: 10px; padding: 14px 16px; height: 100%; background: var(--card-bg); }
   .brand-set-title { font-size: .9rem; font-weight: 600; color: var(--text-primary); margin-bottom: 10px; }
   .brand-upload-box {
     border: 1px dashed #d7dde5; border-radius: 8px; background: #fafbfc;
@@ -146,6 +146,39 @@
           未激活商业授权 · 各项备份任务与网络设备每类上限为 {{ license_info.get('quota_limit', 100) if license_info else 100 }} 个
         </div>
       </div>
+    </div>
+  </div>
+
+  <!-- 版本选择（社区版 / 专业版）：未授权环境生效，已授权时恒为企业永久版 -->
+  <div class="row g-3 mb-3">
+    <div class="col-md-8">
+      <div class="p-3 border rounded" style="background: rgba(255,255,255,0.03);">
+        <div class="text-muted small mb-2">版本选择（未授权环境生效）</div>
+        <div class="row g-2 align-items-end">
+          <div class="col-md-8">
+            <select class="form-select form-select-sm" id="licEditionSelect">
+              <option value="community" {% if not (license_info and license_info.get('edition') == 'professional_trial') %}selected{% endif %}>社区版（每类受控功能受上限限制）</option>
+              <option value="professional" {% if license_info and license_info.get('edition') == 'professional_trial' %}selected{% endif %}>专业版（解除限额 · 未授权体验）</option>
+            </select>
+          </div>
+          <div class="col-md-4">
+            <button class="btn btn-sm btn-primary w-100" type="button" id="licEditionSave">保存版本</button>
+          </div>
+        </div>
+        <div class="form-text" id="licEditionHint">已录入商业授权码时版本恒为企业永久版，此开关不生效。专业版为「未授权体验」：解除限额但徽标会标明未授权，正式对外请录入授权码。</div>
+      </div>
+    </div>
+  </div>
+
+  <!-- 数据安全：平台级防线，配置总览入口（从主导航移入系统设置） -->
+  <div class="page-card mb-3" id="securityCard">
+    <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
+      <div class="card-section-title mb-0"><i class="bi bi-shield-exclamation"></i> 数据安全</div>
+      <a class="btn btn-sm btn-outline-primary" href="/ransomware">打开完整面板 <i class="bi bi-arrow-right"></i></a>
+    </div>
+    <div class="small text-muted mb-2">平台级防线：对所有任务、所有备份产物、所有恢复入口自动生效，无需逐任务开启。</div>
+    <div class="row g-2 small" id="secSummary">
+      <div class="col-12 text-muted">正在获取…</div>
     </div>
   </div>
 
@@ -545,6 +578,82 @@ document.addEventListener("DOMContentLoaded", function () {
   <span class="form-text ms-2 text-muted" id="og_result"></span>
 </div>
 
+<!-- 备份存储安全：容器未挂卷 / 程序目录内 → 容器重建即丢备份（可一键迁移） -->
+<div class="page-card" id="storageSafetyCard">
+  <div class="card-section-title"><i class="bi bi-hdd-stack"></i> 备份存储安全</div>
+  <div class="alert alert-secondary py-2 mb-2" id="ssAlert"><span id="ssMessage"></span></div>
+  <div class="row g-2 small">
+    <div class="col-md-6"><span class="text-muted">容器内路径：</span><code id="ssPath">-</code></div>
+    <div class="col-md-6"><span class="text-muted">宿主机路径：</span><code id="ssHostPath">-</code></div>
+    <div class="col-md-6"><span class="text-muted">现有产物：</span><span id="ssArtifacts">-</span></div>
+    <div class="col-md-6"><span class="text-muted">推荐启动参数：</span><code id="ssDockerFlag">-</code></div>
+  </div>
+  <div class="row g-2 align-items-end mt-2" id="ssFixRow">
+    <div class="col-md-5"><label class="form-label small">迁移到已挂载目录</label><select class="form-select form-select-sm" id="ssTarget"></select></div>
+    <div class="col-md-3"><div class="form-check"><input class="form-check-input" type="checkbox" id="ssMove" checked><label class="form-check-label" for="ssMove">一并搬移现有产物</label></div></div>
+    <div class="col-md-2"><button class="btn btn-primary btn-sm w-100" id="ssMigrateBtn">执行迁移</button></div>
+    <div class="col-md-12"><span class="form-text text-muted" id="ssResult"></span></div>
+  </div>
+</div>
+<script>
+(function () {
+  const $ = (id) => document.getElementById(id);
+  const T = (s) => (window.T ? window.T(s) : s);
+  if (!$("storageSafetyCard")) return;
+  async function loadSafety() {
+    try {
+      const r = await fetch("/api/system/storage-safety", { credentials: "same-origin" });
+      const d = await r.json();
+      $("ssPath").textContent = d.path || "-";
+      $("ssHostPath").textContent = d.host_path || "—";
+      const a = d.artifacts || {};
+      $("ssArtifacts").textContent = (a.count || 0) + " / " + (a.human || "0 B");
+      $("ssDockerFlag").textContent = d.docker_flag || "—";
+      $("ssMessage").textContent = d.message || "";
+      $("ssAlert").className = "alert py-2 mb-2 " +
+        (d.severity === "critical" ? "alert-danger"
+          : d.severity === "warning" ? "alert-warning" : "alert-success");
+      const sel = $("ssTarget");
+      sel.innerHTML = "";
+      (d.candidates || []).forEach(function (c) {
+        const o = document.createElement("option");
+        o.value = c.path;
+        o.textContent = c.path + "（" + T("可用") + " " + c.free_human + "）";
+        sel.appendChild(o);
+      });
+      if (!(d.candidates || []).length) $("ssFixRow").classList.add("d-none");
+      else $("ssFixRow").classList.remove("d-none");
+    } catch (e) { /* 评估失败不打扰 */ }
+  }
+  $("ssMigrateBtn").onclick = async function () {
+    const t = $("ssTarget").value;
+    if (!t) return;
+    if (!confirm(T("确认把备份目录迁移到该路径？") + "\n" + t)) return;
+    const btn = this;
+    btn.disabled = true;
+    try {
+      const r = await fetch("/api/system/storage-safety/migrate", {
+        method: "POST", credentials: "same-origin",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ target_root: t, move: $("ssMove").checked })
+      });
+      const d = await r.json();
+      if (!r.ok || d.success === false) throw Error(d.error || ("HTTP " + r.status));
+      $("ssResult").textContent = T("已迁移到") + " " + d.path + "（" +
+        T("搬移") + " " + (d.moved || []).length + " / " + T("跳过") + " " +
+        (d.failed || []).length + "）";
+      if (window.BKP && BKP.toast) BKP.toast(T("迁移完成"), "success");
+      loadSafety();
+    } catch (e) {
+      $("ssResult").textContent = T("迁移失败") + "：" + e.message;
+    } finally {
+      btn.disabled = false;
+    }
+  };
+  loadSafety();
+})();
+</script>
+
 <!-- 源端资源保护 / 预测性调度（离线统计，零安装） -->
 <div class="page-card">
   <div class="card-section-title"><i class="bi bi-cpu"></i> 源端资源保护与预测调度</div>
@@ -590,9 +699,9 @@ document.addEventListener("DOMContentLoaded", function () {
   <span class="form-text ms-2 text-muted" id="pp_result"></span>
 </div>
 
-<!-- AI 预测告警配置 -->
+<!-- AI预测告警配置 -->
 <div class="page-card">
-  <div class="card-section-title"><i class="bi bi-robot"></i> AI 预测告警配置</div>
+  <div class="card-section-title"><i class="bi bi-robot"></i> AI预测告警配置</div>
   <p class="form-text-hint mb-3">规则 + 轻量统计引擎预测备份失败 / 存储将满 / 链路劣化 / 演练超期 / RPO 突破风险。配置也可在「AI 预测告警」页面修改。</p>
   <div class="row g-3">
     <div class="col-md-3">
@@ -630,10 +739,10 @@ document.addEventListener("DOMContentLoaded", function () {
   <div class="alert alert-danger d-none mt-3" id="aiCfgError"></div>
 </div>
 
-<!-- AI 模型接入配置 -->
+<!-- AI模型接入配置 -->
 <div class="page-card">
   <div class="card-section-title">
-    <i class="bi bi-cpu me-1"></i> AI 模型接入配置
+    <i class="bi bi-cpu me-1"></i> AI模型接入配置
     <span class="badge ms-2" id="aiModelStatusBadge">未配置</span>
   </div>
   <p class="form-text-hint mb-3">配置远程大模型 API 或本地模型路径，启用后 AI 预测引擎将调用模型进行深度推理；未启用或模型调用失败时自动降级到规则引擎。</p>
@@ -1246,9 +1355,9 @@ document.addEventListener("DOMContentLoaded", async function () {
   });
 });
 </script>
-<!-- AccessKey 免密认证（P2） -->
+<!-- AccessKey免密认证（P2） -->
 <div class="page-card">
-  <div class="card-section-title"><i class="bi bi-key"></i> AccessKey 免密认证</div>
+  <div class="card-section-title"><i class="bi bi-key"></i> AccessKey免密认证</div>
   <p class="form-text-hint mb-2">密码周期轮换环境的外部系统接入：创建 AK/SK 对后，请求头携带
     <code>X-AK-Access-Key</code> / <code>X-AK-Timestamp</code> / <code>X-AK-Signature</code>
     （签名 = hex(HMAC-SHA256(SK, "METHOD\npath\ntimestamp"))，±300 秒防重放）即可调用全部 API，SK 不上网可随时吊销。</p>
@@ -1306,7 +1415,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
 <!-- SNMP 告警对接（P2） -->
 <div class="page-card">
-  <div class="card-section-title"><i class="bi bi-broadcast-pin"></i> SNMP Trap 告警对接</div>
+  <div class="card-section-title"><i class="bi bi-broadcast-pin"></i> SNMP Trap告警对接</div>
   <p class="form-text-hint mb-2">启用后所有告警事件（备份失败/恢复完成/链路劣化等）同步发 SNMPv2c trap 到网管平台（Zabbix/NMS）。纯标准库实现零依赖；UDP fire-and-forget 不阻塞告警链路。</p>
   <div class="row g-2 align-items-end">
     <div class="col-md-2"><div class="form-check form-switch">
@@ -1360,6 +1469,29 @@ document.addEventListener("DOMContentLoaded", function () {
       ? ("测试 trap 已发出（" + (r.data.bytes || 0) + " 字节 → " + (r.data.target || "") + "），请在网管侧确认接收")
       : ("发送失败: " + (r.message || (r.data || {}).detail || "未知"));
     $("snmp_result").className = "form-text " + (r.success ? "text-success" : "text-danger");
+  });
+  // 版本切换（社区版 / 专业版·未授权体验）：保存后刷新以更新徽标与配额展示
+  document.getElementById("licEditionSave")?.addEventListener("click", async () => {
+    const sel = document.getElementById("licEditionSelect");
+    const btn = document.getElementById("licEditionSave");
+    if (!sel) return;
+    btn.disabled = true;
+    try {
+      const r = await fetch("/api/system/license/edition", {
+        method: "POST", credentials: "include",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ edition: sel.value }),
+      });
+      let d = {};
+      try { d = await r.json(); } catch (e) { /* 非 JSON */ }
+      if (!r.ok) throw new Error(d.error || ("HTTP " + r.status));
+      alert((d.note || "版本已保存") + "\n\n页面将刷新以应用新徽标。");
+      location.reload();
+    } catch (e) {
+      alert("切换版本失败：" + (e && e.message ? e.message : e));
+    } finally {
+      btn.disabled = false;
+    }
   });
 });
 </script>
@@ -1528,4 +1660,39 @@ document.addEventListener("DOMContentLoaded", function () {
 {% block scripts %}
 <!-- 必须在 base.html 的 bkp-core.js 之后加载：本脚本依赖 BKP.api / BKP.esc -->
 <script src="/static/js/feature_access.js?v=2026111201"></script>
+<script>
+/* 数据安全摘要：证明这条防线作用在整个平台，而不是一个可选模块 */
+(function () {
+  async function fillSecurity() {
+    var box = document.getElementById("secSummary");
+    if (!box) return;
+    try {
+      if (!window.BKP || !BKP.api) throw new Error("BKP 未就绪");
+      var s = await BKP.api("GET", "/api/ransomware/summary");
+      var c = s.coverage || {};
+      var cell = function (label, val, sub) {
+        return '<div class="col-6 col-md-3"><div class="p-2 border rounded h-100">' +
+          '<div class="text-muted">' + BKP.esc(label) + '</div>' +
+          '<div class="fs-6 fw-semibold">' + BKP.esc(String(val)) + '</div>' +
+          (sub ? '<div class="text-muted" style="font-size:.72rem">' + BKP.esc(sub) + '</div>' : '') +
+          '</div></div>';
+      };
+      box.innerHTML =
+        cell("已检测备份", c.scanned || 0, "覆盖 " + (c.coverage_pct || 0) + "%（共 " + (c.records || 0) + " 条）") +
+        cell("受保护任务", c.tasks || 0, "全部任务自动生效") +
+        cell("可疑 / 隔离", (s.suspect || 0) + " / " + (s.quarantined || 0), "需人工复核") +
+        cell("可信恢复点", s.trusted_points || 0, "每任务至少 1 个") +
+        '<div class="col-12 mt-1 text-muted" style="font-size:.72rem">' +
+        "恢复安全门：" + ((c.gates || {}).restore_gate ? "已启用" : "未启用") +
+        " · 备份后自动检测：" + ((c.gates || {}).backup_auto_scan ? "已启用" : "未启用") +
+        " · 产物不可变：" + ((c.gates || {}).fs_immutable ? "已启用" : "未启用（需 chattr +i 能力）") +
+        "</div>";
+    } catch (e) {
+      box.innerHTML = '<div class="col-12 text-muted">无法获取安全态势：' +
+        BKP.esc(String((e && e.message) || e)) + "</div>";
+    }
+  }
+  document.addEventListener("DOMContentLoaded", fillSecurity);
+})();
+</script>
 {% endblock %}

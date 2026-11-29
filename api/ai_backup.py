@@ -4,7 +4,7 @@ import json
 import threading
 
 from flask import request, jsonify
-from auth import login_required
+from auth import login_required, permission_required
 from core import ai_protection, db
 from . import api_bp
 
@@ -27,6 +27,52 @@ def _reload_sched():
         _sched.reload_scheduler()
     except Exception as e:  # noqa: BLE001
         db.add_log("warning", "ai_plan", f"保护计划调度重载失败: {e}")
+
+
+@api_bp.route("/ai-backup/groups", methods=["GET"])
+@login_required
+def list_ai_groups():
+    """AI 大模型组恢复点（恢复中心的「AI 大模型恢复」数据源）。"""
+    from core import ai_protection
+    plan_id = request.args.get("plan_id", type=int)
+    only_success = request.args.get("all") not in ("1", "true")
+    return jsonify({"items": ai_protection.list_group_records(
+        plan_id=plan_id, limit=request.args.get("limit", 100, type=int),
+        only_success=only_success)})
+
+
+@api_bp.route("/ai-backup/groups/<int:gid>", methods=["GET"])
+@login_required
+def get_ai_group(gid):
+    from core import ai_protection
+    rec = ai_protection.get_group_record(gid)
+    if not rec:
+        return jsonify({"error": "组恢复点不存在: %s" % gid}), 404
+    return jsonify(rec)
+
+
+@api_bp.route("/ai-backup/groups/<int:gid>/restore", methods=["POST"])
+@login_required
+@permission_required("restore.run")
+def restore_ai_group(gid):
+    """按组恢复点恢复 AI 大模型各层产物到目标目录。
+
+    本轮范围：**文件类层**（权重/数据集/索引/对象原始文件）解包或拷贝到
+    目标目录；数据库类成员不在本接口重放（走「数据库恢复」按记录恢复），
+    响应里的 skipped 会如实列出被跳过的层与原因。
+    """
+    from core import ai_protection
+    d = request.get_json(force=True, silent=True) or {}
+    try:
+        res = ai_protection.restore_group(
+            gid, target_dir=(d.get("target_dir") or "").strip(),
+            layers=d.get("layers") or None,
+            operator=d.get("operator") or "")
+        return jsonify({"ok": True, **res})
+    except ValueError as e:
+        return jsonify({"ok": False, "error": str(e)}), 400
+    except Exception as e:  # noqa: BLE001
+        return jsonify({"ok": False, "error": str(e)[:300]}), 500
 
 
 @api_bp.route("/ai-plans", methods=["GET"])

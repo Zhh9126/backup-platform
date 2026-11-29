@@ -26,8 +26,12 @@ def test_implementation_is_real_not_simulated():
     code = (SRC / "core" / "scan_fs.py").read_text(encoding="utf-8").lower()
     for bad in ("simulat", "is_simulated", "fake_", "mock_"):
         assert bad not in code, f"扫描实现里出现仿真标记 {bad}"
-    # 真实通道的关键调用必须在
-    assert "sftp.get" in code, "缺少真实文件拉回"
+    # 真实通道的关键调用必须在（2026-11-28：拉回通道已升级为流式直采，
+    # 不再固定用 sftp.get；断言改为「任一真实拉取实现」）
+    # 真实拉回通道：sftp.get / sftp.open 分块读（自研断点续传）/ 流式直采
+    _pull_ok = any(k in code for k in ("sftp.get", "sftp.open", "pull_artifact_streaming",
+                                       "sftp_pull_resumable", "_ssh_exec_pipe_to_file"))
+    assert _pull_ok, "缺少真实文件拉回"
     assert "sha256" in code, "缺少完整性校验"
     assert "find " in code or "find \\\"" in code, "缺少真实扫描命令"
 
@@ -48,7 +52,8 @@ def test_pull_requires_absolute_paths():
 
 def test_menu_and_page_mark_as_special_recovery():
     base = (SRC / "templates" / "base.html").read_text(encoding="utf-8")
-    assert "无备份救援（特殊恢复）" in base
+    # 2026-11-28：菜单文案统一为「特殊恢复」（与页面标题一致）
+    assert "特殊恢复" in base
     assert "不自动修复数据库一致性" in base, "菜单 title 应写明不做一致性修复"
     page = (SRC / "templates" / "scan_fs.html").read_text(encoding="utf-8")
     assert "这是「特殊恢复」，不属于常规恢复链路" in page

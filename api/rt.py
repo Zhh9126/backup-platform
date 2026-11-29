@@ -366,6 +366,8 @@ def rt_recover():
             operator=_operator(),
             dry_run=bool(body.get("dry_run")),
             force=bool(body.get("force")),
+            # 原位覆盖（不传 target）必须显式确认，与其他恢复入口口径一致
+            confirm_same_db=bool(body.get("confirm_same_db")),
         )
         if not result.get("ok"):
             result["error"] = result.get("message") or "恢复失败"
@@ -423,8 +425,39 @@ def rt_update_config(task_id: int):
             (models.get_task(task_id) or {}).get("db_type") or "").lower() \
             in ("mysql", "mariadb"):
         from core.cdc.mysql_binlog import check_binlog_ready
+        _full = models.get_task(task_id, include_secret=True)
+        # 通道选择与守护工厂保持一致：任务指定 rt_transport=agent 时，
+        # 预检也必须走 Agent（否则平台没装 mysqlbinlog 时会把"能用的 Agent
+        # 通道"误拦成"平台缺客户端"）。
+        _pref = "auto"
         try:
-            chk = check_binlog_ready(models.get_task(task_id, include_secret=True))
+            import json as _json
+            _eo = _full.get("extra_options") or "{}"
+            if isinstance(_eo, str):
+                _eo = _json.loads(_eo)
+            _pref = str((_eo or {}).get("rt_transport") or "auto").lower()
+        except Exception:               # noqa: BLE001
+            _pref = "auto"
+        try:
+            if _pref == "agent":
+                from core.cdc.agent_mysql_binlog import AgentMySQLBinlogDaemon
+                chk = AgentMySQLBinlogDaemon.check_ready(_full)
+            else:
+                chk = check_binlog_ready(_full)
+                if not chk.get("ok") and _pref != "platform":
+                    # 平台直连通道不可用时，若 Agent 在线则改走 Agent 预检
+                    try:
+                        from core.cdc.agent_mysql_binlog import (
+                            AgentMySQLBinlogDaemon as _ACls)
+                        if _ACls.channel_available(_full)[0]:
+                            _a = _ACls.check_ready(_full)
+                            if _a.get("ok"):
+                                chk = _a
+                                rt_warnings.append(
+                                    "平台直连 binlog 通道不可用，已改用 Agent 通道"
+                                    "（%s）" % (_a.get("message") or ""))
+                    except Exception:   # noqa: BLE001
+                        pass
         except Exception as exc:  # 预检异常不阻断保存（保守）
             chk = {"ok": True, "level": "warn",
                    "message": f"binlog 预检异常（已跳过）: {exc}"}
@@ -438,6 +471,23 @@ def rt_update_config(task_id: int):
         return _fail(str(exc))
     except Exception as exc:
         return _fail(f"更新实时配置失败: {exc}", 500)
+
+    # 采集通道 rt_transport 不是 backup_tasks 的列：写入 extra_options
+    # （守护工厂与 binlog 预检都从 extra_options 读取），否则页面上选了不生效。
+    _tp = str(body.get("rt_transport") or "").strip().lower()
+    if _tp in ("auto", "platform", "agent"):
+        try:
+            import json as _json
+            _old = models.get_task(task_id) or {}
+            _eo = _old.get("extra_options")
+            _eo = _json.loads(_eo) if isinstance(_eo, str) and _eo else (_eo or {})
+            if not isinstance(_eo, dict):
+                _eo = {}
+            _eo["rt_transport"] = _tp
+            models.update_task(task_id, {"extra_options": _json.dumps(_eo, ensure_ascii=False)})
+            task = models.get_task(task_id) or task
+        except Exception as exc:            # noqa: BLE001
+            rt_warnings.append("采集通道保存失败（不影响开关）：%s" % str(exc)[:120])
 
     # 同步 rt_tasks 扩展行：守护进程 reconcile 依赖它，缺失会导致配置"保存了但不生效"
     rt_task_sync = _sync_rt_task_row(task, body)

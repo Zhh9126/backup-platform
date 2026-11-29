@@ -100,7 +100,7 @@ def dri_export(rid: int):
         wb = Workbook()
         ws = wb.active
         ws.title = "概要"
-        ws.append(["容灾巡检报告 #%d" % rid])
+        ws.append(["容灾巡检报告 %d" % rid])
         ws.append(["结论", insp.get("overall")])
         ws.append(["巡检时间", (insp.get("created_at") or "").replace("T", " ")])
         ws.append(["触发方式", insp.get("triggered_by")])
@@ -139,7 +139,7 @@ def dri_export(rid: int):
     # CSV（UTF-8 BOM，Excel 直接打开）
     out = io.StringIO()
     w = csv.writer(out)
-    w.writerow(["容灾巡检报告 #%d" % rid])
+    w.writerow(["容灾巡检报告 %d" % rid])
     w.writerow(["结论", insp.get("overall"), "时间",
                 (insp.get("created_at") or "").replace("T", " "),
                 "触发", insp.get("triggered_by")])

@@ -50,6 +50,7 @@
     <li class="nav-item"><button class="nav-link active" data-bs-toggle="tab" data-bs-target="#tabItTasks" type="button">对接任务</button></li>
     <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabItLogs" type="button">采集日志</button></li>
     <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabItRuns" type="button">运行记录</button></li>
+    <li class="nav-item"><button class="nav-link" data-bs-toggle="tab" data-bs-target="#tabItOpenApi" type="button"><i class="bi bi-box-arrow-up-right"></i> <span data-i18n="对外能力（备份 / 恢复）">对外能力（备份 / 恢复）</span></button></li>
   </ul>
   <div class="tab-content">
     <div class="tab-pane fade show active" id="tabItTasks">
@@ -133,6 +134,62 @@
         </table>
       </div>
     </div>
+    <div class="tab-pane fade" id="tabItOpenApi">
+      <div class="alert alert-info py-2 small mb-3">
+        <i class="bi bi-info-circle"></i>
+        <span data-i18n="第三方只需一个地址加一个请求头（Authorization: Bearer 接入密钥）即可调用备份/恢复，无需签名算法与 AppKey/Secret 配对。">第三方只需一个地址加一个请求头（Authorization: Bearer 接入密钥）即可调用备份/恢复，无需签名算法与 AppKey/Secret 配对。</span>
+      </div>
+      <div class="row g-3">
+        <div class="col-lg-5">
+          <div class="card-section-title"><i class="bi bi-sliders"></i> <span data-i18n="能力开关">能力开关</span></div>
+          <div class="form-check form-switch mb-2">
+            <input class="form-check-input" type="checkbox" id="oaEnabled" onchange="IT.saveOpenApi()">
+            <label class="form-check-label" for="oaEnabled" data-i18n="启用对外接口">启用对外接口</label>
+          </div>
+          <div class="form-check form-switch mb-2">
+            <input class="form-check-input" type="checkbox" id="oaBackup" onchange="IT.saveOpenApi()">
+            <label class="form-check-label" for="oaBackup" data-i18n="允许第三方触发备份">允许第三方触发备份</label>
+          </div>
+          <div class="form-check form-switch mb-3">
+            <input class="form-check-input" type="checkbox" id="oaRestore" onchange="IT.saveOpenApi()">
+            <label class="form-check-label" for="oaRestore" data-i18n="允许第三方触发恢复">允许第三方触发恢复</label>
+            <div class="form-text" data-i18n="默认关闭：恢复会覆盖目标库，确认清楚后再开。">默认关闭：恢复会覆盖目标库，确认清楚后再开。</div>
+          </div>
+          <div class="card-section-title"><i class="bi bi-key"></i> <span data-i18n="接入密钥">接入密钥</span></div>
+          <div class="d-flex flex-wrap gap-2 align-items-center">
+            <button class="btn btn-sm btn-primary" onclick="IT.genOpenToken()">
+              <i class="bi bi-plus-lg"></i> <span data-i18n="一键生成">一键生成</span></button>
+            <button class="btn btn-sm btn-outline-secondary" onclick="IT.testOpenApi()">
+              <i class="bi bi-wifi"></i> <span data-i18n="试一下">试一下</span></button>
+            <span class="small text-muted" id="oaTokenHint">—</span>
+          </div>
+          <div class="mt-2 d-none" id="oaTokenBox">
+            <div class="alert alert-warning py-2 small mb-1">
+              <span data-i18n="密钥明文只显示这一次，请立即复制保存（平台只存哈希）。">密钥明文只显示这一次，请立即复制保存（平台只存哈希）。</span>
+            </div>
+            <div class="input-group input-group-sm">
+              <input class="form-control font-monospace" id="oaTokenValue" readonly>
+              <button class="btn btn-outline-secondary" onclick="IT.copyOpenToken()">复制</button>
+            </div>
+          </div>
+          <div class="small text-muted mt-2" id="oaTestResult"></div>
+        </div>
+        <div class="col-lg-7">
+          <div class="card-section-title"><i class="bi bi-signpost-2"></i> <span data-i18n="端点速查（共 7 个）">端点速查（共 6 个）</span></div>
+          <div class="table-responsive">
+            <table class="table table-sm align-middle mb-2">
+              <thead class="table-light"><tr><th style="width:70px" data-i18n="方法">方法</th><th>路径</th><th>用途</th></tr></thead>
+              <tbody id="oaEndpointRows">
+                <tr><td colspan="3" class="text-muted small">加载中…</td></tr>
+              </tbody>
+            </table>
+          </div>
+          <div class="card-section-title"><i class="bi bi-terminal"></i> <span data-i18n="接入示例">接入示例</span></div>
+          <pre class="small p-2 bg-light border rounded mb-0" id="oaSample" style="white-space:pre-wrap"></pre>
+        </div>
+      </div>
+    </div>
+
   </div>
 </div>
 
@@ -336,5 +393,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="/static/js/integration.js?v=2026112601"></script>
+<script src="/static/js/integration.js?v=2026112912"></script>
 {% endblock %}

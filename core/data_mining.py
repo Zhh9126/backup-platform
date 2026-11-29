@@ -311,8 +311,9 @@ class DataMiner:
             "mask_rules": {c: rules.get(c) for c in kept_columns},
             "file_path": str(fpath),
             "row_count": len(masked_rows),
-            "note": "来源备份记录 {}（{}）脱敏导出".format(
-                source_record_id, rec.get("db_type") or ""),
+            "note": ("来源备份记录 {}（{}）脱敏导出（仿真示例数据，"
+                     "非真实取数）".format(source_record_id,
+                                          rec.get("db_type") or "")),
         })
         _logger.info("[data_mining] 脱敏导出完成 id=%s 文件=%s 行数=%d",
                      export_id, fpath, len(masked_rows))
@@ -321,6 +322,11 @@ class DataMiner:
             "file_path": str(fpath),
             "row_count": len(masked_rows),
             "columns": kept_columns,
+            # 2026-11-29 诚实标注：本通道产出的是**仿真行**（演示脱敏规则效果），
+            # 不读备份/源库的真实数据。真实取数请用「SQL 导出」（只读 SELECT）。
+            "data_source": "simulated",
+            "data_source_note": ("仿真示例数据（演示脱敏规则），不含真实数据；"
+                                 "真实取数请用「SQL 导出」标签页"),
         }
 
     def list_exports(self, limit: int = 200) -> List[dict]:

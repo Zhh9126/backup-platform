@@ -362,6 +362,105 @@ def build_plan(task_id: int = None, keep_min: int = None) -> list:
     return plans
 
 
+def retention_audit() -> dict:
+    """保留策略审计：谁没配、占了多少、按建议策略能释放多少。
+
+    为什么需要：没配 retention 的任务，备份永不自动清理 —— 服务端存储有限，
+    用户却看不到"这块没人管"。这里把风险量化出来。
+    """
+    rows = db.query(
+        "SELECT id, name, db_type, COALESCE(retention_days,0) d, "
+        "COALESCE(retention_count,0) c FROM backup_tasks") or []
+    no_policy = [dict(r) for r in rows if int(r["d"] or 0) <= 0
+                 and int(r["c"] or 0) <= 0]
+    ids = {int(r["id"]) for r in no_policy}
+    total_bytes = 0
+    no_policy_bytes = 0
+    oldest = ""
+    try:
+        agg = db.query_one(
+            "SELECT COALESCE(SUM(size_bytes),0) sz, MIN(started_at) mn "
+            "FROM backup_records WHERE status='success'") or {}
+        total_bytes = int(agg.get("sz") or 0)
+        oldest = str(agg.get("mn") or "")
+    except Exception:  # noqa: BLE001
+        pass
+    if ids:
+        try:
+            ph = ",".join("?" * len(ids))
+            row = db.query_one(
+                "SELECT COALESCE(SUM(size_bytes),0) sz FROM backup_records "
+                "WHERE status='success' AND task_id IN (%s)" % ph,
+                tuple(ids)) or {}
+            no_policy_bytes = int(row.get("sz") or 0)
+        except Exception:  # noqa: BLE001
+            pass
+    plan = build_plan()
+    return {
+        "tasks_total": len(rows),
+        "tasks_without_policy": len(no_policy),
+        "tasks_with_policy": len(rows) - len(no_policy),
+        "total_bytes": total_bytes,
+        "no_policy_bytes": no_policy_bytes,
+        "oldest_backup_at": oldest,
+        "cleanable_records": sum(p.get("clean_count", 0) for p in plan),
+        "cleanable_bytes": sum(p.get("free_bytes", 0) for p in plan),
+        "samples": [{"id": r["id"], "name": r["name"], "db_type": r["db_type"]}
+                    for r in no_policy[:10]],
+        "suggested": {"days": _global_default("DEFAULT_RETENTION_DAYS") or 30,
+                      "count": _global_default("DEFAULT_RETENTION_COUNT") or 5},
+    }
+
+
+def apply_default_retention(days: int = 0, count: int = 0,
+                           task_ids=None, dry_run: bool = False) -> dict:
+    """给「没配保留策略」的任务批量写入保留天数/份数。
+
+    只动没配的（有策略的不覆盖），除非显式传 task_ids。
+    days/count 至少一个 > 0，否则拒绝（避免写入"永不清理"的空策略）。
+    """
+    days, count = max(0, int(days or 0)), max(0, int(count or 0))
+    if days <= 0 and count <= 0:
+        raise ValueError("保留天数与份数至少填一个（都填 0 等于永不清理）")
+    rows = db.query(
+        "SELECT id, COALESCE(retention_days,0) d, COALESCE(retention_count,0) c "
+        "FROM backup_tasks") or []
+    if task_ids:
+        want = {int(x) for x in task_ids}
+        targets = [r for r in rows if int(r["id"]) in want]
+    else:
+        targets = [r for r in rows if int(r["d"] or 0) <= 0
+                   and int(r["c"] or 0) <= 0]
+    updated = []
+    for r in targets:
+        if dry_run:
+            updated.append(int(r["id"]))
+            continue
+        sets, params = [], []
+        if days > 0:
+            sets.append("retention_days=?")
+            params.append(days)
+        if count > 0:
+            sets.append("retention_count=?")
+            params.append(count)
+        if not sets:
+            continue
+        params.append(int(r["id"]))
+        db.execute("UPDATE backup_tasks SET %s WHERE id=?" % ",".join(sets),
+                   tuple(params))
+        updated.append(int(r["id"]))
+    if updated and not dry_run:
+        # 顺手把平台默认也记下来，供后续新任务沿用
+        if days > 0:
+            db.set_system_config("DEFAULT_RETENTION_DAYS", str(days))
+        if count > 0:
+            db.set_system_config("DEFAULT_RETENTION_COUNT", str(count))
+        _log().info("[cleanup] 批量设置保留策略：%d 个任务 days=%s count=%s",
+                    len(updated), days, count)
+    return {"ok": True, "dry_run": bool(dry_run), "updated": len(updated),
+            "task_ids": updated[:200], "days": days, "count": count}
+
+
 def summary_of(plans: list) -> dict:
     missing = sum(1 for p in plans for i in p["items"] if not i["has_file"])
     return {
@@ -406,8 +505,10 @@ def run_cleanup(task_id: int = None, dry_run: bool = False,
         "freed_bytes": 0,
         "missing_files": 0,
         "skipped_outside": 0,
-        "skipped_locked": 0,
-        "skipped_trusted": 0,
+        # 计划阶段被护栏跳过的也要汇总（否则用户只看到"clean=0"，
+        # 分不清是没到期还是被锁/可信点/链护栏保护了——2026-11-28 实测）。
+        "skipped_locked": sum(p.get("skipped_locked", 0) for p in plans),
+        "skipped_trusted": sum(p.get("skipped_trusted", 0) for p in plans),
         "skipped_chain": sum(p.get("skipped_chain", 0) for p in plans),
         "failed": 0,
         "purge_records": bool(do_purge),

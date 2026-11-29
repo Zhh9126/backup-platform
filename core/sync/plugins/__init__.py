@@ -21,5 +21,9 @@ registry.register("highgo", PostgreSQLPlugin)
 registry.register("uxdb", PostgreSQLPlugin)
 registry.register("tidb", MySQLPlugin)
 registry.register("oceanbase", MySQLPlugin)
+# openGauss / GaussDB：PG 协议分支，复用 PG 插件（驱动侧注意 org/postgresql 与
+# 官方 pg 驱动同名，classpath 顺序由 AIDBM_JDBC_PROFILE 控制）
+registry.register("opengauss", PostgreSQLPlugin)
+registry.register("gaussdb", PostgreSQLPlugin)
 
 __all__ = ["registry"]

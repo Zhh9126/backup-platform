@@ -57,11 +57,12 @@ _FILE_DIR = os.path.join(_TMP, "files")
 
 # design.md §8 约定：task_details 每项固定 8 字段 + suggestion，缺值填 null 不省略键
 TASK_DETAIL_KEYS = {
-    "task_id", "task_name", "db_type", "fail_7d", "fail_30d",
+    "task_id", "task_name", "db_type", "db_type_display",
+    "fail_7d", "fail_30d",
     "last_fail_at", "last_error", "task_risk_score", "suggestion",
 }
 EXPECTED_METRICS = {"backup_fail", "verify_fail", "storage_full",
-                    "link_degraded", "drill_overdue"}
+                    "link_degraded", "drill_overdue", "inspection_fail"}
 HIGH_FLOOR = RISK_LEVELS["high"][0]        # 65
 CRITICAL_FLOOR = RISK_LEVELS["critical"][0]  # 85
 
@@ -254,8 +255,8 @@ class TestRunAllChecksMetrics(_IsolatedDbCase):
         results = summary.get("results") or []
         metrics = [r.get("metric") for r in results]
 
-        self.assertEqual(len(results), 5,
-                         f"应返回 5 个 metric 结果，实际 {len(results)}: {metrics}")
+        self.assertEqual(len(results), len(EXPECTED_METRICS),
+                         f"应返回 {len(EXPECTED_METRICS)} 个 metric 结果，实际 {len(results)}: {metrics}")
         self.assertEqual(set(metrics), EXPECTED_METRICS,
                          f"metric 集合不符: {metrics}")
         self.assertIn("verify_fail", metrics, "缺少新增的 verify_fail metric")

@@ -26,7 +26,121 @@
   function fmt(ts) { return ts ? String(ts).replace("T", " ").slice(0, 19) : "-"; }
 
   // ------------------------------------------------------------------ 加载
+  // ------------------------------------------------------------------ 对外能力
+  var OA = { cfg: null, token: "" };
+
+  function oaEsc(s) {
+    return String(s == null ? "" : s).replace(/&/g, "&amp;")
+      .replace(/</g, "&lt;").replace(/>/g, "&gt;");
+  }
+
+  IT.loadOpenApi = async function () {
+    const r = await api("GET", "/api/open/v1/config");
+    OA.cfg = r;
+    const on = function (id, v) { const el = $(id); if (el) el.checked = !!v; };
+    on("oaEnabled", r.enabled);
+    on("oaBackup", r.allow_backup);
+    on("oaRestore", r.allow_restore);
+    const hint = $("oaTokenHint");
+    if (hint) {
+      hint.textContent = r.has_token
+        ? "已存在接入密钥（如需更换请重新生成）"
+        : "还没有密钥，点「一键生成」";
+    }
+    const tb = $("oaEndpointRows");
+    if (tb) {
+      tb.innerHTML = (r.endpoints || []).map(function (e) {
+        return '<tr><td><span class="badge bg-' +
+          (e.method === "GET" ? "secondary" : "primary") + '">' + e.method +
+          '</span></td><td class="font-monospace small">' + oaEsc(e.path) +
+          '</td><td class="small">' + oaEsc(e.desc) + "</td></tr>";
+      }).join("") || '<tr><td colspan="3" class="text-muted small">—</td></tr>';
+    }
+    const base = (r.base_url || "") + "/api";
+    const pre = $("oaSample");
+    if (pre) {
+      pre.textContent =
+        "# 1) 连通性（确认地址与密钥正确）\n" +
+        "curl -s -H \"Authorization: Bearer $AIDBM_TOKEN\" " + base + "/open/v1/ping\n\n" +
+        "# 2) 触发一次全量备份（异步，返回 poll 地址）\n" +
+        "curl -s -X POST -H \"Authorization: Bearer $AIDBM_TOKEN\" \\\n" +
+        "     -H 'Content-Type: application/json' \\\n" +
+        "     -d '{\"task_id\": 1280, \"backup_type\": \"full\"}' \\\n" +
+        "     " + base + "/open/v1/backup\n\n" +
+        "# 3) 触发恢复到另一台库（需先开「允许恢复」）\n" +
+        "curl -s -X POST -H \"Authorization: Bearer $AIDBM_TOKEN\" \\\n" +
+        "     -H 'Content-Type: application/json' \\\n" +
+        "     -d '{\"record_id\": 714, \"target_db\": \"orders_restore\", \"target_host_id\": 2}' \\\n" +
+        "     " + base + "/open/v1/restore";
+    }
+  };
+
+  IT.saveOpenApi = async function () {
+    const body = {
+      enabled: !!($("oaEnabled") || {}).checked,
+      allow_backup: !!($("oaBackup") || {}).checked,
+      allow_restore: !!($("oaRestore") || {}).checked
+    };
+    try {
+      await api("POST", "/api/open/v1/config", body);
+      toast("已保存", "success");
+    } catch (e) {
+      toast("保存失败：" + e.message, "danger");
+      try { await IT.loadOpenApi(); } catch (e2) { /* 忽略 */ }
+    }
+  };
+
+  IT.genOpenToken = async function () {
+    if (OA.token) {
+      toast("本次已生成过密钥，请先保存；如需新密钥请刷新页面后再生成", "warning");
+      return;
+    }
+    try {
+      const r = await api("POST", "/api/tokens",
+        { name: "对外开放接入 " + new Date().toISOString().slice(0, 16) });
+      OA.token = r.token || "";
+      const box = $("oaTokenBox");
+      const val = $("oaTokenValue");
+      if (val) val.value = OA.token;
+      if (box) box.classList.remove("d-none");
+      toast("接入密钥已生成（明文只显示这一次）", "success");
+      try { await IT.loadOpenApi(); } catch (e2) { /* 忽略 */ }
+    } catch (e) {
+      toast("生成失败：" + e.message, "danger");
+    }
+  };
+
+  IT.copyOpenToken = function () {
+    const v = $("oaTokenValue");
+    if (!v || !v.value) return;
+    const done = function () { toast("已复制", "success"); };
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(v.value).then(done).catch(function () {
+        v.select(); document.execCommand("copy"); done();
+      });
+    } else {
+      v.select(); document.execCommand("copy"); done();
+    }
+  };
+
+  IT.testOpenApi = async function () {
+    const out = $("oaTestResult");
+    const show = function (txt, cls) {
+      if (out) out.innerHTML = '<span class="' + cls + '">' + oaEsc(txt) + "</span>";
+    };
+    try {
+      const r = await api("GET", "/api/open/v1/ping");
+      const caps = r.capabilities || {};
+      show("连通正常：平台 " + (r.platform || "") + " · 备份" +
+        (caps.allow_backup ? "开" : "关") + " · 恢复" +
+        (caps.allow_restore ? "开" : "关"), "text-success");
+    } catch (e) {
+      show("调用失败：" + e.message, "text-danger");
+    }
+  };
+
   IT.loadAll = async function () {
+    try { await IT.loadOpenApi(); } catch (e) { /* 不影响其它区块 */ }
     await Promise.all([IT.loadTasks(), IT.loadRuns()]);
   };
 

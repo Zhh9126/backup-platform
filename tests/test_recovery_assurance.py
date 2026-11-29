@@ -335,7 +335,9 @@ def test_forced_partial_recovery_is_never_reported_success(env, monkeypatch):
     pitr = pitr_points(env)
     monkeypatch.setattr(pitr, "_restore_db", lambda *args: {"ok": True, "message": "command exited zero"})
     result = pitr.restore(env.task_id, "2026-11-20T12:11:00+08:00", force=True)
-    assert not result["ok"] and "无法确认" in result["message"]
+    assert not result["ok"]
+    # 文案已升级为「明确告知会原位覆盖 + 要求 confirm_same_db=true」
+    assert "原位覆盖" in result["message"] and "confirm_same_db" in result["message"]
     row = db.query_one("SELECT status FROM restore_records WHERE id=?", (result["restore_id"],))
     assert row["status"] == "failed"
 

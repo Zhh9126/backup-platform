@@ -22,6 +22,7 @@
 
 from __future__ import annotations
 
+import os
 import time
 from typing import Tuple
 
@@ -38,6 +39,11 @@ DEFAULT_PORTS = {
     "panwei": 12800,
     "oracle": 1521,
     "dameng": 5236,
+    # 协议兼容族（2026-11-27 并入直连）：按各家官方默认端口，任务里填了端口以任务为准
+    "highgo": 5866,
+    "uxdb": 5432,
+    "tidb": 4000,
+    "oceanbase": 2881,
 }
 
 # db_type -> (探活 SQL, 拉库 SQL, 需过滤的系统库, 直连时默认连接的库名)
@@ -348,6 +354,226 @@ def connect(db_type, host, port, db, user, password, timeout=10):
             last_err = e
 
     raise ConnectionError(f"{db_type} 直连 {host}:{port}/{db or ''} 失败: {last_err}")
+
+
+# ---------------------------------------------------------------------------
+# 流式读取（导出 / 比对 / 同步取数用）
+# ---------------------------------------------------------------------------
+# 为什么必须有这一层：直连通道此前只有「整结果 fetchall」的用法，遇到大表
+# （百万行 / LOB）会把整个结果集读进平台内存，OOM 与「备份先落盘再搬」是
+# 同一类问题。这里统一改成「服务端游标 + fetchmany 分批」，内存占用只与
+# batch_size 有关，与结果集大小无关：
+#   - PG 族（postgresql/kingbase/opengauss/panwei/highgo/uxdb）→ 命名游标
+#     （DECLARE CURSOR，服务端持有结果，客户端按需拉）；
+#   - MySQL 族（mysql/mariadb/tidb/oceanbase）→ SSCursor（unbuffered，逐批读网络）；
+#   - Oracle / 达梦 → 普通游标 + arraysize 预取（驱动本身即分批传输）。
+# 驱动不支持服务端游标时**如实降级**为普通游标（仍按 fetchmany 分批，
+# 只是结果已在客户端内存），不伪装成流式。
+
+class StreamQuery:
+    """流式结果集：用 ``for rows in sq.batches()`` 分批取行。
+
+    ``rows`` 是 tuple 列表，``columns`` 为列名。实例可直接用作上下文管理器，
+    退出时释放游标/连接（PG 会 rollback 释放服务端游标）。
+    """
+
+    def __init__(self, conn, cur, columns, batch_size, db_type, server_side,
+                 first_batch=None):
+        self._conn = conn
+        self._cur = cur
+        self.columns = list(columns or [])
+        self.batch_size = max(1, int(batch_size or 1000))
+        self.db_type = db_type
+        # 是否真的走了服务端游标（False = 驱动不支持，已降级为客户端游标）
+        self.server_side = bool(server_side)
+        self.rows_read = 0
+        self._closed = False
+        # psycopg2 命名游标在首次 fetch 前不解析结果元数据（description 为 None），
+        # 所以在 stream_query 里预取了一批用于拿列名——这一批必须原样先吐回去。
+        self._first_batch = first_batch or None
+
+    def batches(self):
+        """逐批产出 list[tuple]；读完或不产出空批即结束。"""
+        if self._first_batch:
+            first, self._first_batch = self._first_batch, None
+            self.rows_read += len(first)
+            yield first
+        while not self._closed:
+            rows = self._cur.fetchmany(self.batch_size)
+            if not rows:
+                break
+            self.rows_read += len(rows)
+            yield rows
+
+    def rows(self):
+        """逐行产出 tuple（不需要自己切批时用）。"""
+        for batch in self.batches():
+            for row in batch:
+                yield row
+
+    def close(self):
+        if self._closed:
+            return
+        self._closed = True
+        if self.db_type in _PG_PROTOCOL:
+            # 命名游标把结果挂在事务里，必须 rollback 才会释放服务端资源
+            try:
+                self._conn.rollback()
+            except Exception:
+                pass
+            try:
+                self._cur.close()
+            except Exception:
+                pass
+        else:
+            # MySQL 的 SSCursor 未读完时 close() 会把剩余结果读干净（大表直接卡住），
+            # 所以非 PG 族不主动 close 游标，只断连接。但驱动析构器（SSCursor.__del__
+            # / MySQLResult.__del__）在连接关闭后仍会尝试读完剩余结果，去读已关闭的
+            # socket 抛 AttributeError（只刷 "Exception ignored" 噪音，不致命）——
+            # 先把结果标记为结束、解绑驱动内部引用，再断连接。
+            try:
+                res = getattr(self._cur, "_result", None)
+                if res is not None:
+                    res.unbuffered_active = False
+                    res.connection = None
+                self._cur._result = None
+                self._cur.connection = None
+            except Exception:
+                pass
+        try:
+            self._conn.close()
+        except Exception:
+            pass
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, exc_type, exc, tb):
+        self.close()
+        return False
+
+
+def _open_pg_stream_cursor(conn, sql, params, batch_size):
+    """PG 族：优先命名游标（服务端游标），失败降级普通游标。"""
+    # psycopg2 的命名游标必须在事务内，autocommit=True 时直接报
+    # "can't use a named cursor outside of transactions"
+    if getattr(conn, "autocommit", False):
+        try:
+            conn.autocommit = False
+        except Exception:
+            pass
+    cur = None
+    try:
+        cur = conn.cursor(name="aidbm_stream_%d" % os.getpid())
+        try:
+            cur.itersize = max(1, int(batch_size or 1000))
+        except Exception:
+            pass
+    except Exception:
+        if cur is not None:
+            try:
+                cur.close()
+            except Exception:
+                pass
+        cur = None
+    server_side = cur is not None
+    if cur is None:
+        cur = conn.cursor()
+    _exec(cur, sql, params)
+    return cur, server_side
+
+
+def _open_mysql_stream_cursor(conn, sql, params, batch_size):
+    """MySQL 族：优先 SSCursor（unbuffered），失败降级普通游标。"""
+    cur = None
+    try:
+        import pymysql  # 本函数只在 MySQL 协议族被调用，驱动已由 connect() 校验
+        sscursor = getattr(getattr(pymysql, "cursors", None), "SSCursor", None)
+        if sscursor is not None:
+            cur = conn.cursor(sscursor)
+    except Exception:
+        cur = None
+    server_side = cur is not None
+    if cur is None:
+        cur = conn.cursor()
+    _exec(cur, sql, params)
+    return cur, server_side
+
+
+def _open_generic_stream_cursor(conn, sql, params, batch_size):
+    """Oracle / 达梦：普通游标 + arraysize 预取（驱动按批拉取）。"""
+    cur = conn.cursor()
+    try:
+        cur.arraysize = max(1, int(batch_size or 1000))
+    except Exception:
+        pass
+    if hasattr(cur, "prefetchrows"):
+        # oracledb: 默认只预取 2 行，大表会变成「一行一次往返」
+        try:
+            cur.prefetchrows = max(1, int(batch_size or 1000))
+        except Exception:
+            pass
+    _exec(cur, sql, params)
+    return cur, False
+
+
+def _exec(cur, sql, params):
+    if params:
+        cur.execute(sql, params)
+    else:
+        cur.execute(sql)
+
+
+def stream_query(db_type, host, port, db, user, password, sql,
+                 batch_size=1000, params=None, timeout=10):
+    """建立直连并执行 SQL，返回可分批迭代的 :class:`StreamQuery`。
+
+    Raises:
+        DriverUnavailable: 驱动缺失或通道不适用（调用方应切 JDBC/sqlplus）。
+        ConnectionError: 连接失败。
+        ValueError: 库型不支持或 SQL 为空。
+
+    ``timeout`` 只作用于建立连接；读取超时由各驱动默认值控制。
+    """
+    db_type = (db_type or "").lower()
+    if db_type not in NATIVE_CONFIG:
+        raise ValueError(f"暂不支持直连类型: {db_type}（支持: {', '.join(NATIVE_DB_TYPES)}）")
+    if not str(sql or "").strip():
+        raise ValueError("流式查询需要非空 SQL")
+
+    conn = connect(db_type, host, port, db, user, password, timeout=timeout)
+    cur = None
+    try:
+        if db_type in _PG_PROTOCOL:
+            cur, server_side = _open_pg_stream_cursor(conn, sql, params, batch_size)
+        elif db_type in _MYSQL_PROTOCOL:
+            cur, server_side = _open_mysql_stream_cursor(conn, sql, params, batch_size)
+        else:
+            cur, server_side = _open_generic_stream_cursor(conn, sql, params, batch_size)
+        columns = [d[0] for d in (getattr(cur, "description", None) or [])]
+        first_batch = None
+        if not columns:
+            # PG 命名游标：description 要等第一次 fetch 才解析。预取一批拿列名，
+            # 这一批交给 StreamQuery 先吐出去，不丢数据也不多读。
+            try:
+                first_batch = cur.fetchmany(max(1, int(batch_size or 1000)))
+            except Exception:
+                # 无结果集的语句（DDL/UPDATE 等）没有可 fetch 的行
+                first_batch = None
+            columns = [d[0] for d in (getattr(cur, "description", None) or [])]
+        return StreamQuery(conn, cur, columns, batch_size, db_type, server_side,
+                           first_batch=first_batch)
+    except Exception:
+        try:
+            if cur is not None:
+                cur.close()
+        except Exception:
+            pass
+        try:
+            conn.close()
+        except Exception:
+            pass
+        raise
 
 
 def _driver_hint(db_type: str, exc: Exception) -> str:

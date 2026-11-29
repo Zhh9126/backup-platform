@@ -159,6 +159,18 @@
       <div class="metric-score" id="sc_rpo_breach">风险评分 —</div>
     </div>
   </div>
+  <div class="col-md-6 col-xl-4">
+    <div class="page-card metric-card" data-metric="inspection_fail">
+      <div class="metric-card-head">
+        <i class="bi bi-clipboard-check"></i><span>巡检异常</span>
+        <span class="badge level-badge ms-auto" id="bl_inspection_fail">—</span>
+      </div>
+      <div class="progress mt-2" style="height:8px;">
+        <div class="progress-bar" id="pb_inspection_fail" style="width:0%"></div>
+      </div>
+      <div class="metric-score" id="sc_inspection_fail">风险评分 —</div>
+    </div>
+  </div>
 </div>
 
 <!-- 数据验证卡片区（metric = verify_fail） -->
@@ -229,6 +241,7 @@
         <option value="link_degraded">链路劣化</option>
         <option value="drill_overdue">演练超期</option>
         <option value="rpo_breach">RPO 突破</option>
+        <option value="inspection_fail">巡检异常</option>
       </select>
     </div>
   </div>

@@ -462,6 +462,8 @@ def _guess_object_provider(endpoint: str) -> tuple[str, str]:
     if "myhuaweicloud" in host:
         seg = host.split(".")
         return "obs", (seg[1] if len(seg) > 2 and seg[0] == "obs" else "")
+    if ".blob.core." in host or "blob.core.chinacloudapi" in host:
+        return "azure", ""          # Azure Blob：SharedKey 通道（非 S3）
     if "amazonaws" in host:
         seg = host.split(".")
         return "s3", (seg[1] if len(seg) > 3 and seg[0] == "s3" else "")
@@ -497,6 +499,40 @@ def _probe_object_storage(h, p, u, pw, db_name, t):
         return False, "对象存储连接失败: %s" % _clip(e)
 
 
+def _probe_elasticsearch(h, p, u, pw, db_name, t):
+    """Elasticsearch / OpenSearch 连通性探测：``GET /`` 读发行版与版本号。
+
+    纯 HTTP（与引擎通道同源），零客户端依赖；返回结果里带上真实版本，
+    现场排障能立刻看出「映射/语法与目标集群版本是否匹配」。
+    """
+    import base64
+    import json as _json
+    import urllib.error
+    import urllib.request
+
+    base = "http://%s:%d" % (h, p or 9200)
+    req = urllib.request.Request(base + "/", method="GET",
+                                 headers={"Accept": "application/json"})
+    if u:
+        req.add_header("Authorization", "Basic " + base64.b64encode(
+            ("%s:%s" % (u, pw or "")).encode()).decode())
+    try:
+        with urllib.request.urlopen(req, timeout=t) as resp:
+            info = _json.loads(resp.read().decode("utf-8", "replace") or "{}")
+    except urllib.error.HTTPError as e:
+        if e.code in (401, 403):
+            return False, ("已连通但认证被拒（HTTP %s）——请核对账号密码与权限"
+                           % e.code)
+        return False, "HTTP %s：%s" % (e.code, _clip(e.reason))
+    except Exception as e:      # noqa: BLE001 —— 探测异常按失败处理（端口确实不可用）
+        return False, "连接失败: %s" % _clip(e)
+    ver = (info.get("version") or {})
+    distro = (ver.get("distribution") or "elasticsearch").capitalize()
+    return True, ("%s %s 连接正常（集群 %s）"
+                  % (distro, ver.get("number") or "?", 
+                     info.get("cluster_name") or "?"))
+
+
 # 值为 (必需客户端列表, 探测函数)。
 # 客户端列表为空表示该探测函数自带「驱动优先 + CLI 回退 + 缺失即未知」逻辑（T06）。
 # mysql/postgresql/redis/mongodb 的 CLI 为空列表：容器镜像零安装原则只含
@@ -514,6 +550,9 @@ _PROBES = {
     "dameng": ([], _probe_dameng),
     "neo4j": ([], _probe_neo4j),
     "object_storage": ([], _probe_object_storage),
+    # 搜索引擎（2026-11-29）：纯 HTTP，与引擎同一通道
+    "elasticsearch": ([], _probe_elasticsearch),
+    "opensearch": ([], _probe_elasticsearch),
 }
 
 

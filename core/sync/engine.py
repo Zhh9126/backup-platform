@@ -386,6 +386,12 @@ class SyncEngine:
         next_value = None
 
         table = dst_table or src_table
+        # 类型降级是「按表」统计的：共享 writer 上必须先清空，否则上一张表的
+        # 告警会串到下一张表的报告里
+        try:
+            self.writer._type_warnings = []
+        except Exception:      # noqa: BLE001
+            pass
 
         try:
             src_conn = self.reader.connect()
@@ -395,6 +401,17 @@ class SyncEngine:
             # 设置表名（reader/writer 共享 config，prepare/write 都读 cfg）
             cfg.source_table = src_table
             cfg.target_table = dst_table or src_table
+
+            # 源列类型交给 writer：JDBC 通道要按列类型规整值
+            # （时间戳 str→datetime、金额 float→Decimal），
+            # 否则驱动按字符串/浮点绑定会报类型错或丢精度。
+            try:
+                self.writer._src_types = {
+                    str(getattr(c, "name", "")).lower(): str(getattr(c, "type", ""))
+                    for c in (cols_meta or [])
+                }
+            except Exception:      # noqa: BLE001
+                pass
 
             # 写入前：禁用约束（pg2mysql 优化）
             tgt_conn = self.writer.connect()
@@ -487,6 +504,13 @@ class SyncEngine:
             except Exception as e:
                 raise RuntimeError(
                     f"目标端提交失败（本表写入可能已回滚）: {e}") from e
+            # 数据落库后的收尾（PG 自增序列 setval 等）：失败只告警，
+            # 不改变本表数据迁移结论（历史数据本身已完整落库）。
+            try:
+                self.writer.finalize_table(tgt_conn, cols_meta)
+            except Exception as e:  # noqa: BLE001
+                logger.warning("[sync%s] 表 %s 收尾钩子失败: %s",
+                               cfg.task_id, src_table, e)
             # 写入后：恢复约束
             self._enable_constraints(tgt_conn)
 
@@ -514,11 +538,16 @@ class SyncEngine:
             self.writer.close(conn=tgt_conn)
 
             # 更新增量起始值：旧列保留兼容，同时写入统一水位（权威）
-            if cfg.sync_mode == "incremental" and cfg.incremental_column and next_value is not None:
+            # full 模式同样要落位点：否则紧随其后的 incremental 任务读不到
+            # 起始位点，只能从 0 重读整表（实测「增量」读了全部 7 行）。
+            # 全库迁移的表间水位不可比，交给多表 values 机制，这里不写。
+            if (cfg.incremental_column and next_value is not None
+                    and cfg.sync_mode in ("full", "incremental")
+                    and not getattr(cfg, "full_db_migrate", False)):
                 models.update_sync_task(cfg.task_id, {"incremental_value": str(next_value)})
                 self._save_persisted_watermark(
                     cfg.task_id, cfg.incremental_column, str(next_value),
-                    kind="incremental")
+                    kind=cfg.sync_mode)
 
             duration = (datetime.now() - start).total_seconds()
             message = f"同步完成：读取 {total_read} 行，写入 {total_write} 行，错误 {errors} 行"
@@ -534,6 +563,9 @@ class SyncEngine:
                 "duration": duration,
                 "next_value": next_value,
                 "structure_extras": structure_extras,
+                # 类型静默降级（TEXT / VARCHAR(255) / VARCHAR(4000) 等）必须
+                # 随结果进报告，不能只留在日志里
+                "type_warnings": list(getattr(self.writer, "_type_warnings", []) or []),
             }
         except Exception as e:
             logger.exception("sync run failed")
@@ -740,6 +772,33 @@ class SyncEngine:
                 cfg.task_id, cfg.save_mode)
         src_plugin = registry.get_plugin(cfg.src_db_type)
         tgt_plugin = registry.get_plugin(cfg.tgt_db_type)
+        # JDBC 通道：值必须按列类型绑定（时间戳→datetime、金额→Decimal）。
+        # 统一按 "VARCHAR" 处理会让驱动报
+        # "column id is of type integer but expression is of type character varying"。
+        try:
+            from .plugins import jdbc_bridge as _jb
+            _jdbc_mode = _jb.enabled(cfg)
+        except Exception:                   # noqa: BLE001
+            _jb = None
+            _jdbc_mode = False
+        _types_cache = {}
+
+        def _col_types(tbl):
+            if tbl in _types_cache:
+                return _types_cache[tbl]
+            out = {}
+            try:
+                _r = registry.create_reader(cfg.src_db_type, cfg)
+                _c = _r.connect()
+                try:
+                    out = {str(getattr(c, "name", "")).lower(): str(getattr(c, "type", ""))
+                           for c in (_r.list_columns(tbl) or [])}
+                finally:
+                    _r.close(conn=_c)
+            except Exception:               # noqa: BLE001
+                out = {}
+            _types_cache[tbl] = out
+            return out
         poll_count = 0
         cycles = 0
         # 周期对账：每 N 轮轮询做一次源/目标行数比对，检测轮询模式
@@ -748,137 +807,196 @@ class SyncEngine:
             "reconcile_every_polls", config.SYNC_RECONCILE_EVERY_POLLS) or 0)
         logger.info("[sync%s] 轮询实时同步进入增量循环（间隔 %ss）",
                     cfg.task_id, poll_interval)
+        # 多表轮询（2026-11-28 修复）：旧实现恒取
+        # (source_tables_list or [source_table])[0]，全库任务的实时同步
+        # 实际只同步了第一张表，其余表静默不同步（数据层静默缺失）。
+        tables = [t for t in (cfg.source_tables_list or []) if t] \
+            or ([cfg.source_table] if cfg.source_table else [])
+        if not tables:
+            return {"success": False,
+                    "message": "轮询实时同步需要至少一张源表（表清单为空）"}
+        # 每表独立水位：不同表的最大 id/时间戳互不可比，共用一个水位会让
+        # 快表把水位推高后慢表永久漏数。持久化为 {"col":..,"values":{表:位点}}，
+        # 旧格式 {"col","value"} 仍兼容（单表场景）。
+        wm_values = {}
+        if saved and isinstance(saved.get("values"), dict):
+            wm_values = {str(k): str(v) for k, v in saved["values"].items() if v}
+        elif watermark and len(tables) == 1:
+            wm_values[tables[0]] = str(watermark)
+        error_count = 0
+        last_error = ""
+
         while not stop.is_set():
             stop.wait(poll_interval)
             if stop.is_set():
                 break
-            reader = None
-            try:
-                reader = registry.create_reader(cfg.src_db_type, cfg)
-                conn = reader.connect()
-                cur = conn.cursor()
-                table = (cfg.source_tables_list or [cfg.source_table])[0] \
-                    if (cfg.source_tables_list or cfg.source_table) else ""
-                schema = cfg.src_schema or ""
-                table_ref = (f"{schema}.{table}" if schema else table)
-                tgt_table = cfg.target_table or table
-                tgt_schema = cfg.tgt_schema or ""
-                target_ref = (f"{tgt_schema}.{tgt_table}" if tgt_schema else tgt_table)
-                col = cfg.incremental_column
-                # watermark 内联（跨驱动参数类型不一致：PG int 列与字符串
-                # 参数比较会报 operator does not exist）。数字直接字面量，
-                # 其他（时间戳）转义单引号后加引号。
-                # 回看窗口：时间戳水位向前重叠 overlap 秒，重叠行由 upsert
-                # 幂等吸收（允许可控重复，杜绝边界丢数）
-                where = ""
-                if watermark:
-                    qwm = self._shift_watermark_back(watermark, overlap) \
-                        if overlap else watermark
-                    wm = str(qwm).replace("'", "''")
-                    if wm.isdigit():
-                        where = f" WHERE {col} > {wm}"
-                    else:
-                        where = f" WHERE {col} > '{wm}'"
-                sql = (f"SELECT * FROM {table_ref}{where} "
-                       f"ORDER BY {col}")
-                cur.execute(sql)
-                # JDBC 通道列名为 java.lang.String，归一化后交给 writer
-                columns = [str(d[0]) for d in cur.description]
-                rows = cur.fetchmany(cfg.batch_size)
-                total = 0
-                batch_max = None
+            for table in tables:
+
+                reader = None
                 try:
-                    col_idx = columns.index(col) if col else -1
-                except ValueError:
-                    col_idx = -1
-                writer = registry.create_writer(cfg.tgt_db_type, cfg)
-                wconn = writer.connect()
-                try:
-                    while rows:
-                        records = [[tgt_plugin.type_to_java(
-                            "VARCHAR", v) for v in row] for row in rows]
-                        from .compat_advisor import sanitize_zero_dates
-                        sanitize_zero_dates(records, columns, cfg.tgt_db_type)
-                        # 批次写入临时性异常：回滚本批半提交行后重试一次
-                        # （对标 Flink JDBC Sink withMaxRetries；append 模式
-                        # 不重试——水位未推进，下一轮从原水位整体重读）
-                        try:
-                            written = writer.write_batch(wconn, records, columns)
-                        except Exception as werr:
-                            if (cfg.save_mode or "append") == "append":
-                                raise
-                            try:
-                                wconn.rollback()
-                            except Exception:
-                                pass
-                            try:
-                                import config as _cfg
-                                _bo = float(getattr(_cfg, "SYNC_RETRY_BACKOFF_SEC", 1) or 0)
-                            except Exception:  # noqa: BLE001
-                                _bo = 1.0
-                            if _bo > 0:
-                                time.sleep(_bo)
-                            written = writer.write_batch(wconn, records, columns)
-                            logger.warning(
-                                "[sync%s] 批次写入失败后重试成功（%s 行）: %s",
-                                cfg.task_id, len(records), werr)
-                        total += written
-                        # 水位只按「本批已成功写入目标端」的行推进：
-                        # 历史实现写完后取源表全局 MAX，读取期间新写入的行
-                        # 会让水位越过尚未读取的行，造成静默丢数。
-                        if col_idx >= 0 and written:
-                            for rec in records:
-                                v = rec[col_idx] if col_idx < len(rec) else None
-                                if v is not None and _value_newer(v, batch_max):
-                                    batch_max = v
-                        rows = cur.fetchmany(cfg.batch_size)
-                finally:
-                    writer.close(conn=wconn)
-                if total:
-                    # 先写目标端成功，再推进并持久化水位（断点提交顺序）
-                    if batch_max is not None:
-                        watermark = str(batch_max)
-                    else:
-                        watermark = (self._max_incremental_value(
-                            cfg, table_ref, col) or watermark)
-                    poll_count += total
-                    self._save_persisted_watermark(cfg.task_id, col, watermark)
-                    lag = self._watermark_lag_seconds(watermark)
-                    models.update_sync_task(cfg.task_id, {
-                        "message": (f"轮询实时同步中：已同步 {poll_count} 行，"
-                                    f"水位 {watermark}"
-                                    + (f"，延迟约 {lag}s" if lag is not None else "")),
-                    })
-                    logger.info("[sync%s] 轮询同步 %d 行，watermark=%s",
-                                cfg.task_id, total, watermark)
-                reader.close(cur, conn)
-                cycles += 1
-                if (reconcile_every and cycles % reconcile_every == 0
-                        and table_ref and target_ref):
-                    diff = self._reconcile_counts(cfg, table_ref, target_ref)
-                    if diff:
-                        logger.warning("[sync%s] %s（轮询模式无法捕获 DELETE，"
-                                       "建议执行数据对比定位差异，必要时重新全量快照）",
-                                       cfg.task_id, diff)
-                        models.update_sync_task(cfg.task_id, {
-                            "message": f"轮询实时同步中：已同步 {poll_count} 行；{diff}",
-                        })
-            except Exception as e:
-                if getattr(cfg, "debug", False) or os.environ.get("SYNC_DEBUG"):
-                    logger.warning("[sync%s] 轮询异常:\n%s",
-                                   cfg.task_id, traceback.format_exc())
-                logger.warning("[sync%s] 轮询异常（将继续重试）: %s",
-                               cfg.task_id, e)
-                if reader:
+                    reader = registry.create_reader(cfg.src_db_type, cfg)
+                    conn = reader.connect()
+                    cur = conn.cursor()
+                    schema = cfg.src_schema or ""
+                    table_ref = (f"{schema}.{table}" if schema else table)
+                    # 多表任务按同名映射；单表任务尊重 target_table（异名同步）
+                    tgt_table = (cfg.target_table
+                                 if (cfg.target_table and len(tables) == 1) else table)
+                    # reader/writer 都从 cfg 读表名：不逐表回写就会沿用快照阶段
+                    # 最后一张表的 target_table —— 实测出现「把 t_user 的列
+                    # INSERT 到 t_order」的错位（真机 16 次异常）。
+                    cfg.source_table = table
+                    cfg.target_table = tgt_table
+                    tgt_schema = cfg.tgt_schema or ""
+                    target_ref = (f"{tgt_schema}.{tgt_table}" if tgt_schema else tgt_table)
+                    col = cfg.incremental_column
+                    # watermark 内联（跨驱动参数类型不一致：PG int 列与字符串
+                    # 参数比较会报 operator does not exist）。数字直接字面量，
+                    # 其他（时间戳）转义单引号后加引号。
+                    # 回看窗口：时间戳水位向前重叠 overlap 秒，重叠行由 upsert
+                    # 幂等吸收（允许可控重复，杜绝边界丢数）
+                    wm_table = wm_values.get(table, "")
+                    where = ""
+                    if wm_table:
+                        qwm = self._shift_watermark_back(wm_table, overlap) \
+                            if overlap else wm_table
+                        wm = str(qwm).replace("'", "''")
+                        if wm.isdigit():
+                            where = f" WHERE {col} > {wm}"
+                        else:
+                            where = f" WHERE {col} > '{wm}'"
+                    sql = (f"SELECT * FROM {table_ref}{where} "
+                           f"ORDER BY {col}")
+                    cur.execute(sql)
+                    # JDBC 通道列名为 java.lang.String，归一化后交给 writer
+                    columns = [str(d[0]) for d in cur.description]
+                    rows = cur.fetchmany(cfg.batch_size)
+                    total = 0
+                    batch_max = None
                     try:
-                        reader.close()
-                    except Exception:
-                        pass
-        models.update_sync_task(cfg.task_id, {
-            "message": f"轮询实时同步已停止（累计 {poll_count} 行）",
-        })
-        return {"success": True,
-                "message": f"轮询实时同步已停止（累计同步 {poll_count} 行）"}
+                        col_idx = columns.index(col) if col else -1
+                    except ValueError:
+                        col_idx = -1
+                    writer = registry.create_writer(cfg.tgt_db_type, cfg)
+                    if _jdbc_mode:
+                        try:
+                            writer._src_types = _col_types(table)
+                        except Exception:   # noqa: BLE001
+                            pass
+                    wconn = writer.connect()
+                    try:
+                        while rows:
+                            if _jdbc_mode:
+                                _ct = getattr(writer, "_src_types", {}) or {}
+                                records = [[_jb.coerce_for_column(
+                                    v, _ct.get(str(columns[i]).lower(), ""))
+                                    for i, v in enumerate(row)] for row in rows]
+                            else:
+                                records = [[tgt_plugin.type_to_java(
+                                    "VARCHAR", v) for v in row] for row in rows]
+                            from .compat_advisor import sanitize_zero_dates
+                            sanitize_zero_dates(records, columns, cfg.tgt_db_type)
+                            # 批次写入临时性异常：回滚本批半提交行后重试一次
+                            # （对标 Flink JDBC Sink withMaxRetries；append 模式
+                            # 不重试——水位未推进，下一轮从原水位整体重读）
+                            try:
+                                written = writer.write_batch(wconn, records, columns)
+                            except Exception as werr:
+                                if (cfg.save_mode or "append") == "append":
+                                    raise
+                                try:
+                                    wconn.rollback()
+                                except Exception:
+                                    pass
+                                try:
+                                    import config as _cfg
+                                    _bo = float(getattr(_cfg, "SYNC_RETRY_BACKOFF_SEC", 1) or 0)
+                                except Exception:  # noqa: BLE001
+                                    _bo = 1.0
+                                if _bo > 0:
+                                    time.sleep(_bo)
+                                written = writer.write_batch(wconn, records, columns)
+                                logger.warning(
+                                    "[sync%s] 批次写入失败后重试成功（%s 行）: %s",
+                                    cfg.task_id, len(records), werr)
+                            total += written
+                            # 水位只按「本批已成功写入目标端」的行推进：
+                            # 历史实现写完后取源表全局 MAX，读取期间新写入的行
+                            # 会让水位越过尚未读取的行，造成静默丢数。
+                            if col_idx >= 0 and written:
+                                for rec in records:
+                                    v = rec[col_idx] if col_idx < len(rec) else None
+                                    if v is not None and _value_newer(v, batch_max):
+                                        batch_max = v
+                            rows = cur.fetchmany(cfg.batch_size)
+                    finally:
+                        writer.close(conn=wconn)
+                    if total:
+                        # 先写目标端成功，再推进并持久化水位（断点提交顺序）
+                        wm_new = (str(batch_max) if batch_max is not None
+                                  else (self._max_incremental_value(
+                                      cfg, table_ref, col) or wm_table))
+                        if wm_new:
+                            wm_values[table] = wm_new
+                        poll_count += total
+                        self._save_watermarks(cfg.task_id, col, wm_values)
+                        lag = self._watermark_lag_seconds(wm_values.get(table, ""))
+                        models.update_sync_task(cfg.task_id, {
+                            "message": (f"轮询实时同步中：已同步 {poll_count} 行，"
+                                        f"水位 {wm_values.get(table, '-')}"
+                                        + (f"，延迟约 {lag}s" if lag is not None else "")),
+                        })
+                        logger.info("[sync%s] 轮询同步 %d 行，watermark=%s",
+                                    cfg.task_id, total, watermark)
+                    reader.close(cur, conn)
+                    cycles += 1
+                    if (reconcile_every and cycles % reconcile_every == 0
+                            and table_ref and target_ref):
+                        diff = self._reconcile_counts(cfg, table_ref, target_ref)
+                        if diff:
+                            logger.warning("[sync%s] %s（轮询模式无法直接捕获 DELETE，"
+                                           "按主键差集做删除补偿）", cfg.task_id, diff)
+                            _comp = self._compensate_deletes(
+                                cfg, table, table_ref, target_ref)
+                            _note = diff
+                            if _comp.get("deleted"):
+                                poll_count += int(_comp["deleted"])
+                                _note = f"{diff}；已自动补偿删除 {_comp['deleted']} 行"
+                                logger.warning("[sync%s] 目标端多出的 %s 行已补偿删除",
+                                               cfg.task_id, _comp["deleted"])
+                            elif _comp.get("skipped"):
+                                _note = f"{diff}；未补偿：{_comp['skipped']}"
+                                logger.warning("[sync%s] 删除补偿跳过：%s",
+                                               cfg.task_id, _comp["skipped"])
+                            models.update_sync_task(cfg.task_id, {
+                                "message": f"轮询实时同步中：已同步 {poll_count} 行；{_note}",
+                            })
+                except Exception as e:
+                    error_count += 1
+                    last_error = str(e)[:300]
+                    if getattr(cfg, "debug", False) or os.environ.get("SYNC_DEBUG"):
+                        logger.warning("[sync%s] 轮询异常（表 %s）:\n%s",
+                                       cfg.task_id, table, traceback.format_exc())
+                    logger.warning("[sync%s] 轮询异常（表 %s，将继续重试）: %s",
+                                   cfg.task_id, table, e)
+                    if reader:
+                        try:
+                            reader.close()
+                        except Exception:
+                            pass
+
+        message = (f"轮询实时同步已停止（累计同步 {poll_count} 行）"
+                   if not error_count else
+                   f"轮询实时同步已停止：累计同步 {poll_count} 行，"
+                   f"轮询异常 {error_count} 次（最后一次: {last_error}）")
+        models.update_sync_task(cfg.task_id, {"message": message})
+        return {"success": error_count == 0,
+                "message": message,
+                "total_write": poll_count,
+                "errors": error_count,
+                "tables": tables,
+                "watermarks": dict(wm_values)}
+
 
     def _max_incremental_value(self, cfg, table_ref: str, col: str) -> str:
         """查询当前增量列最大值（推进 watermark）。"""
@@ -915,6 +1033,18 @@ class SyncEngine:
         except Exception:
             logger.debug("[sync%s] 读取持久化水位失败", task_id, exc_info=True)
         return None
+
+    @staticmethod
+    def _save_watermarks(task_id, col: str, values: dict) -> None:
+        """多表轮询水位：{"col":..,"values":{表:位点}}。
+
+        `value` 字段保留（取表面排序第一张）以兼容旧读取路径/历史任务。
+        """
+        if not values:
+            return
+        first = values[sorted(values)[0]]
+        SyncEngine._save_persisted_watermark(task_id, col, first,
+                                             values=dict(values))
 
     @staticmethod
     def _save_persisted_watermark(task_id, col: str, value, **extra) -> None:
@@ -990,6 +1120,102 @@ class SyncEngine:
             return None
         dt, _ = parsed
         return max(0, int((datetime.now() - dt).total_seconds()))
+
+    @staticmethod
+    def _qi(db_type: str, name: str) -> str:
+        """按方言引用标识符（MySQL 反引号 / PG 系双引号）。"""
+        t = (db_type or "").lower()
+        if t in ("mysql", "mariadb", "tidb", "oceanbase"):
+            return "`%s`" % str(name).replace("`", "")
+        return '"%s"' % str(name).replace('"', "")
+
+    def _source_pk_columns(self, conn, db_type: str, table: str) -> list:
+        """取源表主键列（MySQL / PG 系；其它库型返回空 → 不做删除补偿）。"""
+        t = (db_type or "").lower()
+        cur = conn.cursor()
+        try:
+            if t in ("mysql", "mariadb", "tidb", "oceanbase"):
+                cur.execute(
+                    "SELECT COLUMN_NAME FROM information_schema.KEY_COLUMN_USAGE "
+                    "WHERE TABLE_SCHEMA=DATABASE() AND TABLE_NAME=%s "
+                    "AND CONSTRAINT_NAME='PRIMARY' ORDER BY ORDINAL_POSITION", (table,))
+            elif t in ("postgresql", "kingbase", "opengauss", "panwei",
+                       "highgo", "uxdb"):
+                cur.execute(
+                    "SELECT a.attname FROM pg_index i JOIN pg_attribute a "
+                    "ON a.attrelid=i.indrelid AND a.attnum=ANY(i.indkey) "
+                    "WHERE i.indrelid=%s::regclass AND i.indisprimary "
+                    "ORDER BY array_position(i.indkey, a.attnum)", (table,))
+            else:
+                return []
+            return [str(r[0]) for r in cur.fetchall()]
+        except Exception:
+            return []
+        finally:
+            try:
+                cur.close()
+            except Exception:      # noqa: BLE001
+                pass
+
+    def _compensate_deletes(self, cfg, table: str, source_ref: str,
+                            target_ref: str) -> Dict[str, Any]:
+        """轮询模式看不见 DELETE → 按主键差集删除目标端多出的行（真实补偿）。
+
+        只解决「源端删了、目标端还在」；无主键/超上限一律跳过并说明原因。
+        """
+        conf = cfg.flink_config or {}
+        if not bool(conf.get("poll_delete_compensation", True)):
+            return {"skipped": "轮询删除补偿已关闭（poll_delete_compensation=false）"}
+        limit = int(conf.get("delete_compensation_max_rows") or 50000)
+        reader = registry.create_reader(cfg.src_db_type, cfg)
+        conn = reader.connect()
+        try:
+            pks = self._source_pk_columns(conn, cfg.src_db_type, table)
+            if not pks:
+                return {"skipped": "源表无主键，无法安全补偿删除（请为表补主键）"}
+            cur = conn.cursor()
+            src_cols = ", ".join(self._qi(cfg.src_db_type, c) for c in pks)
+            cur.execute(f"SELECT COUNT(*) FROM {source_ref}")
+            if int(cur.fetchone()[0]) > limit:
+                return {"skipped": f"源表行数超过补偿上限 {limit}"}
+            cur.execute(f"SELECT {src_cols} FROM {source_ref}")
+            src_set = {tuple(r) for r in cur.fetchall()}
+        except Exception as exc:       # noqa: BLE001
+            return {"skipped": f"读取源主键失败: {str(exc)[:120]}"}
+        finally:
+            try:
+                reader.close(conn=conn)
+            except Exception:      # noqa: BLE001
+                pass
+
+        writer = registry.create_writer(cfg.tgt_db_type, cfg)
+        wconn = writer.connect()
+        try:
+            wcur = wconn.cursor()
+            tgt_cols = ", ".join(self._qi(cfg.tgt_db_type, c) for c in pks)
+            wcur.execute(f"SELECT {tgt_cols} FROM {target_ref}")
+            extra = [tuple(r) for r in wcur.fetchall() if tuple(r) not in src_set]
+            if not extra:
+                return {"deleted": 0}
+            if len(extra) > limit:
+                return {"skipped": (f"待补偿行数 {len(extra)} 超过上限 {limit}"
+                                    "（建议重新全量快照或调大上限）")}
+            where = " AND ".join("%s=%%s" % self._qi(cfg.tgt_db_type, c) for c in pks)
+            for row in extra:
+                wcur.execute(f"DELETE FROM {target_ref} WHERE {where}", row)
+            wconn.commit()
+            return {"deleted": len(extra)}
+        except Exception as exc:       # noqa: BLE001
+            try:
+                wconn.rollback()
+            except Exception:      # noqa: BLE001
+                pass
+            return {"skipped": f"补偿删除失败: {str(exc)[:120]}"}
+        finally:
+            try:
+                writer.close(conn=wconn)
+            except Exception:      # noqa: BLE001
+                pass
 
     def _reconcile_counts(self, cfg, table_ref: str,
                           target_ref: str) -> Optional[str]:
@@ -1177,11 +1403,13 @@ class SyncEngine:
             "message": f"实时同步运行中：{snap_msg}，binlog {log_file}:{log_pos}",
         })
         stop_ev = get_stop_event(cfg.task_id)
-        stats = {"insert": 0, "update": 0, "delete": 0, "errors": 0, "started": time.time()}
+        stats = {"insert": 0, "update": 0, "delete": 0, "ddl": 0,
+                 "errors": 0, "started": time.time()}
         last_flush = 0.0
         writer = None
         writer_conn = None
         try:
+            from pymysqlreplication.event import QueryEvent
             stream = BinLogStreamReader(
                 connection_settings={
                     "host": cfg.src_host,
@@ -1192,7 +1420,8 @@ class SyncEngine:
                 },
                 server_id=(cfg.task_id + 10000) % 65535 + 1,
                 blocking=True,
-                only_events=[WriteRowsEvent, UpdateRowsEvent, DeleteRowsEvent, TableMapEvent],
+                only_events=[WriteRowsEvent, UpdateRowsEvent, DeleteRowsEvent,
+                             TableMapEvent, QueryEvent],
                 # 注意：
                 # 1) 需 python-mysql-replication <1.0（0.46+）。1.x 在 MySQL 5.7（binlog
                 #    无列名 metadata）下表名/列名映射错乱，导致目标端 Unknown column。
@@ -1225,8 +1454,18 @@ class SyncEngine:
                         break
                     try:
                         # 手动按源库过滤（0.46 only_schemas 有表映射 bug，见上注释）
-                        if cfg.src_db_name and getattr(event, "schema", None) != cfg.src_db_name:
-                            continue
+                        # 注意：QueryEvent（DDL）在 MySQL 5.7 上 schema 是 b''，
+                        # 按 schema 过滤会把 ALTER/CREATE 全部丢掉（实测 DDL 不跟随），
+                        # 因此 DDL 事件交给 _apply_ddl_event 按语句里的表名判断范围。
+                        if not isinstance(event, QueryEvent):
+                            _ev_schema = getattr(event, "schema", None)
+                            if isinstance(_ev_schema, bytes):
+                                try:
+                                    _ev_schema = _ev_schema.decode("utf-8", "replace")
+                                except Exception:       # noqa: BLE001
+                                    _ev_schema = ""
+                            if cfg.src_db_name and _ev_schema != cfg.src_db_name:
+                                continue
                         if writer is None:
                             writer = registry.create_writer(cfg.tgt_db_type, cfg)
                             writer_conn = writer.connect()
@@ -1296,7 +1535,8 @@ class SyncEngine:
 
         duration = round(time.time() - stats["started"], 1)
         msg = (f"实时同步已停止（运行 {duration}s）：新增 {stats['insert']} "
-               f"更新 {stats['update']} 删除 {stats['delete']} 错误 {stats['errors']}")
+               f"更新 {stats['update']} 删除 {stats['delete']} "
+               f"DDL {stats.get('ddl', 0)} 错误 {stats['errors']}")
         # binlog 事件被跳过必须如实失败，便于重放/补偿；
         # 历史实现恒定写 success，错误只留在 message 里。
         ok = stats["errors"] == 0
@@ -1308,8 +1548,49 @@ class SyncEngine:
         })
         return {"success": ok, "message": msg, "duration": duration, **stats}
 
+    def _apply_ddl_event(self, writer, conn: Any, event: Any,
+                         stats: Dict[str, Any]) -> None:
+        """把 binlog 里的 DDL 应用到目标端（范围外/无法识别的只记日志）。"""
+        from . import ddl_sync
+
+        query = str(getattr(event, "query", "") or "")
+        ddl = ddl_sync.parse_ddl(query)
+        if not ddl:
+            return
+        cfg = self.config
+        # 语句里可能带库前缀（ALTER TABLE db.t ...）：与任务源库不一致就跳过
+        _prefix = ""
+        _m = re.match(r"(?is)^\s*(?:ALTER|CREATE|DROP|TRUNCATE|RENAME)\s+TABLE\s+"
+                      r"(?:IF\s+(?:NOT\s+)?EXISTS\s+)?[`\"]?([A-Za-z0-9_$]+)[`\"]?\.",
+                      query)
+        if _m:
+            _prefix = _m.group(1)
+        if _prefix and cfg.src_db_name and _prefix != cfg.src_db_name:
+            return
+        allowed = {t for t in (cfg.source_tables_list or []) if t} \
+            or ({cfg.source_table} if cfg.source_table else set())
+        if allowed and ddl.get("table") not in allowed:
+            logger.info("[sync%s] 忽略任务范围外的 DDL（%s）: %s",
+                        cfg.task_id, ddl.get("table"), query[:120])
+            return
+        res = ddl_sync.apply_ddl(cfg, ddl, writer, conn)
+        stats["ddl"] = stats.get("ddl", 0) + (1 if res.get("applied") else 0)
+        if res.get("applied"):
+            logger.warning("[sync%s] 目标端已跟随 DDL（%s）：%s",
+                           cfg.task_id, ddl.get("kind"), res.get("message"))
+        else:
+            logger.warning("[sync%s] DDL 未自动应用（%s）：%s｜源语句：%s",
+                           cfg.task_id, ddl.get("kind"), res.get("message"),
+                           query[:160])
+        models.update_sync_task(cfg.task_id, {
+            "message": ("实时同步：%s DDL %s · %s"
+                        % (ddl.get("table"), ddl.get("kind"),
+                           res.get("message") or "")),
+        })
+
     def _apply_binlog_event(self, writer, conn: Any, event: Any, stats: Dict[str, Any]) -> None:
         """把一条 binlog 行事件应用到目标端。"""
+        from pymysqlreplication.event import QueryEvent
         from pymysqlreplication.row_event import (
             DeleteRowsEvent,
             UpdateRowsEvent,
@@ -1330,6 +1611,9 @@ class SyncEngine:
                 writer.apply_binlog_row(conn, "delete", event.schema, event.table,
                                         r["values"], None)
             stats["delete"] += len(event.rows)
+        elif isinstance(event, QueryEvent):
+            # 源端 DDL：不跟随就会列错位（后续行事件写不进去），此前完全不订阅
+            self._apply_ddl_event(writer, conn, event, stats)
 
     def _run_full_migration(self, progress_callback=None) -> Dict[str, Any]:
         """全库迁移模式：遍历所有表依次同步（参考 pg2mysql migrator）。"""
@@ -1715,11 +1999,64 @@ def _ensure_target_database(cfg: SyncConfig) -> Dict[str, Any]:
     "Unknown database" 同步失败；其他库类型仅预检提示（不自动建）。
     """
     db_type = (cfg.tgt_db_type or "").lower()
+    if not cfg.tgt_db_name:
+        return {"created": False, "message": "未配置目标库名"}
+    # ---- PG 系（postgresql / 金仓 / 瀚高 / 优炫）：同样自动建库 ----
+    # 迁移计划早就支持，同步任务这边只支持 MySQL → 同一目标库在"迁移"能建、
+    # 在"同步"却报「数据库不存在，请先创建」，用户无法理解。
+    if db_type in ("postgresql", "kingbase", "highgo", "uxdb"):
+        if not re.match(r"^[A-Za-z_][A-Za-z0-9_$]*$", cfg.tgt_db_name):
+            return {"created": False, "message": "目标库名含特殊字符，请手工建库"}
+        import psycopg2
+        import psycopg2.extensions as _pge
+        port = config.resolve_port(cfg.tgt_db_type, cfg.tgt_port)
+        conn = None
+        errs = []
+        # 维护库候选（PG 惯例 postgres；金仓/信创发行版常用 test/template1）
+        for maint in ("postgres", "test", "template1", cfg.tgt_db_name):
+            try:
+                conn = psycopg2.connect(host=cfg.tgt_host, port=port,
+                                        user=cfg.tgt_username,
+                                        password=cfg.tgt_password or "",
+                                        dbname=maint,
+                                        connect_timeout=config.SYNC_CONNECT_TIMEOUT)
+                break
+            except Exception as exc:          # noqa: BLE001
+                errs.append("%s: %s" % (maint, str(exc)[:60]))
+                conn = None
+        if conn is None:
+            return {"created": False,
+                    "message": "目标实例连接失败（维护库候选均不可用）: " + "；".join(errs)}
+        try:
+            conn.set_isolation_level(_pge.ISOLATION_LEVEL_AUTOCOMMIT)
+            with conn.cursor() as cur:
+                exists = False
+                for sql in ("SELECT 1 FROM pg_database WHERE datname=%s",
+                            "SELECT 1 FROM sys_database WHERE datname=%s"):
+                    try:
+                        cur.execute(sql, (cfg.tgt_db_name,))
+                        if cur.fetchone():
+                            exists = True
+                            break
+                    except Exception:          # noqa: BLE001 - 换下一个字典表
+                        continue
+                if exists:
+                    return {"created": False, "message": "目标库已存在"}
+                cur.execute('CREATE DATABASE "%s"' % cfg.tgt_db_name.replace('"', ""))
+                logger.info("[sync] 目标库 %s 不存在，已自动创建（PG 系）", cfg.tgt_db_name)
+                return {"created": True,
+                        "message": f"目标库 {cfg.tgt_db_name} 已自动创建"}
+        except Exception as exc:              # noqa: BLE001
+            return {"created": False, "message": f"目标库预检/建库失败: {str(exc)[:150]}"}
+        finally:
+            try:
+                conn.close()
+            except Exception:                  # noqa: BLE001
+                pass
+
     if db_type not in ("mysql", "mariadb"):
         return {"created": False,
                 "message": f"目标类型 {db_type or '?'} 不自动建库，请确认目标库已存在"}
-    if not cfg.tgt_db_name:
-        return {"created": False, "message": "未配置目标库名"}
     try:
         import pymysql
         conn = pymysql.connect(
@@ -1750,6 +2087,22 @@ def run_sync_task_with_task(task: Dict[str, Any], progress_callback=None) -> Dic
     cfg = _task_to_config(task)
     engine = SyncEngine(cfg)
 
+    # 增量续跑：任务行里的 incremental_value 可能为空（首次全量后没回写），
+    # 但历史水位已持久化在 realtime_watermark。不回填就等于每次都从 0 开始
+    # 重读全表（实测 5 行库「增量」却读了 7 行全部数据）。upsert 虽然幂等，
+    # 但大表代价极高，且与「增量」语义不符。
+    if (str(cfg.sync_mode or "") in ("incremental", "realtime")
+            and cfg.incremental_column and not str(cfg.incremental_value or "").strip()):
+        try:
+            _saved = engine._load_persisted_watermark(cfg.task_id)
+            if (_saved and _saved.get("col") == cfg.incremental_column
+                    and _saved.get("value")):
+                cfg.incremental_value = str(_saved["value"])
+                logger.info("[sync%s] 增量起始位点回填自持久化水位: %s",
+                            cfg.task_id, cfg.incremental_value)
+        except Exception:                   # noqa: BLE001 - 回填失败不影响执行
+            pass
+
     # 目标库预检/自动建库（MySQL/MariaDB 目标）
     ensure = _ensure_target_database(cfg)
     if ensure.get("message"):
@@ -1759,7 +2112,9 @@ def run_sync_task_with_task(task: Dict[str, Any], progress_callback=None) -> Dic
     if cfg.validate_before_run:
         logger.info("Pre-check: schema validation for task %d", cfg.task_id)
         v_result = engine.validate()
-        if not v_result.get("passed"):
+        # passed=None 表示「该库型不支持预校验」——不能当成校验失败
+        # （此前 `not None` 为真，Oracle/达梦源一勾 validate_before_run 就被拒）
+        if v_result.get("passed") is False:
             return {
                 "success": False,
                 "message": f'Schema 校验不通过，拒绝同步：{v_result.get("message")}',

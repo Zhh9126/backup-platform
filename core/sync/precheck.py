@@ -430,7 +430,10 @@ def run_precheck(cfg) -> Dict[str, Any]:
     else:
         _add(items, "column_compat", "pass", "列名与类型全部兼容")
 
-    # ---- 4) 主键（upsert / realtime 必需）----
+    # ---- 4) 主键（upsert / realtime 需要定位行）----
+    # 无主键表不是绝对不可同步：binlog 全列匹配可以定位，代价是「同值多行会被
+    # 一并影响」。默认仍拒绝（安全），但允许 flink_config.allow_no_pk=true 显式放开。
+    _allow_no_pk = bool((cfg.flink_config or {}).get("allow_no_pk", False))
     if cfg.save_mode == "upsert" or cfg.sync_mode == "realtime":
         pk_detail = []
         for t in tables:
@@ -444,15 +447,27 @@ def run_precheck(cfg) -> Dict[str, Any]:
                 pk_detail.append({
                     "table": tt,
                     "message": "目标表无单列主键，upsert/实时无法定位行"})
-        if pk_detail:
+        if pk_detail and _allow_no_pk:
+            _add(items, "primary_key", "warn",
+                 "目标表无主键（已按 allow_no_pk 放开）：删除/更新依赖全列匹配，"
+                 "完全相同的多行会被一并影响，建议尽快补主键", pk_detail)
+        elif pk_detail:
             _add(items, "primary_key", "fail",
-                 "upsert/实时同步要求目标表有单列主键", pk_detail)
+                 "upsert/实时同步要求目标表有单列主键（确需同步无主键表请设 "
+                 "flink_config.allow_no_pk=true，并知悉全列匹配的风险）", pk_detail)
         else:
             _add(items, "primary_key", "pass", "目标表主键满足")
 
     # ---- 5) 增量列 ----
+    # binlog 轨道按位点回放，根本不需要「增量列」；旧实现一律强制要求，
+    # 导致 binlog 实时任务被迫填一个用不到的列（无 id 列的表直接建不起来）。
+    _use_binlog = ((cfg.flink_config or {}).get("engine") == "flink"
+                   and (cfg.src_db_type or "").lower() in ("mysql", "mariadb"))
     if cfg.sync_mode in ("incremental", "realtime"):
-        if not cfg.incremental_column:
+        if _use_binlog:
+            _add(items, "incremental_column", "pass",
+                 "binlog 轨道：按位点回放，无需增量列")
+        elif not cfg.incremental_column:
             _add(items, "incremental_column", "fail",
                  "增量/实时同步未指定增量列")
         else:
@@ -460,49 +475,49 @@ def run_precheck(cfg) -> Dict[str, Any]:
                 src_cols = _get_columns(src_conn, cfg.src_db_type,
                                         cfg.src_db_name, cfg.src_schema,
                                         tables[0])
-                if cfg.incremental_column.lower() not in                         [str(c).lower() for c in src_cols]:
-                    _add(items, "incremental_column", "fail",
-                         f"增量列 {cfg.incremental_column} 不存在于源表")
-                else:
-                    # 类型判定必须用 information_schema 的 data_type——
-                    # 修复：此前把列名（hit[0]）当类型传给 _category，
-                    # 任何列名都不是数值/时间类型 → 所有 incremental/realtime
-                    # 同步任务被预检查阻断（129/137 实测暴露）。
+            except Exception:           # noqa: BLE001 - 取列失败按未知处理
+                src_cols = []
+            if src_cols and cfg.incremental_column.lower() not in \
+                    [str(c).lower() for c in src_cols]:
+                _add(items, "incremental_column", "fail",
+                     f"增量列 {cfg.incremental_column} 不存在于源表")
+            else:
+                # 类型判定必须用 information_schema 的 data_type——
+                # 修复：此前把列名（hit[0]）当类型传给 _category，
+                # 任何列名都不是数值/时间类型 → 所有 incremental/realtime
+                # 同步任务被预检查阻断（129/137 实测暴露）。
+                dtype = ""
+                try:
+                    cur = src_conn.cursor()
+                    if cfg.src_db_type in ("mysql", "mariadb"):
+                        cur.execute(
+                            "SELECT data_type FROM information_schema.columns "
+                            "WHERE table_schema=%s AND table_name=%s "
+                            "AND lower(column_name)=%s",
+                            (cfg.src_db_name, tables[0],
+                             cfg.incremental_column.lower()))
+                        _row = cur.fetchone()
+                        dtype = (_row[0] if _row else "") or ""
+                    elif cfg.src_db_type in ("postgresql", "kingbase",
+                                             "opengauss", "panwei"):
+                        cur.execute(
+                            "SELECT data_type FROM information_schema.columns "
+                            "WHERE table_schema=%s AND table_name=%s "
+                            "AND lower(column_name)=%s",
+                            (cfg.src_schema or "public", tables[0],
+                             cfg.incremental_column.lower()))
+                        _row = cur.fetchone()
+                        dtype = (_row[0] if _row else "") or ""
+                except Exception:       # noqa: BLE001 - 探测失败按数值处理
                     dtype = ""
-                    try:
-                        cur = src_conn.cursor()
-                        if cfg.src_db_type in ("mysql", "mariadb"):
-                            cur.execute(
-                                "SELECT data_type FROM information_schema.columns "
-                                "WHERE table_schema=%s AND table_name=%s "
-                                "AND lower(column_name)=%s",
-                                (cfg.src_db_name, tables[0],
-                                 cfg.incremental_column.lower()))
-                            _row = cur.fetchone()
-                            dtype = (_row[0] if _row else "") or ""
-                        elif cfg.src_db_type in ("postgresql", "kingbase",
-                                                 "opengauss", "panwei"):
-                            cur.execute(
-                                "SELECT data_type FROM information_schema.columns "
-                                "WHERE table_schema=%s AND table_name=%s "
-                                "AND lower(column_name)=%s",
-                                (cfg.src_schema or "public", tables[0],
-                                 cfg.incremental_column.lower()))
-                            _row = cur.fetchone()
-                            dtype = (_row[0] if _row else "") or ""
-                    except Exception:
-                        dtype = ""
-                    cat = _category(dtype) if dtype else "num"
-                    if dtype and cat not in ("num", "date"):
-                        _add(items, "incremental_column", "fail",
-                             f"增量列 {cfg.incremental_column} 类型 "
-                             f"{dtype} 不是数值/时间类型")
-                    else:
-                        _add(items, "incremental_column", "pass",
-                             f"增量列 {cfg.incremental_column} ({dtype or '按数值处理'})")
-            except Exception as e:
-                _add(items, "incremental_column", "warn",
-                     f"增量列检查失败: {e}")
+                cat = _category(dtype) if dtype else "num"
+                if dtype and cat not in ("num", "date"):
+                    _add(items, "incremental_column", "fail",
+                         f"增量列 {cfg.incremental_column} 类型 "
+                         f"{dtype} 不是数值/时间类型")
+                else:
+                    _add(items, "incremental_column", "pass",
+                         f"增量列 {cfg.incremental_column} ({dtype or '按数值处理'})")
 
     # ---- 6) 数据级试写 / 容量预估 / 字符集 / 外键完整性 ----
     from core.sync import precheck_data as _pd

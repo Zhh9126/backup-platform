@@ -66,7 +66,7 @@ class ChromaEngine(BackupEngine):
                                             message=f"远端打包失败 rc={rc}: "
                                                     f"{(err or b'').decode('utf-8','replace')[:200]}")
                     # 断点续传拉回
-                    res = remote_dump.sftp_pull_resumable(
+                    res = remote_dump.pull_artifact_streaming(
                         client, local_path, local_path, task=self.task,
                         key=os.path.basename(local_path), db_type="chroma",
                         host_key=ssh_host.get("host_key", ""), has_rc=False,
@@ -138,7 +138,25 @@ class ChromaEngine(BackupEngine):
                 client = remote_dump._connect(ssh_host)
                 try:
                     sftp = client.open_sftp()
-                    remote_tmp = f"/tmp/chroma_restore_{int(time.time())}.tar.gz"
+                    # 快照包落任务暂存目录（不写死 /tmp：客户机 /tmp 常是 tmpfs
+                    # 或根分区），并在推送前做空间预检
+                    try:
+                        _need = int(os.path.getsize(backup_path) * 1.2)
+                    except Exception:
+                        _need = 0
+                    try:
+                        # 统一入口：解析（含 tmpfs 规避）+ 建目录 + 空间预检
+                        stage_dir, _warn = remote_dump.prepare_stage(
+                            client, self.task, "chroma_restore",
+                            label="Chroma 快照恢复包", need_bytes=_need)
+                    except RuntimeError as _e:
+                        return BackupResult(
+                            success=False, status=BackupStatus.FAILED,
+                            duration_sec=round(time.time() - start, 2),
+                            message=f"目标主机暂存空间不足，恢复未开始：{_e}")
+                    if _warn:
+                        self.logger.warning("[%s] %s", self.task_name, _warn)
+                    remote_tmp = f"{stage_dir}/chroma_restore_{int(time.time())}.tar.gz"
                     sftp.put(backup_path, remote_tmp)
                     sftp.close()
                     cmd = (f"mkdir -p {target_dir} && "

@@ -585,11 +585,11 @@ function ReportModal({ report, onClose, onRepaired }) {
             <h5 class="modal-title">对比报告明细</h5>
             <div class="ms-auto d-flex gap-1">
               <a class="btn btn-sm btn-outline-success" title="导出 Excel（概要/表级/差异三工作表）"
-                 href={"/api/data-compare-reports/" + report.id + "/export?format=xlsx"}>
+                 href=${"/api/data-compare-reports/" + report.id + "/export?format=xlsx"}>
                 <i class="bi bi-file-earmark-excel me-1"></i>导出 Excel
               </a>
               <a class="btn btn-sm btn-outline-secondary" title="导出 CSV（差异优先）"
-                 href={"/api/data-compare-reports/" + report.id + "/export?format=csv"}>
+                 href=${"/api/data-compare-reports/" + report.id + "/export?format=csv"}>
                 <i class="bi bi-filetype-csv me-1"></i>导出 CSV
               </a>
               <button type="button" class="btn-close align-self-center" data-bs-dismiss="modal" onClick=${() => hideThen(ref, onClose)}></button>

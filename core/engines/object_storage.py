@@ -31,7 +31,7 @@ import shutil
 import tarfile
 import time
 
-from core import cancel as cancel_mod, models
+from core import cancel as cancel_mod, db, models
 from core.engines.base import (BackupEngine, BackupResult, BackupStatus,
                                BackupType)
 from core.objectstore import client as osc
@@ -73,9 +73,13 @@ class ObjectStorageEngine(BackupEngine):
             self._cli = osp.build_client(self.cfg)
         return self._cli
 
+    def _provider(self) -> str:
+        return str((self.cfg or {}).get("provider") or "minio").strip().lower()
+
     def _check_cfg(self, need_bucket: bool = True) -> str:
         """返回第一条缺失的配置描述；全部就绪返回空串。"""
-        if not self.cfg.get("endpoint"):
+        if not self.cfg.get("endpoint") and self._provider() != "azure":
+            # Azure 允许留空端点（按 <账户>.blob.core.windows.net 推导）
             return "缺少端点 endpoint（任务字段：主机）"
         if not self.cfg.get("access_key") or not self.cfg.get("secret_key"):
             return "缺少 AccessKey / SecretKey（任务字段：用户名 / 密码）"
@@ -156,7 +160,7 @@ class ObjectStorageEngine(BackupEngine):
                 done_map = {}
 
         allow_partial = bool((self.extra or {}).get("os_allow_partial", False))
-        workers = max(1, int(self.cfg.get("workers") or 8))
+        workers = max(1, min(256, int(self.cfg.get("workers") or 8)))
         failures: list[str] = []
         entries_by_unit: dict[str, dict] = {}
         pending: list[str] = []
@@ -366,10 +370,56 @@ class ObjectStorageEngine(BackupEngine):
                 if latest_marker.get(item["key"]):
                     continue        # 最新状态是删除标记 ⇒ 该 key 视为已删除
                 views["%s@%s" % (item["key"], item["version_id"] or "null")] = item
-            return views, {k for k, v in latest_marker.items() if v}
+            return self._apply_filters(views), {
+                k for k, v in latest_marker.items() if v}
         for item in cli.iter_objects(bucket, prefix):
             views[item["key"]] = item
-        return views, set()
+        return self._apply_filters(views), set()
+
+    def _glob_list(self, *names) -> list:
+        """读取任务里的手写/逗号/换行分隔的 glob 列表。"""
+        out = []
+        for name in names:
+            val = self.cfg.get(name)
+            if not val:
+                continue
+            if isinstance(val, str):
+                items = val.replace(",", "\n").replace(";", "\n").split("\n")
+            else:
+                items = list(val)
+            for it in items:
+                it = str(it).strip()
+                if it:
+                    out.append(it)
+        return out
+
+    def _apply_filters(self, views: dict) -> dict:
+        """按 include/exclude glob 过滤对象清单（备份粒度控制）。
+
+        对标鼎甲「支持单个目录或文件、支持筛选指定或排除相关目录或文件」：
+        - ``include_globs``：为空表示全部；非空时只保留匹配的 key；
+        - ``exclude_globs``：优先于 include（命中即排除）。
+        版本键形如 ``key@versionId``，匹配前去掉版本后缀。
+        """
+        inc = self._glob_list("include_globs", "include_patterns")
+        exc = self._glob_list("exclude_globs", "exclude_patterns")
+        if not inc and not exc:
+            return views
+        import fnmatch
+
+        def _ok(key: str) -> bool:
+            base = key.split("@", 1)[0]
+            if exc and any(fnmatch.fnmatch(base, g) for g in exc):
+                return False
+            if inc and not any(fnmatch.fnmatch(base, g) for g in inc):
+                return False
+            return True
+
+        kept = {k: v for k, v in views.items() if _ok(k)}
+        self.logger.info("[%s] 对象筛选：%d → %d（include=%s exclude=%s）",
+                         self.task_name, len(views), len(kept),
+                         inc or "-", exc or "-")
+        return kept
 
     @staticmethod
     def _diff(prev: dict, current: dict, bt: BackupType) -> tuple[list, list]:
@@ -428,6 +478,33 @@ class ObjectStorageEngine(BackupEngine):
             self.logger.warning("[%s] 保存增量基准失败: %s", self.task_name, e)
 
     # ------------------------------------------------------------------ 恢复
+    @staticmethod
+    def _key_selected(key: str, patterns) -> bool:
+        """对象 key 是否命中选择条件：精确 / 目录前缀 / glob 三选一。
+
+        与文件通道 `only_paths` 语义一致，避免"对象恢复只能写死完整 key"。
+        """
+        import fnmatch as _fn
+
+        k = str(key or "").lstrip("/")
+        if not k:
+            return False
+        base = k.rsplit("/", 1)[-1]
+        parts = k.split("/")
+        ancestors = ["/".join(parts[:i]) for i in range(1, len(parts) + 1)]
+        for raw in patterns:
+            p = str(raw or "").strip().lstrip("/").strip("/")
+            if not p:
+                continue
+            if k == p or k.startswith(p + "/"):
+                return True
+            if _fn.fnmatch(k, p) or _fn.fnmatch(base, p):
+                return True
+            for anc in ancestors:
+                if anc != k and _fn.fnmatch(anc, p):
+                    return True
+        return False
+
     def restore(self, backup_path: str, **kwargs) -> BackupResult:
         started = time.time()
         if not backup_path or not os.path.exists(backup_path):
@@ -440,7 +517,8 @@ class ObjectStorageEngine(BackupEngine):
         target_prefix = cfg.get("restore_prefix") if prefix_opt is None else prefix_opt
         overwrite = str(kwargs.get("overwrite") or cfg.get("restore_overwrite")
                         or "if_newer")
-        workers = max(1, min(32, int(kwargs.get("workers") or cfg.get("workers") or 8)))
+        # 通道上限对齐鼎甲（最大 256）；实际并发还受客户端资源上限约束
+        workers = max(1, min(256, int(kwargs.get("workers") or cfg.get("workers") or 8)))
         if overwrite == "skip":
             overwrite = "never"
         if overwrite not in ("always", "if_newer", "never"):
@@ -451,8 +529,26 @@ class ObjectStorageEngine(BackupEngine):
         create_bucket = bool(kwargs.get("create_bucket",
                                         cfg.get("restore_create_bucket")))
         # 对象级细粒度恢复：传 keys 时只回放指定对象（业界称颗粒级恢复）
-        only_keys = kwargs.get("restore_keys") or kwargs.get("keys") or None
-        only = set(only_keys) if only_keys else None
+        # 对象级细粒度恢复：支持精确 key、**目录前缀**（`a/b` 取整棵子树）
+        # 与 glob（`报告/*/11月*`）。only_paths 来自恢复接口的统一字段，
+        # 与文件通道同名同义（多级目录场景最常用）。
+        only_keys = (kwargs.get("restore_keys") or kwargs.get("only_paths")
+                     or kwargs.get("keys") or None)
+        if isinstance(only_keys, str):
+            only_keys = [x.strip() for x in only_keys.replace("\n", ",")
+                         .split(",") if x.strip()]
+        # 注意：only_keys 可能为 None（整桶恢复）——不能直接迭代，否则
+        # 'NoneType' object is not iterable（实测整桶恢复直接 500）。
+        only = ([str(x).strip() for x in (only_keys or [])
+                 if str(x).strip()] or None)
+        # 对标鼎甲「恢复到非对象存储环境」：Linux/Unix 文件系统 / HDFS。
+        # 这两条通道不需要目标桶，必须在解析 S3 连接之前分流。
+        fs_target = str(kwargs.get("restore_to_fs") or "").strip()
+        if fs_target or kwargs.get("restore_to_hdfs"):
+            return self._restore_to_fs(
+                backup_path, fs_target, only=only, overwrite=overwrite,
+                target_host_info=kwargs.get("target_host_info") or None,
+                hdfs=bool(kwargs.get("restore_to_hdfs")))
         if not target_bucket:
             return BackupResult(False, BackupStatus.FAILED,
                                 message="未指定恢复目标桶")
@@ -504,7 +600,8 @@ class ObjectStorageEngine(BackupEngine):
 
                 tasks = []
                 for obj in man.get("objects") or []:
-                    if only is not None and obj.get("key") not in only:
+                    if only is not None and not self._key_selected(
+                            obj.get("key"), only):
                         continue
                     src = os.path.join(extract, obj.get("path") or "")
                     if not os.path.exists(src):
@@ -582,7 +679,12 @@ class ObjectStorageEngine(BackupEngine):
                             if exc.status != 404 and exc.code not in ("NoSuchKey", "NotFound", "NoSuchObject"):
                                 return "fail", key + ": " + str(exc)
                     try:
-                        cli.upload_file(target_bucket, key, src)
+                        # 大对象自动走分片上传（阈值/分片大小任务级可调，
+                        # 缺省 64MiB 阈值 / 16MiB 分片）
+                        cli.upload_file(
+                            target_bucket, key, src,
+                            multipart_threshold=self.cfg.get("multipart_threshold"),
+                            part_size=self.cfg.get("part_size"))
                         return "ok", key
                     except Exception as e:
                         return "fail", "%s: %s" % (key, str(e)[:200])
@@ -644,6 +746,229 @@ class ObjectStorageEngine(BackupEngine):
             detail_log="restore_prefix=%s, overwrite=%s, layers=%d" % (
                 target_prefix or "-", overwrite, len(chain)))
 
+    def _restore_to_fs(self, backup_path: str, target_dir: str,
+                       only: set = None, overwrite: str = "always",
+                       target_host_info: dict = None,
+                       hdfs: bool = False) -> BackupResult:
+        """把对象备份还原成普通文件树（恢复到 Linux/Unix 文件系统 / HDFS）。
+
+        对标鼎甲对象存储恢复的「恢复到非对象存储环境」：
+          - 对象 key → 相对路径（``key_to_relpath``，版本键带版本目录）；
+          - 逐对象按 manifest 的 sha256 **严格校验**（不只是存在性）；
+          - ``overwrite`` 支持 always / never / if_newer（按包内 last_modified）；
+          - 目标可在**远端主机**（SSH + tar 解包）或本机目录；
+          - ``hdfs=True`` 时改用目标机的 `hdfs dfs -put`（需 HDFS 客户端）。
+        """
+        import shutil as _shutil
+        import tempfile as _tf
+        started = time.time()
+        try:
+            chain = self._restore_chain(backup_path)
+        except Exception as e:  # noqa: BLE001
+            return BackupResult(False, BackupStatus.FAILED,
+                                message="解析恢复链失败: %s" % e)
+        local_root = _tf.mkdtemp(prefix=".objtofs_%s_" % self.task_id,
+                                 dir=self.storage_root or ".")
+        tree = os.path.join(local_root, "tree")
+        written = skipped = failed = 0
+        failures: list = []
+        try:
+            for level_path in chain:
+                extract = os.path.join(local_root, os.path.basename(level_path))
+                self._untar_to_dir(level_path, extract)
+                man_path = os.path.join(extract, _MANIFEST)
+                if not os.path.exists(man_path):
+                    raise osc.ObjectStoreError(
+                        "备份包缺少 manifest.json: %s" % level_path)
+                with open(man_path, encoding="utf-8") as f:
+                    man = json.load(f)
+                for obj in man.get("objects") or []:
+                    key = obj.get("key") or ""
+                    if only is not None and not self._key_selected(key, only):
+                        continue
+                    src = os.path.join(extract, obj.get("path") or "")
+                    if not os.path.exists(src):
+                        src = os.path.join(extract, osp.key_to_relpath(
+                            key, obj.get("version_id") or ""))
+                    if not os.path.isfile(src):
+                        failures.append("%s: 包内缺少对象数据" % key)
+                        failed += 1
+                        continue
+                    if obj.get("sha256") and (
+                            osc.ObjectStoreClient.sha256_file(src)
+                            != obj["sha256"]):
+                        failures.append("%s: 对象 SHA256 校验失败" % key)
+                        failed += 1
+                        continue
+                    # 恢复到文件系统必须用**原始 key** 做相对路径（保留中文与
+                    # 多级层级）。此前误用包内编码路径（百分号编码），中文目录
+                    # 变成 %E6%8A%A5...（2026-11-29 实测）。
+                    rel = osp.key_to_fs_path(key, obj.get("version_id") or "")
+                    dst = os.path.join(tree, rel)
+                    # 防路径穿越：结果必须仍在 tree 内
+                    try:
+                        if os.path.commonpath([os.path.abspath(tree),
+                                               os.path.abspath(dst)]) \
+                                != os.path.abspath(tree):
+                            failures.append("%s: 非法 key 路径" % key)
+                            failed += 1
+                            continue
+                    except ValueError:
+                        failures.append("%s: 非法 key 路径" % key)
+                        failed += 1
+                        continue
+                    if overwrite != "always" and os.path.exists(dst):
+                        if overwrite == "never":
+                            skipped += 1
+                            continue
+                        try:
+                            if os.path.getmtime(src) <= os.path.getmtime(dst):
+                                skipped += 1
+                                continue
+                        except OSError:
+                            pass
+                    os.makedirs(os.path.dirname(dst) or tree, exist_ok=True)
+                    _shutil.copy2(src, dst)
+                    written += 1
+            n_files = sum(len(f) for _r, _d, f in os.walk(tree))
+            if not hdfs and not target_host_info:
+                if not target_dir:
+                    return BackupResult(
+                        False, BackupStatus.FAILED,
+                        message="恢复到文件系统需要目标目录（本机路径或 SSH 主机）")
+                os.makedirs(target_dir, exist_ok=True)
+                for root, _dirs, files in os.walk(tree):
+                    for fn in files:
+                        rel = os.path.relpath(os.path.join(root, fn), tree)
+                        dst = os.path.join(target_dir, rel)
+                        os.makedirs(os.path.dirname(dst) or target_dir,
+                                    exist_ok=True)
+                        _shutil.copy2(os.path.join(root, fn), dst)
+                return BackupResult(
+                    True, BackupStatus.SUCCESS, simulated=False,
+                    duration_sec=round(time.time() - started, 2),
+                    size_bytes=sum(os.path.getsize(os.path.join(r, f))
+                                   for r, _d, fs in os.walk(target_dir)
+                                   for f in fs),
+                    message=("对象恢复到文件系统完成：%d 个文件 → %s"
+                             "（写入 %d，校验失败 %d，按策略跳过 %d）%s"
+                             % (n_files, target_dir, written, failed, skipped,
+                                ("；失败样例：" + "；".join(failures[:3]))
+                                if failures else "")))
+            return self._push_tree_remote(tree, target_dir, target_host_info,
+                                          hdfs, n_files, failures, skipped,
+                                          started)
+        except Exception as e:  # noqa: BLE001
+            return BackupResult(False, BackupStatus.FAILED,
+                                message="恢复到文件系统失败: %s" % str(e)[:300])
+        finally:
+            try:
+                _shutil.rmtree(local_root, ignore_errors=True)
+            except Exception:  # noqa: BLE001
+                pass
+
+    def _push_tree_remote(self, tree: str, target_dir: str, host_info: dict,
+                          hdfs: bool, n_files: int, failures: list,
+                          skipped: int, started: float) -> BackupResult:
+        """把组装好的文件树推送到远端主机解包，或推到 HDFS。"""
+        import shlex as _sh
+        import tarfile as _tf
+
+        from core import remote_dump
+        from core.engines.file import _ssh_exec_pipe
+
+        pkg = tree.rstrip("/") + ".tar.gz"
+        with _tf.open(pkg, "w:gz") as tar:
+            tar.add(tree, arcname=".")
+        # remote_dump._connect 需要 host_key（纳管主机键）；直连模式下按
+        # user@host:port 现构造，与 os_backup/api 的 _resolve_host 口径一致。
+        host = dict(host_info or {})
+        if not host.get("host_key"):
+            hostname = host.get("hostname") or host.get("host") or ""
+            if not hostname:
+                return BackupResult(False, BackupStatus.FAILED,
+                                    message="未提供目标主机（hostname/host 为空）")
+            host["hostname"] = hostname
+            user = host.get("username") or "root"
+            host["host_key"] = "%s@%s:%s" % (user, hostname,
+                                             int(host.get("port") or 22))
+            host.setdefault("auth_type", "password")
+        try:
+            client = remote_dump._connect(host)
+        except Exception as e:  # noqa: BLE001
+            return BackupResult(False, BackupStatus.FAILED,
+                                message="连接目标主机失败: %s" % str(e)[:200])
+        try:
+            stage, _warn = remote_dump.prepare_stage(
+                client, self.task, "obj_to_fs",
+                label="对象恢复到远端文件系统",
+                need_bytes=int(os.path.getsize(pkg) * 3))
+            remote_pkg = "%s/objtofs_%s.tar.gz" % (stage.rstrip("/"),
+                                                   self._timestamp())
+            remote_dump.sftp_put_resumable(client, pkg, remote_pkg,
+                                          label="对象树推送")
+            if hdfs:
+                tool = remote_dump.resolve_remote_tool(host, "hdfs") or ""
+                if not tool:
+                    return BackupResult(
+                        False, BackupStatus.FAILED,
+                        message=("目标主机没有 HDFS 客户端（hdfs 命令），"
+                                 "无法恢复到 HDFS；请安装 hadoop 客户端，"
+                                 "或改用文件系统恢复"))
+                out_dir = os.path.join(stage, "hdfs_tree")
+                cmd = ("mkdir -p {0} && tar xzf {1} -C {0} && "
+                       "{2} dfs -put -f {0}/* {3}").format(
+                           _sh.quote(out_dir), _sh.quote(remote_pkg),
+                           _sh.quote(tool),
+                           _sh.quote(target_dir or "/user/aidbm"))
+                out, _err, rc = _ssh_exec_pipe(
+                    client, remote_dump._wrap_login(cmd), timeout=7200)
+                txt = (out.decode("utf-8", "replace")
+                       if isinstance(out, bytes) else str(out or ""))
+                if rc != 0:
+                    return BackupResult(
+                        False, BackupStatus.FAILED,
+                        message="HDFS 恢复失败(rc=%s): %s" % (rc, txt[-300:]))
+                return BackupResult(
+                    True, BackupStatus.SUCCESS, simulated=False,
+                    duration_sec=round(time.time() - started, 2),
+                    message="对象已恢复到 HDFS：%s（%d 个文件）"
+                            % (target_dir or "/user/aidbm", n_files))
+            out, _err, rc = _ssh_exec_pipe(
+                client, remote_dump._wrap_login(
+                    "mkdir -p {0} && tar xzf {1} -C {0} && "
+                    "find {0} -type f | wc -l".format(
+                        _sh.quote(target_dir or "/tmp/aidbm_obj_restore"),
+                        _sh.quote(remote_pkg))), timeout=7200)
+            txt = (out.decode("utf-8", "replace")
+                   if isinstance(out, bytes) else str(out or ""))
+            if rc != 0:
+                return BackupResult(False, BackupStatus.FAILED,
+                                    message="远端解包失败(rc=%s): %s"
+                                            % (rc, txt[-300:]))
+            try:
+                _ssh_exec_pipe(client, remote_dump._wrap_login(
+                    "rm -f " + _sh.quote(remote_pkg)), timeout=60)
+            except Exception:  # noqa: BLE001
+                pass
+            return BackupResult(
+                True, BackupStatus.SUCCESS, simulated=False,
+                duration_sec=round(time.time() - started, 2),
+                message=("对象恢复到远端文件系统完成：%d 个文件 → %s"
+                         "（校验失败 %d，跳过 %d）%s"
+                         % (n_files, target_dir, len(failures), skipped,
+                            ("；失败样例：" + "；".join(failures[:3]))
+                            if failures else "")))
+        finally:
+            try:
+                client.close()
+            except Exception:  # noqa: BLE001
+                pass
+            try:
+                os.unlink(pkg)
+            except OSError:
+                pass
+
     def _restore_chain(self, backup_path: str) -> list[str]:
         """按 parent 指针回溯出 full → … → 目标增量 的回放顺序。"""
         out, cur, seen = [], backup_path, set()
@@ -671,6 +996,128 @@ class ObjectStorageEngine(BackupEngine):
             cur = nxt
         out.reverse()
         return out
+
+    # --------------------------------------------------------------- 合成备份
+    def synthesize(self, record_id: int, keep_chain: bool = True) -> BackupResult:
+        """把 full + 增量链固化成新的全量基线包。
+
+        返回 ``BackupResult``，成功时 ``backup_path`` 指向新包，并在
+        ``message`` 里写清「合并了几层、多少对象、省了多少恢复步骤」。
+        """
+        import hashlib as _hl
+        import tempfile as _tf
+
+        row = models.get_record(record_id)
+        if not row:
+            return BackupResult(False, BackupStatus.FAILED,
+                                message="记录不存在: %s" % record_id)
+        cur_path = row.get("backup_path") or ""
+        if not cur_path or not os.path.isfile(cur_path):
+            return BackupResult(False, BackupStatus.FAILED,
+                                message="产物不存在: %s" % cur_path)
+        started = time.time()
+        try:
+            chain = self._restore_chain(cur_path)
+        except Exception as e:  # noqa: BLE001
+            return BackupResult(False, BackupStatus.FAILED,
+                                message="解析增量链失败: %s" % str(e)[:200])
+        if len(chain) <= 1:
+            return BackupResult(
+                True, BackupStatus.SUCCESS, backup_path=cur_path,
+                size_bytes=os.path.getsize(cur_path), simulated=False,
+                message=("该备份已是单层全量（链长 1），无需合成；"
+                         "直接以它为基线即可"))
+        stage = _tf.mkdtemp(prefix=".objsyn_%s_" % self.task_id,
+                            dir=self.storage_root or ".")
+        merged = {}          # key -> {path,size,sha256,version_id,last_modified,level}
+        layers = []
+        try:
+            for lv, pkg in enumerate(chain, 1):
+                with tarfile.open(pkg, "r:*") as tar:
+                    mname = next((m.name for m in tar.getmembers()
+                                  if os.path.basename(m.name) == _MANIFEST), "")
+                    if not mname:
+                        return BackupResult(False, BackupStatus.FAILED,
+                                            message="第 %d 层缺少 %s: %s"
+                                                    % (lv, _MANIFEST, pkg))
+                    man = json.loads(tar.extractfile(mname).read().decode("utf-8"))
+                    layers.append({"level": lv, "type": man.get("type"),
+                                   "objects": len(man.get("objects") or []),
+                                   "deleted": len(man.get("deleted") or [])})
+                    # 删除标记先应用（后层优先）
+                    for k in (man.get("deleted") or []):
+                        merged.pop(k, None)
+                    for obj in (man.get("objects") or []):
+                        key = str(obj.get("key") or "")
+                        if not key:
+                            continue
+                        src_rel = obj.get("path") or ""
+                        member = next((m.name for m in tar.getmembers()
+                                       if m.name == src_rel
+                                       or m.name.endswith("/" + src_rel)
+                                       or os.path.basename(m.name) == os.path.basename(src_rel)), "")
+                        if not member:
+                            # 对象在包里找不到 → 不能合成（否则会造出缺数据的基线）
+                            return BackupResult(
+                                False, BackupStatus.FAILED,
+                                message="第 %d 层缺少对象数据 %s（无法合成完整基线）"
+                                        % (lv, key))
+                        dst = os.path.join(stage, "data", member.lstrip("./"))
+                        os.makedirs(os.path.dirname(dst) or stage, exist_ok=True)
+                        with tar.extractfile(member) as src_f, open(dst, "wb") as out_f:
+                            import shutil as _sh
+                            _sh.copyfileobj(src_f, out_f, 4 * 1024 * 1024)
+                        merged[key] = {"key": key, "path": member.lstrip("./"),
+                                       "size": int(obj.get("size") or
+                                                   os.path.getsize(dst)),
+                                       "sha256": obj.get("sha256") or "",
+                                       "version_id": obj.get("version_id") or "",
+                                       "last_modified": obj.get("last_modified") or "",
+                                       "from_level": lv}
+            objs = sorted(merged.values(), key=lambda x: x["key"])
+            total = sum(int(o["size"] or 0) for o in objs)
+            man_new = {
+                "type": "synthetic_full",
+                "created_at": db.now_iso(),
+                "synthesized_from": [os.path.basename(x) for x in chain],
+                "layers": layers,
+                "objects": objs,
+                "total_objects": len(objs),
+                "total_bytes": total,
+            }
+            man_path = os.path.join(stage, _MANIFEST)
+            with open(man_path, "w", encoding="utf-8") as f:
+                json.dump(man_new, f, ensure_ascii=False)
+            out_dir = self._output_dir()
+            os.makedirs(out_dir, exist_ok=True)
+            pkg_out = os.path.join(out_dir, "obj_synthetic_%s.tar.gz" % self._timestamp())
+            with tarfile.open(pkg_out, "w:gz") as tar:
+                tar.add(man_path, arcname=_MANIFEST)
+                tar.add(os.path.join(stage, "data"), arcname="objects")
+            size = os.path.getsize(pkg_out)
+            new_id = models.create_record({
+                "task_id": self.task_id, "db_type": self.db_type,
+                "backup_type": "full", "backup_mode": self.task.get("backup_mode") or "logical",
+                "status": "success", "backup_path": pkg_out, "size_bytes": size,
+                "started_at": db.now_iso(), "finished_at": db.now_iso(),
+                "checksum": _hl.sha256(open(pkg_out, "rb").read()).hexdigest(),
+                "message": ("合成全量（%d 层 → 1 层，%d 个对象）"
+                            % (len(chain), len(objs))),
+            })
+            return BackupResult(
+                True, BackupStatus.SUCCESS, backup_path=pkg_out, size_bytes=size,
+                duration_sec=round(time.time() - started, 2), simulated=False,
+                message=("对象存储合成备份完成：%d 层固化为 1 个新基线，"
+                         "%d 个对象 / %d 字节；记录 序号 %s；后续增量可直接挂到该基线"
+                         "（恢复不再回放历史链）"
+                         % (len(chain), len(objs), total, new_id)))
+        except Exception as e:  # noqa: BLE001
+            self.logger.exception("[%s] 对象存储合成失败", self.task_name)
+            return BackupResult(False, BackupStatus.FAILED,
+                                message="合成失败: %s" % str(e)[:300])
+        finally:
+            import shutil as _sh2
+            _sh2.rmtree(stage, ignore_errors=True)
 
     # ------------------------------------------------------------------ 校验
     def verify_record(self, record: dict, options: dict = None) -> BackupResult:

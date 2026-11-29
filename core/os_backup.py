@@ -11,6 +11,7 @@ agent and never extracts an archive outside the requested destination.
 """
 from __future__ import annotations
 import hashlib,json,os,re,shutil,tarfile,tempfile,subprocess,threading,time
+import shlex
 from pathlib import Path
 from core import db
 import config
@@ -44,11 +45,20 @@ def _merged_excludes(user_excludes=None):
 def _root():
     return Path(getattr(config,"BACKUP_ROOT","backups"))/"os_backups"
 
+def _norm_member(name):
+    """归档成员名归一：Windows 的 tar.exe 产出 `./x`（反斜杠也可能出现），
+    Linux 走 --transform 产出 `files/x`。先归一再做安全检查/清单记录。"""
+    p=str(name or "").replace("\\","/")
+    while p.startswith("./"):
+        p=p[2:]
+    return p
+
 def _safe_rel(name):
-    p=Path(name)
-    if p.is_absolute() or ".." in p.parts or name.startswith(("./","../")):
-        raise ValueError("归档包含不安全路径: "+name)
-    return name
+    raw=_norm_member(name)
+    p=Path(raw)
+    if p.is_absolute() or ".." in p.parts or raw.startswith(("./","../")):
+        raise ValueError("归档包含不安全路径: "+str(name))
+    return raw
 
 def _sha(path):
     h=hashlib.sha256()
@@ -65,7 +75,8 @@ def init_schema(conn):
     for col,typ in (("started_at","TEXT DEFAULT ''"),("duration_sec","REAL DEFAULT 0"),
                     ("kind","TEXT DEFAULT 'backup'"),("progress_files","INTEGER DEFAULT 0"),
                     ("progress_bytes","INTEGER DEFAULT 0"),("target_root","TEXT DEFAULT ''"),
-                    ("error_detail","TEXT DEFAULT ''"),("host_key","TEXT DEFAULT ''")):
+                    ("error_detail","TEXT DEFAULT ''"),("host_key","TEXT DEFAULT ''"),
+                    ("platform","TEXT DEFAULT ''")):
         try: conn.execute("ALTER TABLE os_backup_records ADD COLUMN %s %s"%(col,typ))
         except Exception: pass
     conn.execute("CREATE INDEX IF NOT EXISTS idx_os_backup_time ON os_backup_records(created_at)")
@@ -243,12 +254,12 @@ def create_backup(source_root,label="",excludes=None,progress_cb=None,record_id=
         payload=(str(dest),dest.stat().st_size,len(files),checksum,manifest["created_at"],started_at,finished_at,duration,
                  "操作系统备份完成",json.dumps(manifest,ensure_ascii=False))
         if record_id:
-            db.execute("UPDATE os_backup_records SET status='success',archive_path=?,size_bytes=?,file_count=?,checksum=?,created_at=?,started_at=?,finished_at=?,duration_sec=?,message=?,manifest_json=?,progress_files=?,progress_bytes=? WHERE id=?",
+            db.execute("UPDATE os_backup_records SET status='success',archive_path=?,size_bytes=?,file_count=?,checksum=?,created_at=?,started_at=?,finished_at=?,duration_sec=?,message=?,manifest_json=?,progress_files=?,progress_bytes=?,platform='linux' WHERE id=?",
                        payload+(len(files),total,record_id))
             rid=record_id
         else:
-            rid=db.execute("INSERT INTO os_backup_records(label,source_root,archive_path,status,size_bytes,file_count,checksum,created_at,started_at,finished_at,duration_sec,message,manifest_json,kind,progress_files,progress_bytes) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-              (label.strip() or "os",str(source),str(dest),"success",dest.stat().st_size,len(files),checksum,manifest["created_at"],started_at,finished_at,duration,"操作系统备份完成",json.dumps(manifest,ensure_ascii=False),"backup",len(files),total))
+            rid=db.execute("INSERT INTO os_backup_records(label,source_root,archive_path,status,size_bytes,file_count,checksum,created_at,started_at,finished_at,duration_sec,message,manifest_json,kind,progress_files,progress_bytes,platform) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+              (label.strip() or "os",str(source),str(dest),"success",dest.stat().st_size,len(files),checksum,manifest["created_at"],started_at,finished_at,duration,"操作系统备份完成",json.dumps(manifest,ensure_ascii=False),"backup",len(files),total,"linux"))
         return {"id":rid,"status":"success","archive_path":str(dest),"checksum":checksum,"file_count":len(files),"size_bytes":dest.stat().st_size,"manifest":manifest}
     except Exception as exc:
         try: os.unlink(tmp)
@@ -278,7 +289,136 @@ def _load_archive(path,manifest=None):
     if manifest.get("format") not in ("aidbm-os-v1","aidbm-os-v2"): raise ValueError("不支持的操作系统备份格式")
     return path,manifest
 
+def _block_job_id(archive_path):
+    """``block://job/12`` → 12（块级作业不是单个 tar 文件）。"""
+    sp = str(archive_path or "").strip()
+    if not sp.startswith("block://job/"):
+        return 0
+    try:
+        return int(sp.rsplit("/", 1)[-1])
+    except ValueError:
+        return 0
+
+
+def restore_win_to_linux(archive_path,target_root,host=None,opts=None,
+                         progress_cb=None):
+    """Windows 备份集 → Linux 目标（跨 OS 迁移，信创场景）。
+
+    - 本机目标：直接按 win2linux 规则映射解包；
+    - 远端目标（纳管 Linux 主机）：先在本机映射解包到暂存 → 打包推送 →
+      目标机解包（避免在目标机还要装 tar/处理编码差异）。
+    真实回报：改名的数量、跳过项、路径映射样例。
+    """
+    from core import win2linux
+
+    target=str(target_root or "").strip()
+    if not target:
+        raise ValueError("恢复目标目录不能为空")
+    if not os.path.isfile(archive_path):
+        raise ValueError("归档不存在：%s"%archive_path)
+    if not host:
+        res=win2linux.extract_cross_os(archive_path,target,opts=opts,
+                                       progress=progress_cb)
+        if not res.get("ok"):
+            raise RuntimeError(res.get("message") or "跨 OS 解包失败")
+        return {"status":"success","archive":archive_path,"target_root":target,
+                "engine":"win2linux","file_count":int(res["files"]),
+                "total_bytes":int(res["bytes"]),"renamed":int(res["renamed"]),
+                "skipped":int(res["skipped"]),"platform":"windows→linux",
+                "mappings":res.get("mappings") or [],
+                "message":res.get("message") or ""}
+    # 远端 Linux：本机映射 → tar → 推送 → 解包
+    import shutil as _sh
+    import tarfile as _tf
+    import tempfile as _tfp
+
+    from core import remote_dump
+    stage_home=_tfp.mkdtemp(prefix=".win2linux_",dir=os.path.dirname(archive_path) or ".")
+    try:
+        res=win2linux.extract_cross_os(archive_path,stage_home,opts=opts,
+                                       progress=progress_cb)
+        if not res.get("ok"):
+            raise RuntimeError(res.get("message") or "跨 OS 解包失败")
+        pkg=stage_home+".tar.gz"
+        with _tf.open(pkg,"w:gz") as tar:
+            tar.add(stage_home,arcname=".")
+        hi=dict(host or {})
+        if not hi.get("host_key"):
+            hi["host_key"]="%s@%s:%s"%(hi.get("username") or "root",
+                                       hi.get("hostname") or hi.get("host") or "",
+                                       int(hi.get("port") or 22))
+        client=remote_dump._connect(hi)
+        try:
+            remote_dump.prepare_stage(client,{"id":0}, "win2linux",
+                                      label="跨 OS 迁移上传",
+                                      need_bytes=os.path.getsize(pkg)*3)
+            up="/tmp/aidbm_win2linux_%d.tar.gz"%int(time.time())
+            remote_dump.sftp_put_resumable(client,pkg,up,label="跨 OS 迁移上传")
+            from core.engines.file import _ssh_exec_pipe
+            cmd="mkdir -p %s && tar xzf %s -C %s && find %s -type f | wc -l"%(
+                shlex.quote(target),shlex.quote(up),shlex.quote(target),
+                shlex.quote(target))
+            out,err,rc=_ssh_exec_pipe(client,cmd,timeout=7200)
+            txt=(out.decode("utf-8","replace") if isinstance(out,bytes) else str(out or ""))
+            try:
+                _ssh_exec_pipe(client,"rm -f "+shlex.quote(up),timeout=60)
+            except Exception:  # noqa: BLE001
+                pass
+            if rc!=0:
+                raise RuntimeError("目标机解包失败(rc=%s)：%s"%(rc,txt[-300:]))
+            return {"status":"success","archive":archive_path,
+                    "target_root":target,"engine":"win2linux(remote)",
+                    "file_count":int(res["files"]),
+                    "total_bytes":int(res["bytes"]),
+                    "renamed":int(res["renamed"]),
+                    "skipped":int(res["skipped"]),
+                    "platform":"windows→linux",
+                    "mappings":res.get("mappings") or [],
+                    "message":("Windows 备份已迁移到 Linux 主机 %s 的 %s：%d 个文件"
+                               %(hi.get("host_key"),target,int(res["files"])))}
+        finally:
+            try:
+                client.close()
+            except Exception:  # noqa: BLE001
+                pass
+    finally:
+        _sh.rmtree(stage_home,ignore_errors=True)
+        try:
+            os.unlink(stage_home+".tar.gz")
+        except OSError:
+            pass
+
+
 def restore_backup(archive_path,target_root,dry_run=True,confirm=False,progress_cb=None,manifest=None):
+    # 块级作业：按清单逐成员恢复，sha256 逐块校验（不是解 tar）
+    job_id = _block_job_id(archive_path)
+    if job_id:
+        from core import block_backup as _bb
+        if dry_run:
+            job = _bb.get_job(job_id) or {}
+            members = job.get("members") or []
+            return {"status": "planned", "archive": archive_path,
+                    "target_root": str(target_root),
+                    "file_count": len(members),
+                    "total_bytes": int(job.get("total_bytes") or 0),
+                    "engine": "cdc-block",
+                    "members": [{"path": m.get("rel"),
+                                 "size_bytes": m.get("size"),
+                                 "sha256": m.get("sha256")} for m in members]}
+        if not confirm:
+            raise ValueError("实际恢复必须显式 confirm=true")
+        res = _bb.restore(job_id, target_root=str(target_root), verify=True)
+        if not res.get("ok"):
+            raise RuntimeError(res.get("message") or "块级恢复失败")
+        return {"status": "success", "archive": archive_path,
+                "target_root": str(target_root), "engine": "cdc-block",
+                "file_count": int(res.get("restored") or 0),
+                "total_bytes": sum(int(f.get("bytes") or 0)
+                                   for f in (res.get("files") or [])),
+                "checks": [{"path": f.get("rel"), "status": "passed",
+                            "size_bytes": f.get("bytes")} for f in res.get("files") or []],
+                "message": res.get("message")}
+
     path,manifest=_load_archive(archive_path,manifest)
     target=Path(target_root).expanduser().resolve()
     if not dry_run and not confirm: raise ValueError("实际恢复必须显式 confirm=true")
@@ -332,10 +472,10 @@ def restore_backup(archive_path,target_root,dry_run=True,confirm=False,progress_
         shutil.rmtree(stage,ignore_errors=True);raise
 
 def list_records(limit=100):
-    return db.query("SELECT id,kind,label,source_root,archive_path,status,size_bytes,file_count,checksum,created_at,started_at,finished_at,duration_sec,message,target_root,error_detail,progress_files,progress_bytes,host_key FROM os_backup_records ORDER BY id DESC LIMIT ?",(max(1,min(500,int(limit))),))
+    return db.query("SELECT id,kind,label,source_root,archive_path,status,size_bytes,file_count,checksum,created_at,started_at,finished_at,duration_sec,message,target_root,error_detail,progress_files,progress_bytes,host_key,platform FROM os_backup_records ORDER BY id DESC LIMIT ?",(max(1,min(500,int(limit))),))
 
 def get_record(record_id):
-    return db.query_one("SELECT id,kind,label,source_root,archive_path,status,size_bytes,file_count,checksum,created_at,started_at,finished_at,duration_sec,message,target_root,error_detail,progress_files,progress_bytes,host_key,manifest_json FROM os_backup_records WHERE id=?",(int(record_id),))
+    return db.query_one("SELECT id,kind,label,source_root,archive_path,status,size_bytes,file_count,checksum,created_at,started_at,finished_at,duration_sec,message,target_root,error_detail,progress_files,progress_bytes,host_key,platform,manifest_json FROM os_backup_records WHERE id=?",(int(record_id),))
 
 def find_by_archive(archive_path):
     """按归档路径反查记录（远程归档不含 manifest.json，清单保存在记录里）。"""
@@ -353,11 +493,27 @@ def record_manifest(archive_path):
     return None
 
 def _archive_manifest(path):
+    """平台侧扫描归档生成清单（Linux 远端/ Windows 远端共用）。
+
+    Linux 通道的成员是 `files/x`（tar --transform），Windows 的 tar.exe 没有
+    等价 transform，成员是 `./x`；统一用 _norm_member 归一后再记 path，
+    这样清单与恢复口径一致，不因来源平台不同而不同。
+    """
     files=[];total=0
     with tarfile.open(path,"r:*") as tf:
-        members=[m for m in tf.getmembers() if m.name.startswith("files/") and m.isfile()]
-        for m in members:
-            rel=_safe_rel(m.name[6:]);src=tf.extractfile(m);h=hashlib.sha256()
+        all_members=[m for m in tf.getmembers() if m.isfile()]
+        # 只有平台自带格式（成员带 files/ 前缀）才在根上放 manifest.json；
+        # Windows 远端归档没有它，所以不能无条件丢弃同名成员（可能是用户文件）。
+        own_format=any(_norm_member(m.name).startswith("files/") for m in all_members)
+        members=[]
+        for m in all_members:
+            rel=_norm_member(m.name)
+            if rel.startswith("files/"): rel=rel[len("files/"):]
+            if not rel: continue
+            if own_format and rel.lower()=="manifest.json": continue
+            members.append((m,rel))
+        for m,rel in members:
+            rel=_safe_rel(rel);src=tf.extractfile(m);h=hashlib.sha256()
             while src:
                 block=src.read(1024*1024)
                 if not block: break
@@ -418,7 +574,9 @@ def _build_remote_tar_args(remote,source,source_is_file,excludes,flavor):
         args+=["--numeric-owner","--xattrs","--acls","-L","--progress"]
     else:
         args+=["--numeric-owner"]
-    args+=["-czf",remote]
+    # remote="-" → 输出到 stdout（流式直采）；此时必须是**未压缩**裸 tar，
+    # 否则无法从中间 tail 续传（压缩交给去重池按块做）
+    args += ["-cf", "-"] if str(remote) == "-" else ["-czf", remote]
     for item in excludes:
         raw=str(item).strip()
         if raw.startswith("/"): raw=raw[1:]
@@ -462,18 +620,19 @@ def _exec_remote_tar(host,args,timeout):
         break
     return result,notes
 
-def _register_archive(path,label,source_root,manifest=None,record_id=None,host_key=""):
+def _register_archive(path,label,source_root,manifest=None,record_id=None,host_key="",platform=""):
     started_at=db.now_iso();started_ts=time.time()
     path=Path(path);manifest=manifest or _archive_manifest(path)
     manifest["source_root"]=str(source_root);checksum=_sha(path)
+    plat=str(platform or manifest.get("platform") or ("windows" if host_key else "")) or ""
     finished_at=db.now_iso();duration=round(time.time()-started_ts,3)
     if record_id:
         rid=record_id
-        db.execute("UPDATE os_backup_records SET archive_path=?,status=?,size_bytes=?,file_count=?,checksum=?,created_at=?,started_at=?,finished_at=?,duration_sec=?,message=?,manifest_json=?,progress_files=?,progress_bytes=?,host_key=? WHERE id=?",
-          (str(path),"success",path.stat().st_size,manifest["file_count"],checksum,manifest["created_at"],started_at,finished_at,duration,"远程操作系统备份完成",json.dumps(manifest,ensure_ascii=False),manifest["file_count"],manifest["total_bytes"],str(host_key or ""),record_id))
+        db.execute("UPDATE os_backup_records SET archive_path=?,status=?,size_bytes=?,file_count=?,checksum=?,created_at=?,started_at=?,finished_at=?,duration_sec=?,message=?,manifest_json=?,progress_files=?,progress_bytes=?,host_key=?,platform=? WHERE id=?",
+          (str(path),"success",path.stat().st_size,manifest["file_count"],checksum,manifest["created_at"],started_at,finished_at,duration,"远程操作系统备份完成",json.dumps(manifest,ensure_ascii=False),manifest["file_count"],manifest["total_bytes"],str(host_key or ""),plat,record_id))
     else:
-        rid=db.execute("INSERT INTO os_backup_records(label,source_root,archive_path,status,size_bytes,file_count,checksum,created_at,started_at,finished_at,duration_sec,message,manifest_json,kind,progress_files,progress_bytes,host_key) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
-          (label or "os",str(source_root),str(path),"success",path.stat().st_size,manifest["file_count"],checksum,manifest["created_at"],started_at,finished_at,duration,"远程操作系统备份完成",json.dumps(manifest,ensure_ascii=False),"backup",manifest["file_count"],manifest["total_bytes"],str(host_key or "")))
+        rid=db.execute("INSERT INTO os_backup_records(label,source_root,archive_path,status,size_bytes,file_count,checksum,created_at,started_at,finished_at,duration_sec,message,manifest_json,kind,progress_files,progress_bytes,host_key,platform) VALUES(?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+          (label or "os",str(source_root),str(path),"success",path.stat().st_size,manifest["file_count"],checksum,manifest["created_at"],started_at,finished_at,duration,"远程操作系统备份完成",json.dumps(manifest,ensure_ascii=False),"backup",manifest["file_count"],manifest["total_bytes"],str(host_key or ""),plat))
     return {"id":rid,"status":"success","archive_path":str(path),"checksum":checksum,
             "file_count":manifest["file_count"],"size_bytes":path.stat().st_size,"manifest":manifest}
 
@@ -484,57 +643,439 @@ def create_remote_backup(host,source_root,label="",excludes=None,progress_cb=Non
     from core import remote_dump
     host=dict(host or {});source=str(source_root or "").strip()
     if not source or not source.startswith("/"): raise ValueError("远程源路径必须是绝对路径")
-    name="aidbm-os-"+uuid.uuid4().hex+".tar.gz";remote="/tmp/"+name
+    # 2026-11-27 流式直采：远端 tar 直接出 stdout，平台边收边写（可同时切块入池）。
+    # 旧实现先在客户机 /tmp 落完整 tar.gz 再 SFTP 拉回——大目录会把被保护主机
+    # 磁盘打满，正是用户反馈的痛点。
+    from core.engines.file import _ssh_exec_pipe_to_file
+    from core import stream_pool as _sp, stream_resume as _sres
+    name="aidbm-os-"+uuid.uuid4().hex+".tar"
     local_root=_root();local_root.mkdir(parents=True,exist_ok=True);local=local_root/name
-    source_is_file=False
     probe=remote_dump.remote_exec_capture(host,"test -f "+shlex.quote(source)+" && echo FILE || echo DIR",timeout=30)
     source_is_file=(probe.get("returncode")==0 and probe.get("stdout","").strip()=="FILE")
-    # 目录模式：成员 "." 配 transform 把 "./xxx" 改写成 "files/xxx"，
-    # 与本机归档的 "files/<相对源路径>" 口径完全一致（清单与成员一一对应）。
-    # 不能省略 "."：tar 会报 "Cowardly refusing to create an empty archive"（真机实测）。
+    # 目录模式：成员 "." 配 transform 把 "./xxx" 改写成 "files/xxx"，与清单口径一致。
     flavor=_probe_tar_flavor(host)
-    args=_build_remote_tar_args(remote,source,source_is_file,_merged_excludes(excludes),flavor)
-    result,deg_notes=_exec_remote_tar(host,args,timeout=7200)
-    if result.get("returncode")!=0:
-        err=(result.get("stderr") or result.get("stdout") or "")
-        err="\n".join(l for l in err.splitlines() if "os-hb" not in l)   # 滤 checkpoint 心跳行
-        msg="远程 OS 归档失败: "+err[-800:]
-        low=err.lower()
-        if ("超时" in err) or ("timeout" in low) or ("空闲" in err):
-            msg+=("；命令长时间无输出/超时的常见原因：备份源含阻塞文件（网络挂载、"
-                  "FIFO、设备节点）或数据量超出预期，请检查目标机挂载点、"
-                  "缩小保护范围后重试（/proc /sys /dev /run 等伪文件系统已强制排除）")
-        if deg_notes: msg+="（"+"；".join(deg_notes)+"）"
-        raise ValueError(msg)
-    if deg_notes:
+    args=_build_remote_tar_args("-",source,source_is_file,_merged_excludes(excludes),flavor)
+    cmd=" ".join(shlex.quote(a) for a in args)
+    task_stub={"id":record_id or 0,"name":(label or source)[:40],"db_type":"os"}
+    fp=_sres.source_fingerprint([host.get("host_key") or "",source,cmd])
+    st=_sres.load(task_stub,"full",fp)
+    tee,_pname=_sp.pool_tee_for_task(task_stub,{"stream_to_pool":1},local.name)
+    offset=0
+    if tee is not None and st and tee.snap_id:
         try:
-            db.execute("UPDATE os_backup_records SET message=? WHERE id=?",
-                       ("；".join(deg_notes),record_id)) if record_id else None
-        except Exception: pass
-    client=None
+            _live=tee.backend._repo().load_partial(tee.snap_id) or {}
+            offset=int(_live.get("total") or st.get("offset") or 0)
+        except Exception:
+            offset=int(st.get("offset") or 0)
+    client=remote_dump._connect(host)
+
+    def _save_resume():
+        if tee is None or not tee.snap_id:
+            return
+        try:
+            _p=tee.backend._repo().load_partial(tee.snap_id) or {}
+            _off=int(_p.get("total") or 0)
+            if _off>0:
+                _sres.save(task_stub,"full",snap_id=tee.snap_id,offset=_off,
+                           object_key=tee.object_key,fingerprint=fp)
+        except Exception:
+            pass
+
     try:
-        client=remote_dump._connect(host)
-        pulled=remote_dump.sftp_pull_resumable(client,remote,str(local),
-          task={"id":0,"extra_options":{"transfer_resume":True,"transfer_retry_max":3}},
-          host_key=host.get("host_key") or "",db_type="os",label=label or source)
-        if int(pulled.get("size") or 0)<=0: raise ValueError("远程 OS 归档为空")
+        r=_ssh_exec_pipe_to_file(client,cmd,str(local),timeout=7200,resume=False,
+                                 tee_writer=tee,
+                                 append_from=(offset if (st and offset) else None),
+                                 label=label or source)
+        rc=int(r.get("rc") or 0)
+        err="\n".join(l for l in str(r.get("err") or "").splitlines() if "os-hb" not in l)
+        if rc!=0:
+            _save_resume()
+            if tee is not None:
+                try: tee.abort()
+                except Exception: pass
+            msg="远程 OS 归档失败: "+(err[-800:] or ("tar rc=%s"%rc))
+            low=msg.lower()
+            if ("超时" in msg) or ("timeout" in low) or ("空闲" in msg):
+                msg+=("；命令长时间无输出/超时的常见原因：备份源含阻塞文件（网络挂载、"
+                      "FIFO、设备节点）或数据量超出预期，请检查目标机挂载点、"
+                      "缩小保护范围后重试（/proc /sys /dev /run 等伪文件系统已强制排除）")
+            raise ValueError(msg)
+        if int(r.get("written") or 0)<=0: raise ValueError("远程 OS 归档为空")
+        if tee is not None:
+            snap=tee.finish()
+            _sres.clear(task_stub,"full")
+            # 续传是"两段流拼一个快照"，必须校验拼接结果与本地产物一致
+            if st and local.is_file():
+                _tmp=str(local)+".resume-verify"
+                try:
+                    tee.backend._repo().materialize(snap["id"],_tmp)
+                    if db.sha256_file(_tmp)!=db.sha256_file(str(local)):
+                        raise ValueError("OS 归档断点续传校验失败，已作废（下次整趟重传）")
+                finally:
+                    try:
+                        if os.path.exists(_tmp): os.unlink(_tmp)
+                    except Exception: pass
         if record_id:
             db.execute("UPDATE os_backup_records SET message=?,progress_bytes=? WHERE id=?",
-                       ("远程 OS 归档已拉回，正在生成清单",int(pulled.get("size") or 0),record_id))
+                       ("远程 OS 流式归档完成，正在生成清单",int(local.stat().st_size),record_id))
         manifest=_archive_manifest(local)
         manifest["system_metadata"]=_remote_metadata(host)
         manifest["scope"]="full_system" if source=="/" else "directory"
-        out=_register_archive(local,label or source,source,
-                              manifest=manifest,record_id=record_id,
-                              host_key=host.get("host_key") or host.get("hostname") or "")
-        return out
+        return _register_archive(local,label or source,source,
+                                 manifest=manifest,record_id=record_id,platform="linux",
+                                 host_key=host.get("host_key") or host.get("hostname") or "")
+    except BaseException:
+        _save_resume()
+        if tee is not None:
+            try: tee.abort()
+            except Exception: pass
+        raise
+    finally:
+        try: client.close()
+        except Exception: pass
+
+# ----------------- 远端 Windows（OpenSSH + 系统自带 tar.exe） -----------------
+# 现场形态：Windows 主机纳管成功，但 OS 备份报
+#   「远程 OS 归档失败: 'bash' ...」（GBK 乱码）
+# 根因不是 SSH 通道不行，而是命令按 Linux 组装：`bash -lc` 在 cmd.exe 上
+# 根本不存在。Windows 侧没有 bash/sha256sum/tar --transform，但有系统自带
+# 组件：OpenSSH Server + bsdtar（Win10 1803+/Server 2019+ 的
+# C:\Windows\System32\tar.exe）。本通道按 cmd 语义组装命令、按 Windows 路径
+# 校验源、按 GBK 兜底解码报错——客户端仍然零安装。
+
+# 默认排除：分页/休眠文件、回收站、卷影信息等「必然不值得备份且经常被占用」
+# 的对象。bsdtar 的 --exclude 按路径分量匹配，写裸名即可命中任意层级。
+_WIN_DEFAULT_EXCLUDES=("System Volume Information","$Recycle.Bin","pagefile.sys",
+                       "hiberfil.sys","swapfile.sys","DumpStack.log.tmp",
+                       "$WinREAgent","config.msi","swapfile.sys")
+
+_WIN_PATH_RE=re.compile(r"^(?:[A-Za-z]:[\\/]|\\\\)")
+
+def _host_is_windows(host,source=None):
+    """主机是否 Windows。
+
+    判定顺序：显式 os_type → 备份源路径形态（`D:\\` / UNC 只可能是 Windows）
+    → ssh_hosts 表里的 os_type。
+    第二条很关键：「其他机器」直连模式下用户只填 IP/账号，没有 os_type；
+    若按 Linux 处理会立刻报「备份源必须是绝对路径」，等于没修。
+    """
+    h=host or {}
+    ost=str(h.get("os_type") or "").strip().lower()
+    if ost=="windows":
+        return True
+    if ost=="linux":
+        return False
+    if source and _WIN_PATH_RE.match(str(source).strip()):
+        return True
+    hk=str(h.get("host_key") or "")
+    if not hk:
+        return False
+    try:
+        row=db.query_one("SELECT os_type FROM ssh_hosts WHERE host_key=? LIMIT 1",(hk,))
+        return bool(row) and str(row["os_type"] or "").strip().lower()=="windows"
+    except Exception:
+        return False
+
+def _win_exec(host,cmd,timeout=60):
+    """Windows 主机上执行一条 cmd 命令（文本输出，UTF-8 代码页）。"""
+    from core import remote_dump
+    return remote_dump.remote_exec_capture(host,cmd,timeout=timeout,windows_utf8=True)
+
+def _win_quote(path):
+    return '"%s"'%str(path or "").replace('"','')
+
+def _win_source(path):
+    """Windows 源路径：允许 D:\\dir、D:/dir、\\\\host\\share；不接受相对路径。"""
+    raw=str(path or "").strip()
+    if not raw:
+        raise ValueError("Windows 备份源不能为空，请填盘符路径，如 C:\\ 或 D:\\data")
+    if not _WIN_PATH_RE.match(raw):
+        raise ValueError("Windows 备份源必须是盘符绝对路径（如 C:\\ 或 D:\\data）或 UNC 路径，"
+                         "当前填写: %s"%raw)
+    return raw.replace("/","\\")
+
+def _win_tar_dir(path):
+    """给 tar -C 用的目录写法：以反斜杠结尾时补 `.`。
+
+    `-C "C:\\"` 会被 MSVCRT 引号解析当成转义的 `"`（参数变成 `C:"`），
+    加 `.` 变成 `C:\\.` 既等价又不以反斜杠结尾。
+    """
+    p=path.replace("/","\\")
+    return p+"." if p.endswith("\\") else p
+
+def _probe_windows_tar(host):
+    """探测 Windows 内置 tar.exe：返回 (ok, 版本或失败原因)。"""
+    r=_win_exec(host,"tar.exe --version",timeout=40)
+    out=((r.get("stdout") or "")+(r.get("stderr") or "")).strip()
+    if r.get("returncode")==0 and out:
+        return True,out.splitlines()[0][:120]
+    if r.get("returncode")==0:
+        return False,"远端 tar.exe 无版本输出"
+    return False,("Windows 主机未检测到内置 tar.exe（Windows 10 1803+ / Server 2019+ 自带）。"
+                  "当前版本系统请升级系统组件，或改用「文件备份」通道。原始输出: %s"
+                  %(out[-300:] or "无输出"))
+
+def _windows_metadata(host):
+    """采集 Windows 整机恢复需要的元数据（系统版本/卷/磁盘/引导）。"""
+    def _run(cmd,timeout=60):
+        try:
+            r=_win_exec(host,cmd,timeout=timeout)
+            return ((r.get("stdout") or "")+(r.get("stderr") or "")).strip()
+        except Exception as exc:
+            return "unavailable: "+str(exc)
+    ps='powershell -NoProfile -Command "'
+    meta={
+        "os":_run(ps+'Get-CimInstance Win32_OperatingSystem | Select-Object Caption,Version,BuildNumber,OSArchitecture | Format-List | Out-String"'),
+        "computer":_run(ps+'Get-CimInstance Win32_ComputerSystem | Select-Object Manufacturer,Model,Domain,TotalPhysicalMemory | Format-List | Out-String"'),
+        "volumes":_run(ps+'Get-Volume | Select-Object DriveLetter,FileSystemLabel,FileSystem,DriveType,@{n=\'SizeGB\';e={[math]::Round($_.Size/1GB,1)}},@{n=\'FreeGB\';e={[math]::Round($_.SizeRemaining/1GB,1)}} | Format-Table -AutoSize | Out-String"'),
+        "disks":_run(ps+'Get-Disk | Select-Object Number,FriendlyName,PartitionStyle,BusType,@{n=\'SizeGB\';e={[math]::Round($_.Size/1GB,1)}} | Format-Table -AutoSize | Out-String"'),
+        "boot":_run("bcdedit /enum {current}"),
+        # PowerShell 命令整体包在 cmd 的双引号里：内层只能用单引号，
+        # 用双引号会被外层引号吃掉（实测报 "You must provide a value expression"）。
+        "services":_run(ps+"(Get-Service | Where-Object {$_.StartType -eq 'Automatic'} | "
+                           "Select-Object -ExpandProperty Name) -join ','"),
+        "drivers":_run("driverquery /FO CSV"),
+        "ipconfig":_run("ipconfig /all"),
+        "hotfix":_run(ps+'Get-HotFix | Select-Object HotFixID,InstalledOn | Sort-Object InstalledOn -Descending | Select-Object -First 30 | Format-Table | Out-String'),
+    }
+    meta["platform"]="windows"
+    return meta
+
+def create_windows_backup(host,source_root,label="",excludes=None,progress_cb=None,record_id=None):
+    """Windows 主机操作系统级备份（零客户端安装）。
+
+    通道：系统自带 OpenSSH Server 执行系统自带 tar.exe，`-cf -` 直接出
+    stdout，平台 `_ssh_exec_pipe_to_file` 边收边落盘（客户机不落临时大文件）。
+    """
+    import uuid
+    from core import remote_dump
+    from core.engines.file import _ssh_exec_pipe_to_file
+    from core import stream_pool as _sp
+
+    src=_win_source(source_root)
+    # 「其他机器」直连模式下 host 没有 os_type；下游 remote_exec_capture 靠它
+    # 决定用 cmd 还是 bash -lc，必须在这里补齐，否则又退回 bash 报错。
+    host=dict(host or {});host["os_type"]="windows"
+    ok,ver=_probe_windows_tar(host)
+    if not ok:
+        raise ValueError(ver)
+
+    # 源存在性/类型：cmd 的 if exist 对目录用通配 `<p>\*` 判定更可靠
+    probe=_win_exec(
+        host,'if exist %s\\* (echo DIR) else (if exist %s (echo FILE) else (echo MISS))'
+        %(_win_quote(src.rstrip("\\") or src),_win_quote(src)),timeout=40)
+    kind=(probe.get("stdout") or "").strip().splitlines()
+    kind=kind[0].strip() if kind else ""
+    if kind=="MISS":
+        raise ValueError("Windows 备份源不存在或当前账号无权访问: %s"%src)
+
+    name="aidbm-os-win-"+uuid.uuid4().hex+".tar"
+    local_root=_root();local_root.mkdir(parents=True,exist_ok=True);local=local_root/name
+
+    ex=list(_WIN_DEFAULT_EXCLUDES)
+    for item in (excludes or []):
+        raw=str(item).strip().replace("/","\\")
+        if raw and raw not in ex:
+            ex.append(raw)
+    if kind=="FILE":
+        parent=src.rsplit("\\",1)[0] or src
+        if parent.endswith(":"):      # 单文件位于盘根：D:\a.txt → -C D:\
+            parent+="\\"
+        tar_dir,tar_entry=parent,src.split("\\")[-1]
+    else:
+        tar_dir,tar_entry=src,"."     # 目录：-C <src> . → 成员 ./x（相对源根）
+    args=["tar.exe","-cf","-"]
+    for item in ex:
+        args+=["--exclude",item]
+    args+=["-C",_win_tar_dir(tar_dir),tar_entry]
+    cmd=" ".join(_win_quote(a) if (" " in a or "\\" in a) else a for a in args)
+
+    task_stub={"id":record_id or 0,"name":(label or src)[:40],"db_type":"os"}
+    tee,_pname=_sp.pool_tee_for_task(task_stub,{"stream_to_pool":1},local.name)
+    client=remote_dump._connect(host)
+    try:
+        r=_ssh_exec_pipe_to_file(client,cmd,str(local),timeout=7200,resume=False,
+                                 tee_writer=tee,label=label or src)
+        rc=int(r.get("rc") or 0)
+        err="\n".join(l for l in str(r.get("err") or "").splitlines() if "os-hb" not in l)
+        if rc!=0:
+            if tee is not None:
+                try: tee.abort()
+                except Exception: pass
+            raise ValueError("远程 OS 归档失败（Windows tar.exe rc=%s）: %s"%(rc,err[-800:] or "无输出"))
+        if int(r.get("written") or 0)<=0:
+            raise ValueError("远程 OS 归档为空（Windows tar.exe 未输出任何字节）")
+        if tee is not None:
+            try: tee.finish()
+            except Exception: pass
+        if record_id:
+            db.execute("UPDATE os_backup_records SET message=?,progress_bytes=? WHERE id=?",
+                       ("Windows 归档完成（%s），正在生成清单"%ver,int(local.stat().st_size),record_id))
+        manifest=_archive_manifest(local)
+        manifest["system_metadata"]=_windows_metadata(host)
+        manifest["platform"]="windows"
+        manifest["archive_member_prefix"]="./"
+        manifest["scope"]="full_system" if re.match(r"^[A-Za-z]:\\\.?$",src) else "directory"
+        manifest["tooling"]=ver
+        return _register_archive(local,label or src,src,manifest=manifest,
+                                 record_id=record_id,platform="windows",
+                                 host_key=host.get("host_key") or host.get("hostname") or "")
+    except BaseException:
+        if tee is not None:
+            try: tee.abort()
+            except Exception: pass
+        raise
+    finally:
+        try: client.close()
+        except Exception: pass
+
+def restore_to_linux_remote(archive_path, target_root, host):
+    """把操作系统归档还原到**远端 Linux 主机**的目录（目标机零安装）。
+
+    2026-11-29 170/171 真机暴露的缺陷：此前 `start_restore` 只对 Windows
+    目标走远端解包，Linux 目标一律在**平台侧**解包，但记录里仍写着目标
+    主机 host_key、状态还报 success —— 用户以为恢复到 171，实际数据落在
+    平台本机。这里补齐远端分支，并在返回里如实标注解包位置。
+    """
+    import uuid
+    from core import remote_dump
+    from core.engines.file import _ssh_exec_pipe
+
+    path = Path(archive_path)
+    if not path.is_file():
+        raise ValueError("操作系统备份归档不存在: %s" % archive_path)
+    target = str(target_root or "").strip()
+    if not target.startswith("/"):
+        raise ValueError("Linux 恢复目标必须是绝对路径：%s" % target_root)
+    if not host:
+        raise ValueError("缺少目标主机")
+    with tarfile.open(str(path), "r:*") as tf:
+        members = [m for m in tf.getmembers() if m.isfile()]
+        if not members:
+            raise ValueError("归档内没有任何文件成员")
+        for m in members[:2000]:
+            rel = _norm_member(m.name)
+            if rel.startswith("files/"):
+                rel = rel[len("files/"):]
+            if rel:
+                _safe_rel(rel)
+        file_count = len(members)
+        total = sum(m.size for m in members)
+
+    cli = remote_dump._connect(host)
+    remote_tar = ""
+    try:
+        stage, _warn = remote_dump.prepare_stage(
+            cli, {"ssh_host_key": host.get("host_key") or ""},
+            label="Linux 操作系统恢复包",
+            need_bytes=int(path.stat().st_size * 1.2))
+        remote_tar = "%s/aidbm_os_restore_%s.tar" % (
+            stage, uuid.uuid4().hex[:8])
+        remote_dump.sftp_put_resumable(cli, str(path), remote_tar,
+                                       label="操作系统恢复包推送")
+        flag = "xzf" if str(path).endswith((".tar.gz", ".tgz")) else "xf"
+        cmd = ("mkdir -p %s && tar %s %s -C %s && "
+               "cd %s && echo FILES=$(find . -type f | wc -l) && "
+               "echo BYTES=$(find . -type f -printf '%%s\n' | awk '{s+=$1} END{print s+0}')"
+               % (shlex.quote(target), flag, shlex.quote(remote_tar), shlex.quote(target),
+                  shlex.quote(target)))
+        out, err, rc = _ssh_exec_pipe(
+            cli, remote_dump._wrap_login(cmd), timeout=7200)
+        text = (out.decode("utf-8", "replace") if isinstance(out, bytes)
+                else str(out or ""))
+        if rc != 0:
+            raise RuntimeError("目标机解包失败 rc=%s: %s" % (
+                rc, (err.decode("utf-8", "replace") if isinstance(err, bytes)
+                     else str(err or ""))[:300]))
+        got_files = got_bytes = 0
+        for line in text.splitlines():
+            if line.startswith("FILES="):
+                got_files = int(line[6:] or 0)
+            elif line.startswith("BYTES="):
+                got_bytes = int(line[6:] or 0)
+        if got_files != file_count:
+            raise RuntimeError(
+                "目标机文件数校验不一致：清单 %d / 目标机 %d"
+                % (file_count, got_files))
+        return {"status": "success", "archive": str(path),
+                "target_root": target, "engine": "linux-remote",
+                "file_count": got_files, "total_bytes": got_bytes or total,
+                "message": "已推送到目标机并由目标机自带 tar 解包（%s）"
+                           % (host.get("host_key") or host.get("hostname"))}
     finally:
         try:
-            remote_dump.remote_exec_capture(host,"rm -f "+shlex.quote(remote),timeout=60)
-        except Exception: pass
+            if remote_tar:
+                _ssh_exec_pipe(cli, remote_dump._wrap_login(
+                    "rm -f " + shlex.quote(remote_tar)), timeout=120)
+        except Exception:
+            pass
         try:
-            if client: client.close()
+            cli.close()
+        except Exception:
+            pass
+
+
+def restore_to_windows(archive_path,target_root,host,overwrite=True):
+    """把 Windows 归档还原到目标机的 Windows 目录（tar.exe -x）。
+
+    平台侧先校验归档结构（tar 可解析、成员名安全），再 SFTP 推到目标机
+    临时目录解包——目标机只用到系统自带 tar.exe，不装任何东西。
+    """
+    import uuid
+    from core import remote_dump
+    path=Path(archive_path)
+    if not path.is_file(): raise ValueError("操作系统备份归档不存在: %s"%archive_path)
+    target=_win_source(target_root)
+    host=dict(host or {});host["os_type"]="windows"
+    ok,ver=_probe_windows_tar(host)
+    if not ok:
+        raise ValueError(ver)
+    with tarfile.open(str(path),"r:*") as tf:
+        members=[m for m in tf.getmembers() if m.isfile()]
+        if not members: raise ValueError("归档内没有任何文件成员")
+        for m in members[:2000]:
+            rel=_norm_member(m.name)
+            if rel.startswith("files/"): rel=rel[len("files/"):]
+            if not rel: continue
+            _safe_rel(rel)   # 越界/绝对路径直接拒绝
+        file_count=len(members);total=sum(m.size for m in members)
+
+    # 恢复包不再落 C:/Windows/Temp（系统盘 + 系统临时目录）：走 Windows 任务
+    # 暂存目录 %ProgramData%\AIDBM\stage（可被 backup_stage_dir 覆盖），并在
+    # 上传前按该盘可用空间预检，避免推到一半 ENOSPC。
+    _cl=remote_dump._connect(host)
+    try:
+        _stage,_warn=remote_dump.prepare_stage_win(
+            _cl,{"ssh_host_key":host.get("host_key") or host.get("hostname") or ""},
+            label="Windows 操作系统恢复包",
+            need_bytes=int(path.stat().st_size*1.2))
+    finally:
+        try: _cl.close()
         except Exception: pass
+    remote_tar="%s/aidbm_os_restore_%s.tar"%(_stage,uuid.uuid4().hex[:8])
+    rc_win=remote_tar.replace("/","\\")
+    remote_dump.sftp_put(host,str(path),remote_tar)
+    try:
+        cmds=[
+            'if not exist %s mkdir %s'%(_win_quote(target),_win_quote(target)),
+            # tar.exe 无 overwrite 开关参数：同名文件直接覆盖（overwrite=False 时
+            # 由调用方先确认目标为空目录）
+            'tar.exe -xf %s -C %s'%(_win_quote(rc_win),_win_quote(_win_tar_dir(target))),
+        ]
+        for c in cmds:
+            r=_win_exec(host,c,timeout=7200)
+            if r.get("returncode")!=0:
+                out=((r.get("stdout") or "")+(r.get("stderr") or "")).strip()
+                raise ValueError("Windows 恢复失败（%s）: %s"
+                                 %(c.split(" ")[0],out[-600:] or "无输出"))
+    finally:
+        try:
+            _win_exec(host,'del /f /q %s'%_win_quote(rc_win),timeout=60)
+        except Exception:
+            pass
+    return {"status":"success","target_root":target,"file_count":file_count,
+            "total_bytes":total,"platform":"windows","tooling":ver,
+            "overwritten":bool(overwrite)}
 
 # ------------------------- 异步作业（长任务不占用 HTTP 请求） -------------------------
 
@@ -551,54 +1092,178 @@ def _progress_writer(record_id,message=None):
             pass
     return _cb
 
-def start_backup(source_root="/",label="",excludes=None,host=None):
-    """落一条 running 记录并后台执行；立即返回记录 id 供前端轮询。"""
-    source=str(source_root or "/").strip() or "/"
-    if not source.startswith("/"): raise ValueError("备份源必须是绝对路径")
-    if host:
-        if not source.startswith("/"): raise ValueError("备份源必须是绝对路径")
+def _slog(level,message,record_id=None,detail=""):
+    """操作系统备份/恢复的系统日志。
+
+    2026-11-27 现场缺陷：OS 备份失败只写 os_backup_records，system_logs 里
+    一条都没有——用户在日志中心完全看不到操作系统/虚拟机备份的失败原因，
+    只能回列表页看一行被截断的 500 字。这里统一补 INFO/ERROR 两类事件。
+    """
+    try:
+        db.add_log(level,"os_backup",str(message)[:1000],record_id=record_id,
+                   detail=str(detail or "")[:4000])
+    except Exception:
+        pass
+
+def start_block_backup(source_root="/", label="", excludes=None):
+    """整机/分区**块级**备份（仅本机或 Agent 直连；远程 SSH 请用 tar 模式）。
+
+    与 tar 的差别：目录走文件级块化、块设备（/dev/sdX、/dev/loopX）直读字节流，
+    增量只写变化块，恢复可按清单精确重建并逐成员校验。
+    """
+    from core import block_plugins as _bp
+    src = str(source_root or "/").strip() or "/"
+    if not src.startswith("/"):
+        raise ValueError("块级整机备份源必须是绝对路径（如 / 或 /dev/sda）")
+    started_at = db.now_iso()
+    rid = db.execute(
+        "INSERT INTO os_backup_records(kind,label,source_root,archive_path,status,"
+        "created_at,started_at,message,progress_files,progress_bytes,host_key,platform) "
+        "VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+        ("backup", (label or "os-block"), src, "", "running", started_at,
+         started_at, "块级备份已提交，等待执行", 0, 0, "", "linux"))
+
+    def _worker():
+        t0 = time.time()
+        try:
+            res = _bp.run_via_plugin("block_os",
+                                     {"name": label or "os-block",
+                                      "db_type": "os",
+                                      "db_name": src,
+                                      "extra_options": {"block_sources": [src],
+                                                        "block_excludes": excludes or []}},
+                                     "full")
+            art = "block://job/%s" % res.get("job_id")
+            db.execute(
+                "UPDATE os_backup_records SET status=?,archive_path=?,size_bytes=?,"
+                "file_count=?,checksum=?,finished_at=?,duration_sec=?,message=?,"
+                "progress_files=?,progress_bytes=? WHERE id=?",
+                ("success" if res.get("ok") else "failed", art,
+                 int(res.get("comp_bytes") or 0), int(res.get("members") or 0),
+                 "", db.now_iso(), round(time.time() - t0, 2),
+                 (res.get("message") or "")[:300], int(res.get("members") or 0),
+                 int(res.get("total_bytes") or 0), rid))
+        except Exception as exc:            # noqa: BLE001
+            msg = (str(exc) or type(exc).__name__)[:300]
+            try:
+                db.execute("UPDATE os_backup_records SET status='failed',"
+                           "finished_at=?,message=?,error_detail=? WHERE id=?",
+                           (db.now_iso(), ("块级整机备份失败：" + msg)[:300],
+                            msg, rid))
+            except Exception:               # noqa: BLE001
+                pass
+
+    import threading
+    threading.Thread(target=_worker, daemon=True).start()
+    return rid
+
+
+def start_backup(source_root="/",label="",excludes=None,host=None,mode="tar"):
+    """落一条 running 记录并后台执行；立即返回记录 id 供前端轮询。
+
+    host 是 Windows（ssh_hosts.os_type=windows）时走 Windows 通道
+    （cmd + 系统自带 tar.exe），否则走 Linux/本机通道。
+    """
+    if str(mode or "").lower() in ("block", "chunk", "cdc-block"):
+        # 块级仅本机可做：远程主机需要先在目标端放大块级代理，
+        # 这里明确拒绝而不是"看起来切成块级、实际还是 tar"。
+        if host:
+            raise ValueError("块级整机备份当前仅支持本机/代理直连；"
+                             "远程主机请选择 tar 模式（或用 Agent 通道）")
+        return start_block_backup(source_root, label, excludes)
+    raw_source=str(source_root or "").strip()
+    win=bool(host) and _host_is_windows(host,raw_source)
+    if win:
+        host=dict(host);host["os_type"]="windows"
+    default_root="C:\\" if win else "/"
+    source=raw_source or default_root
+    if win:
+        source=_win_source(source)
     else:
-        p=Path(source).expanduser()
-        if not p.is_dir(): raise ValueError("操作系统备份源目录不存在: "+str(p))
+        if not source.startswith("/"): raise ValueError("备份源必须是绝对路径")
+        if not host:
+            p=Path(source).expanduser()
+            if not p.is_dir(): raise ValueError("操作系统备份源目录不存在: "+str(p))
     started_at=db.now_iso()
     hk=(host or {}).get("host_key") or (host or {}).get("hostname") or ""
     rid=db.execute("INSERT INTO os_backup_records(kind,label,source_root,archive_path,status,created_at,started_at,message,progress_files,progress_bytes,host_key) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
       ("backup",label.strip() or "os",source,"","running",started_at,started_at,"备份任务已提交，等待执行",0,0,str(hk)))
     def _worker():
         try:
-            if host:
-                create_remote_backup(host,source,label,excludes,record_id=rid)
+            if win:
+                res=create_windows_backup(host,source,label,excludes,record_id=rid)
+            elif host:
+                res=create_remote_backup(host,source,label,excludes,record_id=rid)
             else:
-                create_backup(source,label,excludes,progress_cb=_progress_writer(rid),record_id=rid)
+                res=create_backup(source,label,excludes,progress_cb=_progress_writer(rid),record_id=rid)
+            _slog("INFO","操作系统备份完成：%s | 源 %s | %d 个文件 %s"
+                  %(label or source,source,int((res or {}).get("file_count") or 0),
+                    db.human_size(int((res or {}).get("size_bytes") or 0))),
+                  record_id=rid)
         except Exception as exc:
+            msg=(str(exc) or type(exc).__name__).strip()
             try:
                 db.execute("UPDATE os_backup_records SET status='failed',finished_at=?,message=?,error_detail=? WHERE id=?",
-                           (db.now_iso(),"操作系统备份失败",str(exc)[:500],rid))
+                           (db.now_iso(),("操作系统备份失败："+msg)[:300],msg[:500],rid))
             except Exception:
                 pass
+            _slog("ERROR","操作系统备份失败：%s | 源 %s"%(msg[:400],source),
+                  record_id=rid,detail=msg)
     threading.Thread(target=_worker,daemon=True,name="os-backup-%s"%rid).start()
     return rid
 
-def start_restore(archive_path,target_root,manifest=None):
-    """恢复同样走后台线程，避免大归档校验/解包把 HTTP 请求挂死。"""
+def start_restore(archive_path,target_root,manifest=None,host=None):
+    """恢复同样走后台线程，避免大归档校验/解包把 HTTP 请求挂死。
+
+    host 是 Windows 时把归档 SFTP 推到目标机用 tar.exe 解包；否则在本机
+    平台侧解包并逐文件校验 SHA256。
+    """
     if not archive_path: raise ValueError("缺少归档路径")
     if not target_root: raise ValueError("缺少恢复目标目录")
+    job_id = _block_job_id(archive_path)
+    win=bool(host) and _host_is_windows(host)
     started_at=db.now_iso()
-    rid=db.execute("INSERT INTO os_backup_records(kind,label,source_root,archive_path,status,created_at,started_at,message,target_root,progress_files,progress_bytes) VALUES(?,?,?,?,?,?,?,?,?,?,?)",
-      ("restore",Path(archive_path).name,str(archive_path),"","running",started_at,started_at,"恢复任务已提交，等待执行",str(target_root),0,0))
+    hk=(host or {}).get("host_key") or (host or {}).get("hostname") or ""
+    rid=db.execute("INSERT INTO os_backup_records(kind,label,source_root,archive_path,status,created_at,started_at,message,target_root,progress_files,progress_bytes,host_key) VALUES(?,?,?,?,?,?,?,?,?,?,?,?)",
+      ("restore",Path(archive_path).name,str(archive_path),"","running",started_at,started_at,"恢复任务已提交，等待执行",str(target_root),0,0,str(hk or "")))
     def _worker():
         try:
-            res=restore_backup(archive_path,target_root,dry_run=False,confirm=True,
-                               progress_cb=_progress_writer(rid,"正在恢复并校验文件"),
-                               manifest=manifest)
-            db.execute("UPDATE os_backup_records SET status='success',finished_at=?,duration_sec=?,message=?,error_detail=?,progress_files=?,progress_bytes=? WHERE id=?",
-                       (db.now_iso(),0,"恢复完成", "", int(res.get("file_count") or 0), 0, rid))
+            if job_id:
+                res = restore_backup(archive_path, target_root, dry_run=False,
+                                     confirm=True, progress_cb=None)
+                db.execute(
+                    "UPDATE os_backup_records SET status=?,size_bytes=?,file_count=?,"
+                    "finished_at=?,message=?,progress_files=? WHERE id=?",
+                    ("success", int(res.get("total_bytes") or 0),
+                     int(res.get("file_count") or 0), db.now_iso(),
+                     (res.get("message") or "块级恢复完成")[:300],
+                     int(res.get("file_count") or 0), rid))
+                return
+            if win:
+                res=restore_to_windows(archive_path,target_root,host)
+            elif host:
+                # 远端 Linux 目标：推到目标机、目标机自带 tar 解包并核对文件数
+                res=restore_to_linux_remote(archive_path,target_root,host)
+            else:
+                res=restore_backup(archive_path,target_root,dry_run=False,confirm=True,
+                                   progress_cb=_progress_writer(rid,"正在恢复并校验文件"),
+                                   manifest=manifest)
+            db.execute("UPDATE os_backup_records SET status='success',finished_at=?,duration_sec=?,message=?,error_detail=?,file_count=?,size_bytes=?,progress_files=?,progress_bytes=? WHERE id=?",
+                       (db.now_iso(),0,"恢复完成", "", int(res.get("file_count") or 0),
+                        int(res.get("total_bytes") or 0),
+                        int(res.get("file_count") or 0), int(res.get("total_bytes") or 0), rid))
+            _slog("INFO","操作系统恢复完成：%s → %s | %d 个文件"
+                  %(Path(archive_path).name,target_root,int(res.get("file_count") or 0)),
+                  record_id=rid)
         except Exception as exc:
+            msg=(str(exc) or type(exc).__name__).strip()
             try:
                 db.execute("UPDATE os_backup_records SET status='failed',finished_at=?,message=?,error_detail=? WHERE id=?",
-                           (db.now_iso(),"恢复失败",str(exc)[:500],rid))
+                           (db.now_iso(),("恢复失败："+msg)[:300],msg[:500],rid))
             except Exception:
                 pass
+            _slog("ERROR","操作系统恢复失败：%s → %s | %s"
+                  %(Path(archive_path).name,target_root,msg[:400]),record_id=rid,detail=msg)
     threading.Thread(target=_worker,daemon=True,name="os-restore-%s"%rid).start()
     return rid
 

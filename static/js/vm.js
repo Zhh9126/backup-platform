@@ -240,8 +240,8 @@
             : (r.verify_msg ? '<span class="badge bg-danger" title="' + esc(r.verify_msg) + '">未通过</span>'
               : '<span class="text-muted">未验证</span>')}</td>
           <td class="text-end">
-            <button class="btn btn-sm btn-outline-warning" onclick="vmRestore(${r.id})"
-              title="原位还原：覆盖原虚拟机"><i class="bi bi-arrow-counterclockwise"></i> 原位还原</button>
+            <a class="btn btn-sm btn-outline-warning" href="/restore?cat=vm&rp_id=${r.id}"
+              title="统一恢复入口：到「数据恢复 → 虚拟机恢复」做原位还原 / 克隆 / 隔离网络启动"><i class="bi bi-arrow-counterclockwise"></i> 恢复</a>
             <button class="btn btn-sm btn-outline-primary" onclick="vmOpenClone(${r.id})"
               title="克隆为新虚拟机"><i class="bi bi-layers"></i> 克隆</button>
             <button class="btn btn-sm btn-outline-success" onclick="vmVerify(${r.id})"

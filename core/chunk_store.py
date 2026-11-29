@@ -70,14 +70,46 @@ def _root(store_root: str = "") -> str:
     return os.path.join(base, DEFAULT_SUBDIR)
 
 
+def compress_level() -> int:
+    """压缩级别（1-19，默认 3）：重删与压缩可同时开启，级别越高越省盘但更吃 CPU。"""
+    try:
+        from core import db as _db
+        raw = _db.get_system_config("dedup_compress_level") or ""
+        lv = int(str(raw).strip() or 3)
+    except Exception:  # noqa: BLE001
+        lv = 3
+    return max(1, min(int(lv), 19))
+
+
 def _compress(data: bytes):
-    """块压缩：优先 zstd（离线包已含 zstandard），回退 zlib。"""
+    """块压缩：优先 zstd（离线包已含 zstandard），回退 zlib。
+
+    级别由系统配置 `dedup_compress_level` 控制（默认 3），不再写死。
+    """
+    lv = compress_level()
     try:
         import zstandard as zstd
-        c = zstd.ZstdCompressor(level=3)
+        c = zstd.ZstdCompressor(level=lv)
         return "zstd", c.compress(data)
     except Exception:
-        return "zlib", zlib.compress(data, 6)
+        return "zlib", zlib.compress(data, max(1, min(lv, 9)))
+
+
+def _maybe_encrypt(blob: bytes) -> bytes:
+    """开启「加密存放」时把块加密；未开启原样返回。"""
+    try:
+        from core import blob_crypto
+        if blob_crypto.enabled():
+            return blob_crypto.encrypt_blob(blob)
+    except Exception:  # noqa: BLE001 - 加密失败不能静默写明文，向上抛
+        raise
+    return blob
+
+
+def _maybe_decrypt(blob: bytes) -> bytes:
+    """密文块解密；明文块原样返回（老数据兼容）。篡改会抛异常。"""
+    from core import blob_crypto
+    return blob_crypto.decrypt_blob(blob)
 
 
 def _codec(blob):
@@ -205,7 +237,7 @@ def store_file(path: str, store_root: str = "", chunk_opts: dict = None,
         if os.path.isfile(bp):
             try:
                 with open(bp, "rb") as existing:
-                    blob = existing.read()
+                    blob = _maybe_decrypt(existing.read())
                 kind = _codec(blob)
                 valid = _sha_bytes(_decompress(kind, blob)) == fp
             except Exception:
@@ -214,8 +246,12 @@ def store_file(path: str, store_root: str = "", chunk_opts: dict = None,
             reused += 1
         else:
             kind, blob = _compress(block)
-            _atomic_write(bp, blob)
+            # 落盘即密文（开启 backup_encrypt_enabled 时）；manifest 里记的是
+            # 加密后的字节数，恢复时先解密再解压。
+            stored = _maybe_encrypt(blob)
+            _atomic_write(bp, stored)
             new_blocks += 1
+            blob = stored
         raw_total += ln
         comp_total += len(blob)
         chunks.append({"fp": fp, "offset": off, "raw_size": ln,
@@ -277,7 +313,8 @@ def restore_manifest(man, manifest_id, out_path, reader, verify=True):
             for chunk in man["chunks"]:
                 try:
                     with reader(chunk) as stream:
-                        raw = _decompress(chunk.get("comp") or "zlib", stream.read())
+                        raw = _decompress(chunk.get("comp") or "zlib",
+                                          _maybe_decrypt(stream.read()))
                     if len(raw) != chunk["raw_size"] or _sha_bytes(raw) != chunk["fp"]:
                         raise ValueError("块长度或 SHA256 不匹配")
                     out.write(raw)

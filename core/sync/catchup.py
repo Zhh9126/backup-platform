@@ -96,6 +96,16 @@ def run_catchup(cfg: Any, reader: Any, writer: Any,
     cfg.source_table = table
     cfg.target_table = target_table or cfg.target_table or table
     cfg.save_mode = "upsert"
+    # JDBC 通道：把源列类型交给 writer（时间戳/金额按类型绑定）
+    try:
+        from .plugins import jdbc_bridge as _jb
+        if _jb.enabled(cfg):
+            writer._src_types = {
+                str(getattr(c, "name", "")).lower(): str(getattr(c, "type", ""))
+                for c in (reader.list_columns(table) or [])
+            }
+    except Exception:                       # noqa: BLE001
+        pass
 
     watermark = cfg.incremental_value
     warnings: list = []

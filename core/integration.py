@@ -568,7 +568,13 @@ def _parse_payload(task: dict, text: str) -> list:
         raise IntegrationError(
             "响应不是合法 JSON（%s）。若对端返回的是纯文本日志，"
             "请把「解析类型」改为 text（逐行）" % exc)
-    return jsonpath(data, task.get("json_path") or "$")
+    rows = jsonpath(data, task.get("json_path") or "$")
+    # 2026-11-27 宽容展开：用户按直觉写 $.data.list（漏了 [*]）时，JSONPath 命中的
+    # 是「数组本身」——旧实现把它当成 1 条记录，字段全空、还提示"被关键字过滤"，
+    # 很难自查。这里单元素且为数组时自动展开（语义等价于 $.data.list[*]）。
+    if len(rows) == 1 and isinstance(rows[0], (list, tuple)):
+        return list(rows[0])
+    return rows
 
 
 def _record_run(task_id, trigger_by, direction, status, message="", detail="",
@@ -619,13 +625,17 @@ def _collect(task: dict, secret: str, trigger_by: str = "manual",
     if persist and kept:
         inserted_rows = _persist(task["id"], kept)
     new_alarms = sum(int(r.get("alerted") or 0) for r in inserted_rows)
+    # 首轮（无水位）且对端一次返回满批 → 说明还在从最旧日志往回追，不是"采不到新日志"。
+    # 对端契约决定从哪开始（多数按 since 升序），平台侧只如实标注，不改采集语义。
+    catch_up = (bool(persist) and not (task.get("watermark") or "").strip()
+                and parsed_total >= max_items)
     result = {
         "ok": True, "direction": "pull", "http_status": status, "url": url,
         "duration_ms": elapsed, "fetched": parsed_total,
         "matched": len(kept), "filtered_out": dropped,
         "alarm_hits": alarm_hits, "inserted": len(inserted_rows),
         # 只有「新入库」的告警条目才真正触发告警（重复拉取同一批不重复告警）
-        "new_alarm_hits": new_alarms,
+        "new_alarm_hits": new_alarms, "catch_up": catch_up,
         "samples": kept[:5], "raw_preview": (text or "")[:_PREVIEW],
     }
     if persist:
@@ -673,7 +683,8 @@ def _persist(task_id: int, records: list) -> list:
 
 def _after_pull(task: dict, result: dict, kept: list) -> None:
     """pull 成功后更新统计、水位与告警。"""
-    watermark = task.get("watermark") or ""
+    old_watermark = (task.get("watermark") or "").strip()
+    watermark = old_watermark
     stamps = [r.get("ts") for r in kept if r.get("ts")]
     if stamps:
         candidate = max(stamps)
@@ -686,6 +697,19 @@ def _after_pull(task: dict, result: dict, kept: list) -> None:
         " success_count=success_count+1, updated_at=? WHERE id=?",
         (now, int(result["fetched"]), int(result["inserted"]), watermark,
          now, int(task["id"])))
+    # 2026-11-27 水位卡死防护：通用 HTTP 对端只能用时间戳水位，若整批记录都在
+    # 同一时间点上（对端时间精度不足 / 同秒记录多于单次条数），水位永远不前进
+    # → 每轮重拉同一批、靠指纹去重后 inserted=0，看起来"一直在采却没有新数据"。
+    # 这里如实告警，不静默。
+    max_items = int(task.get("max_items") or 500)
+    if (old_watermark and watermark == old_watermark
+            and int(result.get("fetched") or 0) >= max_items):
+        result["watermark_stuck"] = True
+        db.add_log(
+            "WARNING", "integration",
+            "接口对接任务「%s」水位未前进：本次抓取 %s 条全部落在水位边界（%s）。"
+            "请改用对端 id 增量接口，或调小单次条数/加时间过滤"
+            % (task.get("name"), result.get("fetched"), old_watermark))
     if result.get("new_alarm_hits"):
         _alarm(task, result)
 
@@ -714,9 +738,18 @@ def _push(task: dict, secret: str, trigger_by: str = "manual",
     exclude = _split_keywords(task.get("exclude_keywords"))
     since = (task.get("watermark") or "").strip()
     since_id = int(since) if since.isdigit() else 0
-    rows = db.query(
-        "SELECT id, ts, level, source, message FROM system_logs WHERE id > ?"
-        " ORDER BY id LIMIT ?", (since_id, max_items))
+    # 2026-11-27 首轮取「最近 N 条」而不是「最旧 N 条」：平台日志动辄数万条，
+    # 旧实现从 id=1 开始按 8/500 条一批追赶，要跑几千轮才追上最新日志——
+    # 运维要的是「新日志持续外送」，不是补历史。首轮之后严格按水位增量。
+    first_run = since_id <= 0
+    if first_run:
+        rows = list(reversed(db.query(
+            "SELECT id, ts, level, source, message FROM system_logs"
+            " ORDER BY id DESC LIMIT ?", (max_items,))))
+    else:
+        rows = db.query(
+            "SELECT id, ts, level, source, message FROM system_logs WHERE id > ?"
+            " ORDER BY id LIMIT ?", (since_id, max_items))
     picked = []
     for r in rows:
         hay = "%s %s" % (r.get("message") or "", r.get("source") or "")
@@ -745,7 +778,7 @@ def _push(task: dict, secret: str, trigger_by: str = "manual",
     result = {
         "ok": True, "direction": "push", "http_status": status, "url": url,
         "duration_ms": elapsed, "fetched": len(rows), "matched": len(picked),
-        "pushed": len(picked), "inserted": 0,
+        "pushed": len(picked), "inserted": 0, "first_run": first_run,
         "samples": picked[:5], "raw_preview": (text or "")[:_PREVIEW],
     }
     if persist:
@@ -776,10 +809,17 @@ def run_task(tid: int, trigger_by: str = "manual") -> dict:
             result = _collect(task, task.get("auth_secret") or "", trigger_by)
         else:
             result = _push(task, task.get("auth_secret") or "", trigger_by)
-        _record_run(tid, trigger_by, direction, "success",
-                    "采集 %s 条 / 入库 %s 条" % (result["fetched"], result["inserted"])
-                    if direction == "pull" else
-                    "推送 %s 条" % result["pushed"],
+        if direction == "pull":
+            _msg = "采集 %s 条 / 入库 %s 条" % (result["fetched"], result["inserted"])
+            if result.get("catch_up"):
+                _msg += "（首轮从历史开始追赶，后续按水位继续）"
+            if result.get("watermark_stuck"):
+                _msg += "（水位未前进，见告警）"
+        else:
+            _msg = "推送 %s 条" % result["pushed"]
+            if result.get("first_run"):
+                _msg += "（首轮只推最近 %s 条，之后按水位增量）" % result["fetched"]
+        _record_run(tid, trigger_by, direction, "success", _msg,
                     detail=json.dumps({k: v for k, v in result.items()
                                        if k not in ("samples", "raw_preview")},
                                       ensure_ascii=False),

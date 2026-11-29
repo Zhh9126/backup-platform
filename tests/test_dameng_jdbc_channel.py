@@ -339,3 +339,160 @@ def test_restore_precheck_uses_jdbc_probe_for_jsonl(tmp_path, monkeypatch):
     assert item["level"] == "pass" and "JDBC" in item["message"]
     assert not any("dimp" in str(i["message"]) for i in report["items"]
                    if i["item"] == "restore_tools")
+
+
+# --------------------------------------------------------------------------- #
+# 2026-11-27 现场：DM7 系统表 SYSALERTHISTORIES 有登记但不可查询
+#   旧行为：整库备份直接失败（读取表 ... 失败: Invalid table or view name）
+#   新行为：系统表按命名规则排除；业务表读取失败则跳过并如实记录
+# --------------------------------------------------------------------------- #
+def test_tables_skip_dm7_unreadable_system_table():
+    conn = _Conn({"SELECT owner, table_name FROM all_tables": [
+        ("SYSDBA", "SYSALERTHISTORIES"), ("SYSDBA", "T_ORDER"),
+        ("SYS", "SYSOBJECTS"), ("AIDBM", "T2")]})
+    eng = DamengJDBCEngine(_task(), _TMP)
+    assert eng._tables(conn) == ["SYSDBA.T_ORDER", "AIDBM.T2"]
+
+
+def test_tables_can_opt_in_system_tables():
+    extra = json.dumps({"include_system_tables": True})
+    eng = DamengJDBCEngine(_task(extra_options=extra), _TMP)
+    conn = _Conn({"SELECT owner, table_name FROM all_tables": [
+        ("SYSDBA", "SYSALERTHISTORIES"), ("SYSDBA", "T_ORDER")]})
+    assert eng._tables(conn) == ["SYSDBA.SYSALERTHISTORIES", "SYSDBA.T_ORDER"]
+
+
+class _BackupCur:
+    """备份用游标：支持 SELECT * / all_tab_columns / fetchmany 分页。"""
+
+    def __init__(self, rows, fail_select=(), fail_fetch=()):
+        self._rows = rows
+        self._fail_select = set(fail_select)
+        self._fail_fetch = set(fail_fetch)
+        self._buf = []
+        self._pos = 0
+        self._table = ""
+        self.executed = []
+
+    def execute(self, sql, params=None):
+        self.executed.append(sql)
+        self._table, self._pos = "", 0
+        if sql.startswith("SELECT * FROM "):
+            t = sql[len("SELECT * FROM "):]
+            if t in self._fail_select:
+                raise RuntimeError("Invalid table or view name [%s]"
+                                   % t.rpartition(".")[2])
+            self._table, self._buf = t, list(self._rows.get(t, []))
+            return
+        if "all_tab_columns" in sql:
+            self._buf = [("ID", "INT", 4, 10, 0, "N")]
+            return
+        if "WHERE 1=0" in sql:
+            self._buf = []
+            return
+        self._buf = []
+
+    def fetchmany(self, n):
+        if self._table in self._fail_fetch:
+            raise RuntimeError("LOB read failed on %s" % self._table)
+        batch = self._buf[self._pos:self._pos + n]
+        self._pos += len(batch)
+        return batch
+
+    def fetchall(self):
+        return self._buf
+
+    def fetchone(self):
+        return self._buf[0] if self._buf else None
+
+    def close(self):
+        pass
+
+
+class _BackupConn:
+    def __init__(self, cur):
+        self._cur = cur
+        self.jconn = None
+
+    def cursor(self):
+        return self._cur
+
+    def close(self):
+        pass
+
+
+def _read_jsonl(path):
+    out = []
+    with open(path, encoding="utf-8") as f:
+        for line in f:
+            if line.strip():
+                out.append(json.loads(line))
+    return out
+
+
+def test_backup_skips_unreadable_table_without_failing(tmp_path):
+    cur = _BackupCur({"SYSDBA.T_ORDER": [[1, "甲"], [2, "乙"]]},
+                     fail_select={"SYSDBA.SYSALERTHISTORIES"})
+    eng = DamengJDBCEngine(_task(), _TMP)
+    eng._conn = lambda database=None: _BackupConn(cur)
+    eng._tables = lambda conn: ["SYSDBA.SYSALERTHISTORIES", "SYSDBA.T_ORDER"]
+
+    res = eng.backup(BackupType.FULL)
+    assert res.success is True, res.message
+    assert "跳过 1 张不可读表" in res.message
+    assert "SYSALERTHISTORIES" in res.message
+
+    rows = _read_jsonl(res.backup_path)
+    tables = [o["name"] for o in rows if o.get("type") == "table"]
+    assert tables == ["SYSDBA.T_ORDER"], "不可读表不能留下「建表成功但 0 行」"
+    assert len([o for o in rows if o.get("type") == "row"]) == 2
+    summary = [o for o in rows if o.get("type") == "summary"]
+    assert summary and "SYSALERTHISTORIES" in summary[0]["skipped"][0]
+    assert "读取表" not in res.message, "不应再出现旧的『读取表 x 失败』整体失败文案"
+
+
+def test_backup_strict_mode_fails_on_skipped_table(tmp_path):
+    cur = _BackupCur({"SYSDBA.T_ORDER": [[1]]},
+                     fail_select={"SYSDBA.BROKEN"})
+    eng = DamengJDBCEngine(
+        _task(extra_options=json.dumps({"jdbc_strict_tables": True})), _TMP)
+    eng._conn = lambda database=None: _BackupConn(cur)
+    eng._tables = lambda conn: ["SYSDBA.BROKEN", "SYSDBA.T_ORDER"]
+    res = eng.backup(BackupType.FULL)
+    assert res.success is False and "不完整" in res.message
+
+
+def test_backup_marks_partial_when_fetch_breaks(tmp_path):
+    cur = _BackupCur({"A.T1": [[1], [2], [3]]}, fail_fetch={"A.T1"})
+    eng = DamengJDBCEngine(_task(), _TMP)
+    eng._conn = lambda database=None: _BackupConn(cur)
+    eng._tables = lambda conn: ["A.T1"]
+    res = eng.backup(BackupType.FULL)
+    assert res.success is True, res.message
+    assert "数据不完整" in res.message
+    rows = _read_jsonl(res.backup_path)
+    summary = [o for o in rows if o.get("type") == "summary"][0]
+    assert summary["partial"] and "A.T1" in summary["partial"][0]
+
+
+def test_backup_reports_excluded_system_tables_in_message(tmp_path):
+    conn = _Conn({"SELECT owner, table_name FROM all_tables": [
+        ("SYSDBA", "SYSALERTHISTORIES"), ("SYSDBA", "SYSUSERS"),
+        ("SYSDBA", "T_ORDER")]})
+    eng = DamengJDBCEngine(_task(), _TMP)
+    eng._conn = lambda database=None: conn
+    cur = _BackupCur({"SYSDBA.T_ORDER": [[1]]})
+    eng._tables = lambda c: DamengJDBCEngine._tables(eng, conn)
+
+    class _E(DamengJDBCEngine):
+        pass
+
+    # 用真实 _tables（排除系统表）配合假游标跑完整备份
+    eng2 = _E(_task(), _TMP)
+    eng2._conn = lambda database=None: _BackupConn(cur)
+    real_tables = DamengJDBCEngine._tables(eng2, conn)
+    eng2._tables = lambda c: real_tables
+    res = eng2.backup(BackupType.FULL)
+    assert res.success is True, res.message
+    assert "排除 2 张系统表" in res.message
+    assert "include_system_tables" in res.message

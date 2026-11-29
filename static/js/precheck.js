@@ -21,6 +21,7 @@
     ssh_channel: "SSH 通道",
     source_connectivity: "源库连通",
     backup_tools: "备份工具",
+    object_readability: "对象可读性",
     physical_note: "物理模式提示",
     rman_dir: "RMAN 备份目录",
     remote_stage: "远端暂存目录",

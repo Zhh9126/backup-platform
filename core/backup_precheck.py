@@ -64,7 +64,63 @@ _RESTORE_TOOLS = {
     "opengauss": ["gs_restore", "gsql"],
     "dameng": ["dimp"],
     "oracle": ["impdp"],
+    # 容器化负载：恢复依赖目标主机自带的 docker / kubectl（平台零安装）
+    "docker": ["docker"],
+    "k8s": ["kubectl"],
 }
+
+
+def _sample_object_readability(task: dict, sample: int = 20):
+    """达梦 JDBC 逻辑通道：抽样验证「对象真的可查」。
+
+    返回 (level, message)。level 为空串表示本项不适用。
+
+    背景（2026-11-27 现场）：DM7 的 ``SYSDBA.SYSALERTHISTORIES`` 在
+    ``all_tables`` 里有登记，但 ``SELECT`` 报 ``Invalid table or view name``
+    ——旧预检只验证「能连库 / 有工具」，全绿之后备份才失败。这里把结论前置。
+    """
+    import config
+    from core.engines.dameng_jdbc import DamengJDBCEngine
+
+    eng = DamengJDBCEngine(task, getattr(config, "BACKUP_ROOT", "/tmp"))
+    try:
+        conn = eng._conn()
+    except Exception as e:                           # noqa: BLE001
+        return "skip", "JDBC 不可用，跳过对象可读性抽样：%s" % str(e)[:120]
+    try:
+        try:
+            tables = eng._tables(conn)
+        except Exception as e:                       # noqa: BLE001
+            return "fail", ("无法读取表清单（元数据不可用，JDBC 逻辑备份必然失败）："
+                            "%s" % str(e)[:160])
+        if not tables:
+            return "warn", "未枚举到任何业务表（库为空，或模式/表过滤过严）"
+        picked = tables[:max(1, int(sample))]
+        bad = []
+        cur = conn.cursor()
+        try:
+            for t in picked:
+                try:
+                    cur.execute("SELECT * FROM %s WHERE 1=0" % eng._qi(t))
+                except Exception as e:               # noqa: BLE001
+                    bad.append("%s（%s）" % (t, str(e)[:80]))
+        finally:
+            try:
+                cur.close()
+            except Exception:                        # noqa: BLE001
+                pass
+        if bad:
+            return "warn", ("抽样 %d/%d 张对象中 %d 张不可读，备份时将跳过：%s"
+                            % (len(picked), len(tables), len(bad),
+                               "；".join(bad[:3])))
+        return "pass", ("抽样 %d 张对象全部可读（待导出 %d 张，元数据来源 %s）"
+                        % (len(picked), len(tables),
+                           getattr(eng, "_meta_source", "-") or "-"))
+    finally:
+        try:
+            conn.close()
+        except Exception:                            # noqa: BLE001
+            pass
 
 
 def precheck_backup(task: dict) -> dict:
@@ -79,9 +135,17 @@ def precheck_backup(task: dict) -> dict:
     tid = task.get("id")
 
     # 1) 任务配置完整性
-    missing = [k for k in ("host", "port", "username")
-               if not task.get(k) and db_type not in ("file",)]
-    if task.get("password") is None and db_type not in ("file",):
+    # 非数据库负载没有「库账号密码」：凭据走纳管 SSH 主机 / Agent 通道
+    _no_db_cred = ("file", "docker", "k8s", "object_storage", "synology", "vm")
+    # Redis/Qdrant/Chroma 的凭据是「口令/API Key」，**没有用户名概念**
+    # （2026-11-29 170/171 真机：Redis 任务预检恒 fail「缺少 username」，
+    #  用户被迫在用户名里填无意义占位值才能通过预检）。
+    _no_user = _no_db_cred + ("redis", "qdrant", "chroma")
+    missing = [k for k in ("host", "port")
+               if not task.get(k) and db_type not in _no_db_cred]
+    if db_type not in _no_user and not task.get("username"):
+        missing.append("username")
+    if task.get("password") is None and db_type not in _no_user:
         missing.append("password")
     if missing:
         _add(items, "task_config", "fail",
@@ -110,9 +174,47 @@ def precheck_backup(task: dict) -> dict:
     else:
         _add(items, "ssh_channel", "skip", "未配置 SSH 主机（本机通道）")
 
-    # 3) 源库连通（文件备份跳过）
+    # 2.5) 归档/日志健康：备份成功 ≠ 能恢复到任意时间点。归档没开时只能
+    # 恢复到备份时刻，必须在这里明说（移植自 ZBackup 的 dbprobe 思路）。
+    try:
+        from core import dbprobe as _dbp
+        _lh = _dbp.probe_log_health(task)
+        if not _lh.get("supported"):
+            _add(items, "log_health", "skip", _lh.get("message") or "该库型未支持日志健康探测")
+        elif _lh.get("pitr_ok") is True:
+            _add(items, "log_health", "pass", _lh.get("message") or "归档已开启")
+        elif _lh.get("pitr_ok") is False:
+            _add(items, "log_health", "warn", _lh.get("message") or "归档未开启")
+        else:
+            _add(items, "log_health", "skip",
+                 _lh.get("message") or "日志健康探测未取得结论（不影响备份）")
+    except Exception as _e:  # noqa: BLE001 - 预检项失败不阻断整体预检
+        _add(items, "log_health", "skip",
+             "日志健康探测执行异常（不影响备份）: %s" % str(_e)[:120])
+
+    # 2.6) 主备角色：连到备库时提醒（备库备份可能落后/打断日志链）
+    try:
+        from core import dbprobe as _dbp2
+        _rl = _dbp2.probe_role(task)
+        if _rl.get("role") == "standby":
+            _add(items, "db_role", "warn", _rl.get("message") or "当前连的是备库")
+        elif _rl.get("role") == "standby_broken":
+            _add(items, "db_role", "warn", _rl.get("message") or "备库复制异常")
+        elif _rl.get("role") == "primary":
+            _add(items, "db_role", "pass", _rl.get("message") or "主库")
+        else:
+            _add(items, "db_role", "skip", _rl.get("message") or "未判定主备角色")
+    except Exception as _e2:  # noqa: BLE001
+        _add(items, "db_role", "skip", "主备探测异常（不影响备份）: %s" % str(_e2)[:120])
+
+    # 3) 源库连通（文件 / 容器化负载不需要数据库直连）
     if db_type == "file":
         _add(items, "source_connectivity", "skip", "文件备份无需源库连通")
+    elif db_type in ("docker", "k8s"):
+        _add(items, "source_connectivity", "skip",
+             "%s 备份不连接数据库：连通性由「SSH 通道」与「备份工具就绪」两项"
+             "真实探测（docker/kubectl 在目标主机上执行）"
+             % ("Docker" if db_type == "docker" else "Kubernetes"))
     else:
         try:
             conn = native_conn.connect(
@@ -176,6 +278,19 @@ def precheck_backup(task: dict) -> dict:
     except Exception as e:
         _add(items, "backup_tools", "fail",
              "工具预检异常: %s" % str(e)[:140])
+
+    # 4.5) 逻辑备份对象可读性抽样（目前仅达梦 JDBC 通道）
+    #  2026-11-27 现场：DM7 的 SYSDBA.SYSALERTHISTORIES 在 all_tables 里有登记
+    #  但 SELECT 报 "Invalid table or view name"，而预检全绿——用户直到备份
+    #  失败才知道。这里把「元数据可读 / 对象可查」前置到预检。
+    try:
+        _mode = getattr(engine, "backup_mode", None)
+    except Exception:
+        _mode = None
+    if db_type == "dameng" and _mode != BackupMode.PHYSICAL:
+        level, msg = _sample_object_readability(task)
+        if level:
+            _add(items, "object_readability", level, msg)
 
     # 5) 物理备份附加提示
     try:
@@ -424,14 +539,25 @@ def precheck_restore(record: dict, target_host_info: dict = None,
     # 4) 恢复目标通道
     if target_host_info:
         try:
-            client = remote_dump._connect(target_host_info)
+            _thi = target_host_info
+            if not _thi.get("host_key"):
+                # 未纳管主机（直接输入 user/host/port）没有 host_key：这里补齐，
+                # 否则 _connect 抛 KeyError('host_key')，预检只会输出
+                # 「不可达: 'host_key'」这种用户无法行动的信息（2026-11-27 实测）
+                _thi = dict(_thi)
+                _thi["host_key"] = "%s@%s:%s" % (
+                    _thi.get("username") or "root",
+                    _thi.get("hostname") or _thi.get("host") or "",
+                    _thi.get("port") or 22)
+            client = remote_dump._connect(_thi)
             client.close()
             _add(items, "target_channel", "pass",
-                 "恢复目标 SSH 主机连通（%s）"
-                 % target_host_info.get("host_key"))
+                 "恢复目标 SSH 主机连通（%s）" % _thi.get("host_key"))
         except Exception as e:
             _add(items, "target_channel", "fail",
-                 "恢复目标 SSH 主机不可达: %s" % str(e)[:120])
+                 "恢复目标 SSH 主机不可达: %s（%s）"
+                 % (str(e)[:100], (target_host_info.get("host_key")
+                                   or target_host_info.get("hostname") or "")))
     else:
         _add(items, "target_channel", "pass",
              "恢复目标=平台本机（无需 SSH）")
@@ -461,12 +587,38 @@ def precheck_restore(record: dict, target_host_info: dict = None,
             check_user = None
             from core.remote_dump import resolve_db_os_user
             check_user = resolve_db_os_user(None, target_host_info, db_type=db_type)
-            missing = [t for t in tools
-                       if not remote_dump.remote_has_tool(
-                           target_host_info, t, check_user=check_user)]
+            missing, unknown = [], []
+            for _tool in tools:
+                if remote_dump.remote_has_tool(target_host_info, _tool,
+                                               check_user=check_user):
+                    continue
+                # 探测本身失败（超时/连接抖动）≠ 工具缺失：给 unknown 放行，
+                # 由执行阶段的真实报错决定；否则高负载库机会被误拦。
+                _err = ""
+                try:
+                    _err = str(remote_dump.last_probe_error() or "")
+                except Exception:      # noqa: BLE001
+                    _err = ""
+                if any(k in _err.lower() for k in
+                       ("timeout", "timed out", "connection", "unavailable",
+                        "socket", "reset")):
+                    unknown.append("%s（探测异常: %s）" % (_tool, _err[:80]))
+                else:
+                    missing.append(_tool)
             if missing:
-                _add(items, "restore_tools", "fail",
-                     "目标主机缺少恢复工具: %s" % ", ".join(missing))
+                # 2026-11-29：工具探测**不作为硬门槛**。踩到的真实场景：
+                # 170 上 mysql 客户端在 /opt/mysql3306/bin（不在 root/mysql 用户
+                # PATH），预检据此判"缺少工具"直接拦截，但引擎执行时有
+                # resolve_remote_tool 多级解析 + 平台侧客户端可用，恢复其实能成。
+                # 只对「产物损坏/主机不可达/空间不足」硬拦；工具问题给 warn。
+                _add(items, "restore_tools", "warn",
+                     "未在目标主机 PATH 中探测到: %s（执行时将用多级路径解析/"
+                     "平台侧客户端回退，若仍失败会给出准确原因）"
+                     % ", ".join(missing))
+            elif unknown:
+                _add(items, "restore_tools", "warn",
+                     "恢复工具探测未完成（不算缺失，执行时以真实报错为准）: %s"
+                     % "; ".join(unknown))
             else:
                 _add(items, "restore_tools", "pass",
                      "恢复工具就绪（%s，OS 用户 %s）" % (", ".join(tools), check_user))
@@ -496,12 +648,30 @@ def precheck_restore(record: dict, target_host_info: dict = None,
                 check_user = None
                 from core.remote_dump import resolve_db_os_user
                 check_user = resolve_db_os_user(None, ssh, db_type=db_type)
-                missing = [t for t in tools
-                           if not remote_dump.remote_has_tool(
-                               ssh, t, check_user=check_user)]
+                missing, unknown = [], []
+                for _tool in tools:
+                    if remote_dump.remote_has_tool(ssh, _tool,
+                                                   check_user=check_user):
+                        continue
+                    _err = ""
+                    try:
+                        _err = str(remote_dump.last_probe_error() or "")
+                    except Exception:      # noqa: BLE001
+                        _err = ""
+                    if any(k in _err.lower() for k in
+                           ("timeout", "timed out", "connection", "unavailable",
+                            "socket", "reset")):
+                        unknown.append("%s（探测异常: %s）" % (_tool, _err[:80]))
+                    else:
+                        missing.append(_tool)
                 if missing:
-                    _add(items, "restore_tools", "fail",
-                         "数据库服务器缺少恢复工具: %s" % ", ".join(missing))
+                    _add(items, "restore_tools", "warn",
+                         "未在数据库服务器 PATH 中探测到: %s（执行时多级解析回退）"
+                         % ", ".join(missing))
+                elif unknown:
+                    _add(items, "restore_tools", "warn",
+                         "恢复工具探测未完成（不算缺失）: %s"
+                         % "; ".join(unknown))
                 else:
                     _add(items, "restore_tools", "pass",
                          "恢复工具就绪（%s，OS 用户 %s，通道 %s）"
@@ -528,7 +698,14 @@ def precheck_restore(record: dict, target_host_info: dict = None,
                      "本机工具检查异常: %s" % str(e)[:120])
 
     # 6) 目标库连通（给出目标库时；只连不写）
-    if target_db and target_host_info is None:
+    #    文件类恢复的「目标」是目录而不是数据库：此处不探测库连通，
+    #    否则会给出「目标库直连失败」这种对用户完全无意义的告警。
+    _target_is_path = (db_type or "").lower() in (
+        "file", "object_storage", "docker", "k8s", "vm", "synology")
+    if _target_is_path and target_db:
+        _add(items, "target_db", "pass",
+             "恢复目标为目录/对象（%s），不涉及数据库连通" % target_db)
+    elif target_db and target_host_info is None:
         task_row = None
         try:
             task_row = db.query_one(

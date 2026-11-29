@@ -8,14 +8,14 @@
     gap: 10px 18px;
   }
   .health-item {
-    background: #f8fafc;
+    background: var(--page-bg);
     border: 1px solid var(--bs-border-color);
     border-radius: 8px;
     padding: 10px 12px;
   }
   .health-item .hd-label {
     font-size: 12px;
-    color: #64748b;
+    color: var(--text-secondary);
     display: flex;
     align-items: center;
     gap: 6px;
@@ -23,7 +23,7 @@
   }
   .health-item .hd-bar {
     height: 6px;
-    background: #e2e8f0;
+    background: var(--border-base);
     border-radius: 999px;
     overflow: hidden;
   }
@@ -40,7 +40,7 @@
     margin-top: 6px;
     font-size: 12px;
   }
-  .health-item .hd-meta b { font-size: 16px; color: #0f172a; }
+  .health-item .hd-meta b { font-size: 16px; color: var(--text-primary); }
   .hd-good { background: linear-gradient(90deg, #34d399, #10b981); }
   .hd-warn { background: linear-gradient(90deg, #fbbf24, #f59e0b); }
   .hd-bad  { background: linear-gradient(90deg, #f87171, #ef4444); }
@@ -51,18 +51,18 @@
     align-items: center;
     gap: 10px;
     padding: 7px 0;
-    border-bottom: 1px dashed #eef2f7;
+    border-bottom: 1px dashed var(--page-bg);
   }
   .dist-row:last-child { border-bottom: 0; }
   .dist-row .dr-name {
     flex: 0 0 90px;
     font-size: 13px;
-    color: #334155;
+    color: var(--text-primary);
   }
   .dist-row .dr-bar {
     flex: 1;
     height: 6px;
-    background: #eef2f7;
+    background: var(--page-bg);
     border-radius: 999px;
     overflow: hidden;
   }
@@ -75,15 +75,15 @@
     flex: 0 0 56px;
     text-align: right;
     font-size: 12px;
-    color: #475569;
+    color: var(--text-secondary);
   }
-  .dist-empty { color: #94a3b8; font-size: 13px; padding: 8px 0; }
+  .dist-empty { color: var(--text-muted); font-size: 13px; padding: 8px 0; }
 
   /* 状态徽章（与 bkp-core.js statusBadge 视觉一致） */
-  .badge-ok   { background: #d1fae5; color: #065f46; }
-  .badge-fail { background: #fee2e2; color: #991b1b; }
+  .badge-ok   { background: var(--success-light); color: var(--success); }
+  .badge-fail { background: var(--error-light); color: var(--error); }
   .badge-sim  { background: #dbeafe; color: #1e40af; }
-  .badge-run  { background: #fef3c7; color: #92400e; }
+  .badge-run  { background: var(--warning-light); color: var(--warning); }
 
   /* 模式 chip */
   .mode-chip {
@@ -91,10 +91,10 @@
     padding: 1px 8px;
     border-radius: 999px;
     font-size: 12px;
-    background: #eef2ff;
+    background: var(--page-bg);
     color: #4338ca;
   }
-  .mode-chip.physical { background: #fef3c7; color: #92400e; }
+  .mode-chip.physical { background: var(--warning-light); color: var(--warning); }
 
   /* ===== 态势区块（趋势 / 风险 / 容量 / 实时） ===== */
   .trend-wrap { position: relative; }
@@ -102,13 +102,13 @@
     width: 100%;
     height: 130px;
     display: block;
-    background: linear-gradient(0deg, #f8fafc 0 1px, transparent 1px) 0 0/100% 25%;
+    background: linear-gradient(0deg, var(--page-bg) 0 1px, transparent 1px) 0 0/100% 25%;
   }
   .trend-labels {
     display: flex;
     justify-content: space-between;
     font-size: 11px;
-    color: #94a3b8;
+    color: var(--text-muted);
     margin-top: 4px;
   }
   .trend-legend {
@@ -116,7 +116,7 @@
     gap: 14px;
     align-items: center;
     font-size: 12px;
-    color: #475569;
+    color: var(--text-secondary);
     margin-top: 6px;
   }
   .trend-legend i {
@@ -133,7 +133,7 @@
     padding: 8px 10px;
     border-radius: 8px;
     border: 1px solid var(--bs-border-color);
-    background: #fff;
+    background: var(--card-bg);
     margin-bottom: 8px;
     cursor: pointer;
   }
@@ -143,10 +143,10 @@
   .att-row.sev-high i { color: #ef4444; }
   .att-row.sev-medium { border-left: 3px solid #f59e0b; }
   .att-row.sev-medium i { color: #f59e0b; }
-  .att-row.sev-low    { border-left: 3px solid #94a3b8; }
-  .att-row.sev-low i  { color: #94a3b8; }
-  .att-title { font-size: 13px; font-weight: 600; color: #0f172a; }
-  .att-detail { font-size: 12px; color: #64748b; }
+  .att-row.sev-low    { border-left: 3px solid var(--text-muted); }
+  .att-row.sev-low i  { color: var(--text-muted); }
+  .att-title { font-size: 13px; font-weight: 600; color: var(--text-primary); }
+  .att-detail { font-size: 12px; color: var(--text-secondary); }
   .att-empty { color: #10b981; font-size: 13px; padding: 10px 0; }
   .att-empty i { margin-right: 6px; }
 
@@ -157,12 +157,12 @@
     gap: 8px;
   }
   .cap-grid > div {
-    background: #f8fafc;
+    background: var(--page-bg);
     border-radius: 8px;
     padding: 8px 10px;
   }
-  .cap-grid span { display: block; font-size: 11px; color: #64748b; }
-  .cap-grid b { font-size: 14px; color: #0f172a; }
+  .cap-grid span { display: block; font-size: 11px; color: var(--text-secondary); }
+  .cap-grid b { font-size: 14px; color: var(--text-primary); }
 
   .rt-head { display: flex; align-items: center; gap: 10px; margin-bottom: 8px; font-size: 12px; }
   .rt-pill {
@@ -170,21 +170,21 @@
     border-radius: 999px;
     font-size: 12px;
   }
-  .rt-pill.ok  { background: #d1fae5; color: #065f46; }
-  .rt-pill.bad { background: #fee2e2; color: #991b1b; }
+  .rt-pill.ok  { background: var(--success-light); color: var(--success); }
+  .rt-pill.bad { background: var(--error-light); color: var(--error); }
   .rt-row {
     display: flex;
     align-items: center;
     gap: 8px;
     padding: 5px 0;
-    border-bottom: 1px dashed #eef2f7;
+    border-bottom: 1px dashed var(--page-bg);
     font-size: 13px;
   }
   .rt-row:last-child { border-bottom: 0; }
   .rt-dot { width: 8px; height: 8px; border-radius: 50%; flex: 0 0 8px; }
   .rt-dot.ok { background: #10b981; }
   .rt-dot.bad { background: #ef4444; }
-  .rt-name { color: #0f172a; font-weight: 600; white-space: nowrap; }
+  .rt-name { color: var(--text-primary); font-weight: 600; white-space: nowrap; }
   .rt-reason {
     margin-left: auto;
     font-size: 11px;
@@ -197,25 +197,25 @@
     display: flex;
     justify-content: space-between;
     padding: 5px 0;
-    border-bottom: 1px dashed #eef2f7;
+    border-bottom: 1px dashed var(--page-bg);
     font-size: 13px;
   }
   .nr-row:last-child { border-bottom: 0; }
-  .nr-name { color: #334155; }
-  .nr-time { color: #64748b; font-variant-numeric: tabular-nums; }
+  .nr-name { color: var(--text-primary); }
+  .nr-time { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
 
   /* 表格：紧凑可读 */
   .table-dash { font-size: 13px; }
-  .table-dash th { font-weight: 600; color: #475569; background: #f8fafc; }
+  .table-dash th { font-weight: 600; color: var(--text-secondary); background: var(--page-bg); }
   .table-dash td, .table-dash th { vertical-align: middle; white-space: nowrap; }
-  .table-dash td.col-name { font-weight: 600; color: #0f172a; }
-  .table-dash td.col-time { color: #64748b; font-variant-numeric: tabular-nums; }
-  .table-dash code { color: #475569; }
+  .table-dash td.col-name { font-weight: 600; color: var(--text-primary); }
+  .table-dash td.col-time { color: var(--text-secondary); font-variant-numeric: tabular-nums; }
+  .table-dash code { color: var(--text-secondary); }
 
   /* 统计卡副标题（保护率 / RPO / 风险 / 恢复点） */
   .stat-sub {
     font-size: 12px;
-    color: #64748b;
+    color: var(--text-secondary);
     margin-top: 2px;
   }
   .stat-sub.risk { color: #b91c1c; }
@@ -226,18 +226,25 @@
   .card-stat.metric-click { cursor: pointer; transition: transform .12s ease, box-shadow .12s ease; }
   .card-stat.metric-click:hover { transform: translateY(-2px); box-shadow: 0 6px 18px rgba(15, 23, 42, .1); }
   .metric-table { font-size: 13px; }
-  .metric-table th { background: #f8fafc; color: #475569; font-weight: 600; }
+  .metric-table th { background: var(--page-bg); color: var(--text-secondary); font-weight: 600; }
   .metric-kv {
     display: grid;
     grid-template-columns: repeat(2, minmax(0, 1fr));
     gap: 8px;
     margin-bottom: 12px;
   }
-  .metric-kv > div { background: #f8fafc; border-radius: 8px; padding: 8px 10px; }
-  .metric-kv span { display: block; font-size: 11px; color: #64748b; }
-  .metric-kv b { font-size: 15px; color: #0f172a; }
-  .metric-hint { font-size: 12px; color: #64748b; margin-bottom: 8px; }
+  .metric-kv > div { background: var(--page-bg); border-radius: 8px; padding: 8px 10px; }
+  .metric-kv span { display: block; font-size: 11px; color: var(--text-secondary); }
+  .metric-kv b { font-size: 15px; color: var(--text-primary); }
+  .metric-hint { font-size: 12px; color: var(--text-secondary); margin-bottom: 8px; }
 </style>
+
+<!-- 备份落点安全横幅（容器未挂卷 / 程序目录内 → 容器重建即丢备份） -->
+<div id="storageSafetyBanner" class="alert alert-danger d-none align-items-center mb-3" role="alert">
+  <i class="bi bi-shield-exclamation me-2"></i>
+  <div class="flex-grow-1"><span id="storageSafetyText"></span></div>
+  <a class="btn btn-sm btn-danger ms-2" href="/settings#storageSafetyCard">立即处理</a>
+</div>
 
 <div class="toolbar">
   <div>

@@ -63,6 +63,40 @@
     }).join("");
   }
 
+  // 平台级覆盖：让用户看到这条防线作用在多少任务/备份上（不是可选开关）
+  function renderScope(s) {
+    const c = s.coverage || {};
+    const set = (id, v) => {
+      const el = document.getElementById(id);
+      if (el) el.textContent = (v === undefined || v === null || v === "") ? "-" : v;
+    };
+    set("rwScopeTasks", c.tasks);
+    set("rwScopeRecords", c.records);
+    set("rwScopeScanned", c.scanned);
+    set("rwScopePct", c.coverage_pct);
+    set("rwScopeLast", c.last_checked_at || "尚未检测");
+    const g = c.gates || {};
+    const names = {
+      backup_auto_scan: "备份后自动检测",
+      restore_gate: "恢复安全门",
+      auto_quarantine: "可疑自动隔离",
+      keep_last_clean: "保留最后可信点",
+      alert_webhook: "事件告警推送",
+      fs_immutable: "产物不可变",
+    };
+    const on = Object.keys(names).filter((k) => g[k]);
+    const off = Object.keys(names).filter((k) => !g[k]);
+    const box = document.getElementById("rwScopeGates");
+    if (box) {
+      box.innerHTML = on.map((k) =>
+        '<span class="badge bg-success-subtle text-success-emphasis me-1">' +
+        esc(names[k]) + "</span>").join("") +
+        off.map((k) =>
+          '<span class="badge bg-secondary-subtle text-secondary-emphasis me-1">' +
+          esc(names[k]) + "（关）</span>").join("");
+    }
+  }
+
   function renderConfig(s) {
     $("rwConfig").innerHTML = Object.keys(CFG_LABELS).map((k) => `
       <div class="col-md-6">
@@ -125,6 +159,7 @@
     try {
       const s = await api("GET", "/api/ransomware/summary");
       renderKpi(s);
+      renderScope(s);
       renderConfig(s);
       renderSuspects(s);
       renderEvents(s);

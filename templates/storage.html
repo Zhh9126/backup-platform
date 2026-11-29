@@ -5,7 +5,7 @@
   <p class="text-muted mb-0">三重备份体系：MinIO 热数据（L1）→ S3 冷数据（L2）→ 源端本地路径导出（L3）</p>
 </div>
 
-<!-- 介质筛选条（左侧菜单「FTP 存储 / NFS 挂载 / 外挂存储」经 ?kind= 进入） -->
+<!-- 介质筛选条（左侧菜单「FTP存储 / NFS挂载 / 外挂存储」经 ?kind= 进入） -->
 <div id="kindFilterBar" class="alert alert-info py-2 px-3 mb-3 d-none" role="status">
   <div class="d-flex align-items-center flex-wrap gap-2">
     <i class="bi bi-funnel-fill"></i>
@@ -251,7 +251,7 @@
                 <option value="s3">S3 冷存储 (L2)</option>
                 <option value="sftp">SFTP / NAS (L2)</option>
                 <option value="ftp">FTP / FTPS</option>
-                <option value="mount">外挂存储 / NFS 挂载点</option>
+                <option value="mount">外挂存储 / NFS挂载点</option>
                 <option value="local">本地存储 (L3)</option>
                 <option value="tape">磁带库 (D2T 归档)</option>
               </select>
@@ -474,7 +474,7 @@
             </div>
           </div>
 
-          <!-- 外挂存储 / NFS 挂载点专用字段 -->
+          <!-- 外挂存储 / NFS挂载点专用字段 -->
           <div id="st_fields_mount" class="storage-type-fields d-none">
             <div class="row g-3">
               <div class="col-md-8">
@@ -751,7 +751,7 @@
           st.className = 'badge ' + (d.enabled ? 'bg-success' : 'bg-secondary');
         }
         var rows = (d.active || []).map(function (r) {
-          return '<tr><td>#' + esc(r.task_id) +
+          return '<tr><td>' + esc(r.task_id) +
                  '</td><td class="font-code small">' + esc(r.task_limit_kbps) +
                  '</td><td class="font-code small">' + esc(r.allocated_kbps) +
                  '</td><td class="small">' + esc(r.idle_sec) + '</td></tr>';

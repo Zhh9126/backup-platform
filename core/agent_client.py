@@ -386,6 +386,50 @@ class AgentTransport:
                     % local_path)
         return written
 
+    # ---- 文件：按字节区间增量读取（CDC 尾随正在增长的文件） ----
+    def file_get_range(self, remote_path: str, local_path: str,
+                       offset: int = 0, limit: int = 0,
+                       timeout: int = 600) -> int:
+        """把远端文件 ``[offset, offset+limit)`` 追加到本地文件，返回新增字节数。
+
+        与 :meth:`file_get` 的区别：**不做整文件完整性对账**。CDC 场景读的是
+        数据库正在追加写的 binlog / WAL，远端大小在读取过程中还在变，用
+        "落盘字节 == stat 大小" 判定会把正常尾随误判成传输损坏。
+        调用方（``core.cdc.agent_mysql_binlog``）自己按下一轮的 stat 值收敛。
+
+        旧版 Agent 不认 ``limit``（会一路读到 EOF）：客户端只读到 ``limit``
+        字节就关闭连接，因此仍然安全，只是 Agent 侧会记一次 broken pipe。
+        """
+        st, _h, data = self._request(
+            "POST", "/fs", body=self._seal({"op": "stat", "path": remote_path}))
+        if st != 200:
+            raise AgentError("Agent stat 失败: HTTP %s" % st)
+        r = self._open_json(data)
+        if not r.get("exists"):
+            raise AgentError("远端文件不存在: %s" % remote_path)
+        remote_size = int(r.get("size") or 0)
+        offset = max(0, int(offset or 0))
+        if offset >= remote_size:
+            return 0
+        take = remote_size - offset
+        if limit and limit > 0:
+            take = min(take, int(limit))
+        os.makedirs(os.path.dirname(local_path) or ".", exist_ok=True)
+        q = urllib.parse.urlencode({"path": remote_path, "offset": offset,
+                                    "limit": take})
+        st, _h, resp = self._request("GET", "/file?" + q, stream=True,
+                                     timeout=timeout)
+        if st != 200:
+            raise AgentError("Agent 区间下载 HTTP %s" % st)
+        written = 0
+        with open(local_path, "ab") as f:
+            for chunk in self._iter_chunked(resp):
+                f.write(chunk)
+                written += len(chunk)
+                if written >= take:
+                    break
+        return written
+
     # ---- 统一插件（一个 Agent 支撑多块能力） ----
     def plugins(self, refresh: bool = False) -> list:
         """Agent 自报的插件清单（含 supported/reason/actions，不虚报）。"""
@@ -619,6 +663,7 @@ class AgentSFTPFile:
         self._rc = None
         self._woffset = None
         self._wbuf = bytearray()
+        self._wrote = False
         if "r" in mode:
             st = t.fs("stat", path)
             if not st.get("exists"):
@@ -635,14 +680,21 @@ class AgentSFTPFile:
             st = self.t.fs("stat", self.path)
             self._woffset = int(st.get("size") or 0) if (
                 "a" in self.mode and st.get("exists")) else 0
+        # 覆盖写（mode 含 w）的**首块**必须 truncate=1：Agent 端 truncate=0
+        # 时以追加模式打开（实测「A*100 再写 BBBBB」得到 A*100+BBBBB），
+        # 旧内容残留在新内容之后，文件名/size 都正常但内容已脏。
+        # 2026-11-29 171 真机暴露：SQL 脚本被写脏 → sqlplus 读到旧 schema →
+        # impdp 报 ORA-39083/ORA-01918（看起来像"用户没建"，实际是脚本没更新）。
+        _truncate = "1" if ("w" in self.mode and not self._wrote) else "0"
         q = urllib.parse.urlencode({"path": self.path,
                                     "offset": self._woffset,
-                                    "truncate": "0"})
+                                    "truncate": _truncate})
         st_code, _h, data_back = self.t._request("PUT", "/file?" + q,
                                                  body=data, timeout=180)
         if st_code != 200:
             raise IOError(5, "Agent 写文件失败: HTTP %s" % st_code)
         self._woffset += len(data)
+        self._wrote = True
 
     def write(self, data: bytes):
         if isinstance(data, str):

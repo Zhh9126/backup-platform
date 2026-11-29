@@ -147,6 +147,22 @@ def update_host(agent_id: int, data: dict):
                    tuple(params))
 
 
+def mark_version(agent_id: int, version: str, status: str = "") -> None:
+    """回填 Agent 自报/升级后版本（`update_host` 不含该字段，只由探测写入）。
+
+    升级流程若不能回填版本，下一轮版本计划会继续认为"待升级"→ 反复重启
+    Agent（2026-11-29 实测踩到）。
+    """
+    fields = ["agent_version=?", "last_check_at=?", "updated_at=?"]
+    params = [str(version or ""), _now(), _now()]
+    if status:
+        fields.append("last_status=?")
+        params.append(str(status))
+    params.append(int(agent_id))
+    db.execute("UPDATE agent_hosts SET " + ",".join(fields) + " WHERE id=?",
+               tuple(params))
+
+
 def delete_host(agent_id: int):
     db.execute("DELETE FROM agent_hosts WHERE id=?", (int(agent_id),))
 

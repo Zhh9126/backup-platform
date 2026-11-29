@@ -15,6 +15,7 @@
 from __future__ import annotations
 
 import gzip
+import logging
 import os
 import shlex
 import subprocess
@@ -25,11 +26,86 @@ class PGRemoteTableError(RuntimeError):
     """远端表级恢复失败，消息可直接透出给用户。"""
 
 
-def _read_artifact(path: str) -> tuple:
-    """返回 (字节, 是否自定义格式)；透明解压 zstd/gzip。"""
+def _tar_dbs(path: str) -> list:
+    """全实例 tar 内的库清单（dbs/<db>.dump|sql 成员名）。"""
+    import tarfile
+    out = []
+    with tarfile.open(path, "r:*") as tf:
+        for m in tf.getmembers():
+            if not m.isfile():
+                continue
+            name = m.name.lstrip("./")
+            parts = name.split("/")
+            if len(parts) == 2 and parts[0] == "dbs":
+                stem, ext = os.path.splitext(parts[1])
+                if ext.lower() in (".dump", ".sql"):
+                    out.append(stem)
+    return sorted(set(out))
+
+
+def _read_tar_member(path: str, db_name: str) -> tuple:
+    """全实例 tar → 取出指定库的归档成员字节（P0-5）。
+
+    为什么需要：PG 系全实例备份产物是 `tar.gz(dbs/<db>.dump)`，而表级恢复
+    只针对**一个库**。此前 `_read_artifact` 把整个 tar 当成自定义归档推给
+    `pg_restore`，远端必然报「不是一个有效的归档文件」——openGauss / 金仓 /
+    PG 全实例产物因此无法抽单表。这里按库名定位成员解出真实 dump 再推。
+    """
+    import tarfile
+    want = str(db_name or "").strip()
+    dbs = _tar_dbs(path)
+    # 成员按「源库」命名，恢复目标常是异名库：目标名匹配不上时，若 tar 只有
+    # 一个成员就明确用它（单库全实例产物的常见形态），多成员则如实要求指定
+    pick = want if want in dbs else (dbs[0] if len(dbs) == 1 else "")
+    if not pick:
+        raise PGRemoteTableError(
+            "全实例 tar 里有多个库，无法判断要恢复哪个：可用库 %s"
+            "（请把表写成「源库.表名」或在目标库填源库名）" % ", ".join(dbs))
+    with tarfile.open(path, "r:*") as tf:
+        picked = None
+        for m in tf.getmembers():
+            if not m.isfile():
+                continue
+            name = m.name.lstrip("./")
+            parts = name.split("/")
+            if len(parts) != 2 or parts[0] != "dbs":
+                continue
+            stem, ext = os.path.splitext(parts[1])
+            if ext.lower() in (".dump", ".sql") and stem == pick:
+                picked = m
+                break
+        if picked is None:
+            raise PGRemoteTableError(
+                "全实例 tar 中未找到库「%s」的归档成员；可用库：%s"
+                % (pick, ", ".join(dbs)))
+        fh = tf.extractfile(picked)
+        data = fh.read() if fh else b""
+        member_name = picked.name
+    if not data:
+        raise PGRemoteTableError("全实例 tar 中该库成员为空: %s" % member_name)
+    is_custom = os.path.splitext(member_name)[1].lower() in (".dump", ".tar",
+                                                             ".dmp")
+    return data, is_custom
+
+
+def _read_artifact(path: str, db_name: str = "") -> tuple:
+    """返回 (字节, 是否自定义格式)；透明解压 zstd/gzip。
+
+    path 为全实例 tar（`.tar.gz`/`.tgz`/`.tar`）时按 db_name 取库成员。
+    """
     if not path or not os.path.isfile(path):
         raise PGRemoteTableError(f"备份产物不存在: {path}")
     lower = path.lower()
+    if lower.endswith((".tar.gz", ".tgz", ".tar")):
+        # 全实例产物：只取目标库那一个成员（不是把整个 tar 当归档）
+        try:
+            import tarfile  # noqa: F401 - 校验文件确实是 tar
+            with tarfile.open(path, "r:*"):
+                pass
+        except Exception as e:  # noqa: BLE001
+            raise PGRemoteTableError(
+                "全实例产物不是有效的 tar 归档: %s（%s）" % (path, e))
+        return _read_tar_member(path, db_name)
     if lower.endswith(".zst"):
         r = subprocess.run(["zstd", "-dc", path], capture_output=True, timeout=600)
         if r.returncode != 0:
@@ -66,11 +142,19 @@ def restore_tables(task: dict, ssh_host: dict, backup_path: str,
     target_db = str(target_db or task.get("db_name") or "").strip()
     if not target_db:
         raise PGRemoteTableError("未指定目标库名（target_db）")
-    data, is_custom = _read_artifact(backup_path)
+    # 全实例 tar 的成员按「源库」命名，而恢复目标常是异名库：
+    # 优先用表名前缀里的源库，其次任务 db_name，最后目标库名。
+    _src_db = ""
+    for _t in tables:
+        if "." in _t:
+            _src_db = _t.split(".")[0].strip()
+            break
+    data, is_custom = _read_artifact(
+        backup_path, _src_db or str(task.get("db_name") or "") or target_db)
     if not is_custom:
         raise PGRemoteTableError(
-            "纯文本 .sql 产物无对象级 TOC，不支持远端表级恢复；"
-            "请改用自定义格式(-Fc)备份，或走整库恢复")
+            "纯文本 .sql 产物（或全实例 tar 中的 .sql 成员）无对象级 TOC，"
+            "不支持表级恢复；请改用自定义格式(-Fc)备份，或走整库恢复")
 
     cfg = rd._PG_FAMILY_TOOLING.get(db_type) or rd._PG_FAMILY_TOOLING["postgresql"]
     user = task.get("username") or cfg["default_user"]
@@ -96,7 +180,20 @@ def restore_tables(task: dict, ssh_host: dict, backup_path: str,
         wpass = rd._pg_w_pass(cfg, pw)
 
         # 1) 产物推到远端临时文件（表级恢复需要可 seek 的归档文件）
-        tmp_remote = "/tmp/aidbm_tbl_rst_%d.dump" % int(time.time() * 1000)
+        # 落任务暂存目录而非写死 /tmp：客户机 /tmp 常是 tmpfs 或根分区，
+        # 多表/大表的归档完全可能几百 MB。推之前先做空间预检。
+        try:
+            # 统一入口：解析（含 tmpfs 规避）+ 建目录 + 空间预检
+            stage_dir, _warn = rd.prepare_stage(
+                client, task, db_type, label="PG 系表级恢复归档",
+                need_bytes=len(data) if data else 0)
+        except RuntimeError as _e:
+            raise PGRemoteTableError(f"目标主机暂存空间不足：{_e}")
+        if _warn:
+            logging.getLogger(__name__).warning(
+                "[pg_remote_tables] %s", _warn)
+        tmp_remote = "%s/aidbm_tbl_rst_%d.dump" % (
+            stage_dir, int(time.time() * 1000))
         sftp = client.open_sftp()
         try:
             with sftp.open(tmp_remote, "wb") as fh:

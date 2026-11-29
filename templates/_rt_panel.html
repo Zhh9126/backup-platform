@@ -319,6 +319,17 @@
               <input type="number" class="form-control" id="rtCreateRpo" value="300" min="5" step="5">
             </div>
           </div>
+          <div class="row g-3 mt-1">
+            <div class="col-md-6">
+              <label class="form-label" for="rtCreateTransport">日志采集通道</label>
+              <select class="form-select" id="rtCreateTransport">
+                <option value="auto">自动（平台直连优先，不可用转 Agent）</option>
+                <option value="platform">平台直连（需平台侧有 mysqlbinlog）</option>
+                <option value="agent">Agent 通道（源端 Agent 代采，平台免装客户端）</option>
+              </select>
+              <div class="form-text">仅 MySQL/MariaDB 的 binlog 采集生效；其它库型走各自的原生日志通道。</div>
+            </div>
+          </div>
           <div class="alert alert-danger d-none mt-3" id="rtCreateError"></div>
         </div>
       </div>

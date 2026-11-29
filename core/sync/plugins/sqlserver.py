@@ -1,5 +1,14 @@
 # -*- coding: utf-8 -*-
-"""SQL Server 同步插件（pymssql 驱动，离线包随附 wheel）。"""
+"""SQL Server 同步插件。
+
+驱动策略（与 core/db_migrate 的口径统一，不再自相矛盾）：
+1. 优先 pymssql（离线包随附 wheel，性能最好）；
+2. pymssql 不可用时自动回落到平台内置 **JDBC 通道**（jar 随离线包交付，
+   零客户端安装）——同一套 jar 也服务于 JDBC 直连与数据对比。
+
+注意：jaydebeapi 游标只认 ``?`` 占位符，pymssql 认 ``%s``。插件内所有
+带参数的 execute 统一走 :func:`_exec` 自动转换，避免"换驱动就语法错"。
+"""
 import config
 import logging
 from typing import Any, List
@@ -11,23 +20,60 @@ from ..type_mapper import db_type_to_java_type, to_java
 logger = logging.getLogger(__name__)
 
 
+
+def _is_jdbc_cursor(cur: Any) -> bool:
+    return type(cur).__module__.startswith("jaydebeapi")
+
+
+def _exec(cur: Any, sql: str, params=None) -> None:
+    """统一参数化执行：JDBC 用 ?，DB-API 用 %s。"""
+    if not params:
+        cur.execute(sql)
+        return
+    if _is_jdbc_cursor(cur):
+        cur.execute(sql.replace("%s", "?"), list(params))
+    else:
+        _exec(cur, sql, params)
+
+
+def _connect(host, port, user, password, database, timeout=15) -> Any:
+    """SQL Server 连接：JDBC 优先（与同步/迁移数据通道一致），pymssql 兜底。"""
+    resolved = int(port or config.resolve_port("sqlserver", port))
+    try:
+        from . import jdbc_bridge
+        if jdbc_bridge.enabled(None):
+            return jdbc_bridge.connect_raw("sqlserver", host, resolved,
+                                           database or "", user, password or "",
+                                           timeout=timeout)
+    except Exception as exc:               # noqa: BLE001
+        logger.warning("[sqlserver-plugin] JDBC 连接失败，回退 pymssql: %s",
+                       str(exc)[:200])
+    try:
+        import pymssql
+    except ImportError:
+        from core import jdbc
+        return jdbc.connect("sqlserver", host, resolved, database or "",
+                            user, password or "")
+    return pymssql.connect(server=host, port=str(resolved), user=user,
+                           password=password, database=database,
+                           timeout=timeout, login_timeout=timeout, as_dict=False)
+
+
 class SQLServerSourceReader(SourceReader):
     def connect(self) -> Any:
-        import pymssql
         cfg = self.config
-        return pymssql.connect(server=cfg.src_host, port=str(config.resolve_port(cfg.src_db_type, cfg.src_port)),
-                               user=cfg.src_username, password=cfg.src_password,
-                               database=cfg.src_db_name, timeout=15,
-                               login_timeout=15, as_dict=False)
+        return _connect(cfg.src_host,
+                        config.resolve_port(cfg.src_db_type, cfg.src_port),
+                        cfg.src_username, cfg.src_password, cfg.src_db_name)
 
     def list_tables(self) -> List[str]:
         conn = self.connect()
         try:
             cur = conn.cursor()
             schema = self.config.src_schema or "dbo"
-            cur.execute(
-                "SELECT table_name FROM information_schema.tables "
-                "WHERE table_schema=%s ORDER BY table_name", (schema,))
+            _exec(cur,
+                  "SELECT table_name FROM information_schema.tables "
+                  "WHERE table_schema=%s ORDER BY table_name", (schema,))
             return [r[0] for r in cur.fetchall()]
         finally:
             conn.close()
@@ -37,20 +83,20 @@ class SQLServerSourceReader(SourceReader):
         try:
             cur = conn.cursor()
             schema = self.config.src_schema or "dbo"
-            cur.execute(
-                "SELECT c.column_name, c.data_type, CASE WHEN c.is_nullable='YES' "
-                "THEN 1 ELSE 0 END, c.column_default, c.character_maximum_length, "
-                "c.numeric_precision, c.numeric_scale, "
-                "CASE WHEN kcu.column_name IS NOT NULL THEN 1 ELSE 0 END "
-                "FROM information_schema.columns c "
-                "LEFT JOIN information_schema.table_constraints tc "
-                "ON tc.table_schema=c.table_schema AND tc.table_name=c.table_name "
-                "AND tc.constraint_type='PRIMARY KEY' "
-                "LEFT JOIN information_schema.key_column_usage kcu "
-                "ON kcu.constraint_name=tc.constraint_name "
-                "AND kcu.column_name=c.column_name "
-                "WHERE c.table_schema=%s AND c.table_name=%s ORDER BY c.ordinal_position",
-                (schema, table))
+            _exec(cur,
+                  "SELECT c.column_name, c.data_type, CASE WHEN c.is_nullable='YES' "
+                  "THEN 1 ELSE 0 END, c.column_default, c.character_maximum_length, "
+                  "c.numeric_precision, c.numeric_scale, "
+                  "CASE WHEN kcu.column_name IS NOT NULL THEN 1 ELSE 0 END "
+                  "FROM information_schema.columns c "
+                  "LEFT JOIN information_schema.table_constraints tc "
+                  "ON tc.table_schema=c.table_schema AND tc.table_name=c.table_name "
+                  "AND tc.constraint_type='PRIMARY KEY' "
+                  "LEFT JOIN information_schema.key_column_usage kcu "
+                  "ON kcu.constraint_name=tc.constraint_name "
+                  "AND kcu.column_name=c.column_name "
+                  "WHERE c.table_schema=%s AND c.table_name=%s ORDER BY c.ordinal_position",
+                  (schema, table))
             cols = []
             for row in cur.fetchall():
                 c = ColumnMeta(name=row[0], type=(row[1] or "").upper(),
@@ -98,12 +144,10 @@ class SQLServerSourceReader(SourceReader):
 
 class SQLServerSinkWriter(SinkWriter):
     def connect(self) -> Any:
-        import pymssql
         cfg = self.config
-        return pymssql.connect(server=cfg.tgt_host, port=str(config.resolve_port(cfg.tgt_db_type, cfg.tgt_port)),
-                               user=cfg.tgt_username, password=cfg.tgt_password,
-                               database=cfg.tgt_db_name, timeout=15,
-                               login_timeout=15, as_dict=False)
+        return _connect(cfg.tgt_host,
+                        config.resolve_port(cfg.tgt_db_type, cfg.tgt_port),
+                        cfg.tgt_username, cfg.tgt_password, cfg.tgt_db_name)
 
     def _table_ref(self, table: str = None) -> str:
         cfg = self.config
@@ -114,12 +158,12 @@ class SQLServerSinkWriter(SinkWriter):
     def _get_primary_keys(self, conn: Any, table: str) -> List[str]:
         cur = conn.cursor()
         schema = self.config.tgt_schema or "dbo"
-        cur.execute(
-            "SELECT kcu.column_name FROM information_schema.table_constraints tc "
-            "JOIN information_schema.key_column_usage kcu "
-            "ON kcu.constraint_name=tc.constraint_name "
-            "WHERE tc.table_schema=%s AND tc.table_name=%s "
-            "AND tc.constraint_type='PRIMARY KEY'", (schema, table))
+        _exec(cur,
+              "SELECT kcu.column_name FROM information_schema.table_constraints tc "
+              "JOIN information_schema.key_column_usage kcu "
+              "ON kcu.constraint_name=tc.constraint_name "
+              "WHERE tc.table_schema=%s AND tc.table_name=%s "
+              "AND tc.constraint_type='PRIMARY KEY'", (schema, table))
         return [r[0] for r in cur.fetchall()]
 
     def _create_table_sql(self, table: str, columns: List[ColumnMeta]) -> str:
@@ -245,9 +289,9 @@ class SQLServerSinkWriter(SinkWriter):
         table = cfg.target_table
         cur = conn.cursor()
         schema = cfg.tgt_schema or "dbo"
-        cur.execute("SELECT COUNT(*) FROM information_schema.tables "
-                    "WHERE table_schema=%s AND table_name=%s",
-                    (schema, table))
+        _exec(cur, "SELECT COUNT(*) FROM information_schema.tables "
+                   "WHERE table_schema=%s AND table_name=%s",
+              (schema, table))
         exists = cur.fetchone()[0] > 0
         if cfg.save_mode == "overwrite" and exists:
             cur.execute(f"DROP TABLE {self._table_ref(table)}")

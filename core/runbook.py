@@ -238,7 +238,7 @@ def create_runbook(data: dict, operator: str = "") -> dict:
         " VALUES(?,?,?,?,?,?)",
         (name, str(data.get("description") or ""), json.dumps(steps, ensure_ascii=False),
          1 if data.get("enabled", 1) else 0, db.now_iso(), db.now_iso()))
-    db.add_log("info", "runbook", f"创建恢复剧本 #{rid}「{name}」（{len(steps)} 步骤，"
+    db.add_log("info", "runbook", f"创建恢复剧本 {rid}「{name}」（{len(steps)} 步骤，"
                f"操作人 {operator or '-'}）")
     return get_runbook(rid)
 
@@ -269,7 +269,7 @@ def delete_runbook(runbook_id: int) -> bool:
     _ensure_tables()
     db.execute("DELETE FROM runbooks WHERE id=?", (int(runbook_id),))
     db.execute("DELETE FROM runbook_runs WHERE runbook_id=?", (int(runbook_id),))
-    db.add_log("info", "runbook", f"删除恢复剧本 #{runbook_id}「{old['name']}」")
+    db.add_log("info", "runbook", f"删除恢复剧本 {runbook_id}「{old['name']}」")
     return True
 
 
@@ -330,7 +330,7 @@ def _step_run_backup(params: dict, operator: str) -> dict:
     status = str(rec.get("status") or "").lower()
     if status != "success":
         raise ValueError(f"备份未成功: {str(rec.get('message') or status)[:200]}")
-    return {"message": f"备份成功（记录 #{rec.get('id')}，"
+    return {"message": f"备份成功（记录 {rec.get('id')}，"
                        f"{rec.get('size_human') or rec.get('size') or ''}）",
             "record_id": rec.get("id")}
 
@@ -353,11 +353,11 @@ def _step_restore_latest(params: dict, operator: str) -> dict:
         kwargs["target_host"] = str(params["target_host"])
     rrec = scheduler.run_restore_now(rec["id"], **kwargs)
     if rrec is None:
-        raise ValueError(f"恢复记录 #{rec['id']} 未执行")
+        raise ValueError(f"恢复记录 {rec['id']} 未执行")
     status = str(rrec.get("status") or "").lower()
     if status != "success":
         raise ValueError(f"恢复未成功: {str(rrec.get('message') or status)[:200]}")
-    return {"message": f"备份记录 #{rec['id']} 已恢复到"
+    return {"message": f"备份记录 {rec['id']} 已恢复到"
                        f"{params.get('target_db') or '目标库'}",
             "restore_record_id": rrec.get("id")}
 
@@ -460,9 +460,9 @@ def _step_clone(params: dict, operator: str) -> dict:
         cur = db.query_one("SELECT status, note FROM clone_requests WHERE id=?", (rid,))
         status = str((cur or {}).get("status") or status)
     if status != "ready":
-        raise ValueError(f"克隆 #{rid} 未就绪（status={status}）: "
+        raise ValueError(f"克隆 {rid} 未就绪（status={status}）: "
                          f"{str((cur or {}).get('note') or '')[:150]}")
-    return {"message": f"测试克隆 #{rid} 已就绪", "clone_id": rid}
+    return {"message": f"测试克隆 {rid} 已就绪", "clone_id": rid}
 
 
 def _step_dr_compensate(params: dict, operator: str) -> dict:
@@ -517,7 +517,7 @@ def _step_dr_compensate(params: dict, operator: str) -> dict:
         raise ValueError("补偿动作未成功（status=%s）：%s"
                          % (status or "-",
                             str((cur or {}).get("message") or "")[:200]))
-    return {"message": "补偿动作执行完成（%s，补偿作业 #%s）"
+    return {"message": "补偿动作执行完成（%s，补偿作业 %s）"
                         % (act.get("label") or "补偿", new_run),
             "compensation_run_id": new_run,
             "rto_sec": (cur or {}).get("rto_sec")}
@@ -561,9 +561,9 @@ def _execute_run(run_id: int, runbook_id: int, steps: List[dict],
     started_iso = db.now_iso()
     _update_run(run_id, status="running", started_at=started_iso,
                 current_seq=0, steps_log=json.dumps([], ensure_ascii=False))
-    db.add_log("info", "runbook", f"剧本 #{runbook_id} 开始执行（run #{run_id}，"
+    db.add_log("info", "runbook", f"剧本 {runbook_id} 开始执行（运行 {run_id}，"
                f"操作人 {operator or '-'}）")
-    _emit_notify("runbook.start", {"message": f"恢复剧本 run #{run_id} 开始执行",
+    _emit_notify("runbook.start", {"message": f"恢复剧本运行 {run_id} 开始执行",
                                    "severity": "info"})
     log: List[dict] = []
     final_status = "success"
@@ -660,13 +660,13 @@ def _execute_run(run_id: int, runbook_id: int, steps: List[dict],
                         stopped="已停止").get(final_status, final_status)
         _emit_notify("runbook.finish" if final_status == "success"
                      else "runbook.fail", {
-            "message": (f"恢复剧本 run #{run_id} {_verdict}"
+            "message": (f"恢复剧本运行 {run_id} {_verdict}"
                         f"（RTO {rto}s）{'：' + error if error else ''}"),
             "severity": "info" if final_status == "success" else "critical",
             "rto_sec": rto, "run_id": run_id,
         })
         db.add_log("info" if final_status == "success" else "error", "runbook",
-                   f"剧本 #{runbook_id} 执行{_verdict}，RTO {rto}s"
+                   f"剧本 {runbook_id} 执行{_verdict}，RTO {rto}s"
                    f"{'：' + error if error else ''}")
     except Exception as exc:  # noqa: BLE001
         rto = round(time.monotonic() - t0, 3)
@@ -718,7 +718,7 @@ def approve_run(run_id: int, seq: int, operator: str = "") -> dict:
     approved.add(seq)
     _update_run(run_id, approved_seqs=json.dumps(sorted(approved)))
     db.add_log("info", "runbook",
-               f"run #{run_id} 步骤 {seq} 审批放行（操作人 {operator or '-'}）")
+               f"运行 {run_id} 步骤 {seq} 审批放行（操作人 {operator or '-'}）")
     return get_run(run_id)
 
 
@@ -734,6 +734,6 @@ def stop_run(run_id: int, operator: str = "") -> dict:
     _update_run(run_id, status="stopped",
                 error=run.get("error") or "人工停止",
                 finished_at=db.now_iso())
-    db.add_log("warning", "runbook", f"run #{run_id} 已被人工停止"
+    db.add_log("warning", "runbook", f"运行 {run_id} 已被人工停止"
                f"（操作人 {operator or '-'}）")
     return get_run(run_id)

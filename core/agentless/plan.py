@@ -15,10 +15,16 @@ from __future__ import annotations
 import json
 from typing import Optional
 
+import config
 from .channels import INVASION_LEVELS, channels, target_requirements
 
 #: 等级轻重顺序（用于取"最高侵入等级"）：越靠后越重
 _LEVEL_ORDER = ["A0", "A1", "A2", "A3", "X"]
+
+#: 纯 REST 控制面、完全不连目标端 shell 的类型：
+#: 虚拟机（vCenter/Hyper-V/libvirt/PVE 控制面）、对象存储（S3）、群晖 NAS（DSM FileStation）。
+#: 群晖曾漏登记，导致通道透视把它算成 SSH → 虚报 A1 侵入等级（其引擎全程只调 DSM API）。
+_REST_TYPES = ("vm", "object_storage", "synology")
 
 #: 走本机/目标端自带客户端执行的数据库（logical 模式）
 _DB_NATIVE_CLIENT = {
@@ -74,10 +80,12 @@ def plan_for_task(task: dict, ssh_host: Optional[dict] = None) -> dict:
     used: list[dict] = []
 
     # ---- 1) 预检/列举通道：与备份执行通道可能不同，必须分开算 ----
-    if db_type in ("vm", "object_storage"):
-        probe = _mk(by_id, "rest", "虚拟化控制面 / 对象存储 S3 REST 端口，纯标准协议探活")
-    elif db_type == "file":
-        probe = _mk(by_id, "ssh", "文件系统备份经 SSH/SFTP 执行")
+    if db_type in _REST_TYPES:
+        probe = _mk(by_id, "rest",
+                    "虚拟化控制面 / 对象存储 S3 / 群晖 DSM REST 接口，纯标准协议探活")
+    elif db_type in config.FILE_LEVEL_BACKUP_TYPES:
+        # file / NAS / Docker / K8s / SAN：目标端执行命令（tar/docker/kubectl/磁带）
+        probe = _mk(by_id, "ssh", "文件级备份经 SSH/SFTP 在目标端执行")
     else:
         probe = _mk(by_id, "native-protocol",
                     "连接测试 / 拉库列表走数据库原生协议直连")
@@ -85,9 +93,9 @@ def plan_for_task(task: dict, ssh_host: Optional[dict] = None) -> dict:
         used.append(probe)
 
     # ---- 2) 执行通道 ----
-    # 纯 REST 控制面的类型（对象存储、虚拟机）压根不连目标端 shell，因此**不应**
-    # 出现 SSH 通道：把它们算成 SSH 会虚报侵入等级。
-    if db_type in ("vm", "object_storage"):
+    # 纯 REST 控制面的类型（对象存储、虚拟机、群晖 NAS）压根不连目标端 shell，
+    # 因此**不应**出现 SSH 通道：把它们算成 SSH 会虚报侵入等级。
+    if db_type in _REST_TYPES:
         return {
             "task_id": task.get("id"), "task_name": task.get("name") or "",
             "db_type": db_type, "backup_mode": mode, "realtime": realtime,

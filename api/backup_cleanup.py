@@ -38,6 +38,30 @@ def api_cleanup_save_config():
     return jsonify({"ok": True, "config": cfg})
 
 
+@api_bp.route("/backup-cleanup/retention-audit", methods=["GET"])
+@login_required
+def api_cleanup_retention_audit():
+    """保留策略审计：多少任务没配（永不清理）、占用多少、能释放多少。"""
+    from core import backup_cleanup
+    return jsonify({"ok": True, **backup_cleanup.retention_audit()})
+
+
+@api_bp.route("/backup-cleanup/retention-apply", methods=["POST"])
+@login_required
+def api_cleanup_retention_apply():
+    """给没配保留策略的任务批量设置天数/份数（support dry_run）。"""
+    from core import backup_cleanup
+    data = request.get_json(silent=True) or {}
+    try:
+        res = backup_cleanup.apply_default_retention(
+            days=data.get("days") or 0, count=data.get("count") or 0,
+            task_ids=data.get("task_ids") or None,
+            dry_run=bool(data.get("dry_run")))
+    except ValueError as e:
+        return jsonify({"ok": False, "error": str(e)}), 400
+    return jsonify(res)
+
+
 @api_bp.route("/backup-cleanup/preview", methods=["POST"])
 @api_bp.route("/backup-cleanup/preview/<int:task_id>", methods=["POST"])
 @login_required

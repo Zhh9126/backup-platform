@@ -30,12 +30,26 @@ from core.engines.redis import RedisEngine
 from core.engines.mongodb import MongoEngine
 from core.engines.neo4j import Neo4jEngine
 from core.engines.file import FileBackupEngine
+from core.engines.container import DockerEngine, KubernetesEngine
 from core.engines.object_storage import ObjectStorageEngine
 from core.engines.synology import SynologyEngine
 from core.engines.qdrant import QdrantEngine
 from core.engines.chroma import ChromaEngine
 from core.engines.highgo import HighGoEngine
 from core.engines.gaussdb import GaussDBEngine
+from core.engines.extended_family import (CacheEngine, ClickHouseEngine,
+                                          DB2Engine, GBaseEngine,
+                                          InformixEngine, KBaseEngine,
+                                          PerconaEngine, SAPHANAEngine,
+                                          ShenTongEngine, SinoDBEngine,
+                                          TDSQLPGEngine, TDengineEngine)
+from core.engines.hdfs import HDFSEngine
+from core.engines.ndmp import NDMPEngine
+from core.engines.hive import HiveEngine
+from core.engines.domestic_family import (AntDBEngine, FusionDBEngine,
+                                          HotDBEngine, MogDBEngine,
+                                          PolarDBMySQL, PolarDBPGEngine,
+                                          SGRDBPGEngine, TDSQLMySQL)
 from core.engines.vastbase import VastbaseEngine
 from core.engines.greatdb import GreatDBEngine
 from core.engines.goldendb import GoldenDBEngine
@@ -43,6 +57,8 @@ from core.engines.jdbc_logical import JDBCLogicalEngine
 from core.engines.uxdb import UXDBEngine
 from core.engines.tidb import TiDBEngine
 from core.engines.oceanbase import OceanBaseEngine
+# 2026-11-29：搜索引擎（纯 HTTP 逻辑导出通道，零安装）
+from core.engines.elasticsearch import ElasticsearchEngine, OpenSearchEngine
 
 
 def _register_vm_engine():
@@ -78,10 +94,16 @@ ENGINE_REGISTRY = {
     "mongodb": MongoEngine,
     "neo4j": Neo4jEngine,
     "file": FileBackupEngine,
+    "docker": DockerEngine,
+    "k8s": KubernetesEngine,
+    # LAN-Free：SAN 直连磁带（控制面在平台，数据面在备份代理主机）
     "object_storage": ObjectStorageEngine,
     "synology": SynologyEngine,
     "qdrant": QdrantEngine,
     "chroma": ChromaEngine,
+    # 2026-11-29 搜索引擎（Elasticsearch / OpenSearch，纯 HTTP 零安装）
+    "elasticsearch": ElasticsearchEngine,
+    "opensearch": OpenSearchEngine,
     # 国产数据库协议兼容层（PG 系 / MySQL 系复用既有引擎）
     "highgo": HighGoEngine,
     "uxdb": UXDBEngine,
@@ -92,6 +114,33 @@ ENGINE_REGISTRY = {
     "vastbase": VastbaseEngine,
     "greatdb": GreatDBEngine,
     "goldendb": GoldenDBEngine,
+    # 2026-11-28 长尾数据库扩充（对齐 ZBackup / 鼎甲清单）：协议兼容的复用同族，
+    # 其余走 JDBC 逻辑导出通道（driver 见 core/jdbc.DRIVER_CONFIG）
+    "gbase": GBaseEngine,
+    "percona": PerconaEngine,
+    "tdsql_pg": TDSQLPGEngine,
+    "db2": DB2Engine,
+    "clickhouse": ClickHouseEngine,
+    "tdengine": TDengineEngine,
+    "sap_hana": SAPHANAEngine,
+    "informix": InformixEngine,
+    "cache": CacheEngine,
+    "shentong": ShenTongEngine,
+    "sinodb": SinoDBEngine,
+    "kbase": KBaseEngine,
+    "hive": HiveEngine,
+    # 2026-11-28 分布式文件保护（零 Agent，SSH + 集群自带 hdfs/hive 命令）
+    "hdfs": HDFSEngine,
+    "ndmp": NDMPEngine,
+    # 2026-11-28 兼容性矩阵：国产/云数据库同族适配（协议兼容，复用同族工具链）
+    "mogdb": MogDBEngine,
+    "antdb": AntDBEngine,
+    "fusiondb": FusionDBEngine,
+    "sgrbdpg": SGRDBPGEngine,
+    "polardb_pg": PolarDBPGEngine,
+    "tdsql_mysql": TDSQLMySQL,
+    "hotdb": HotDBEngine,
+    "polardb_mysql": PolarDBMySQL,
     # 2026-11-13：通用 JDBC 逻辑备份（长尾库型兜底：Db2/HANA/Vertica/Teradata 等）
     "jdbc_generic": JDBCLogicalEngine,
 }
@@ -105,7 +154,14 @@ ENGINE_DISPLAY["vm"] = "虚拟机"
 _CORE_SELF = ("oracle", "kingbase", "dameng")
 _PERIPHERAL_API = ("mysql", "mariadb", "postgresql", "sqlserver",
                    "redis", "mongodb", "neo4j", "file", "vm", "object_storage", "synology",
-                   "qdrant", "chroma", "highgo", "uxdb", "tidb", "oceanbase")
+                   "docker", "k8s",
+                   "qdrant", "chroma", "elasticsearch", "opensearch",
+                   "highgo", "uxdb", "tidb", "oceanbase",
+                   "mogdb", "antdb", "fusiondb", "sgrbdpg", "polardb_pg",
+                   "tdsql_mysql", "hotdb", "polardb_mysql",
+                   "gbase", "percona", "tdsql_pg", "db2", "clickhouse",
+                   "tdengine", "sap_hana", "informix", "cache", "shentong",
+                   "sinodb", "kbase", "hive", "hdfs", "ndmp")
 for _name in _CORE_SELF:
     if _name in ENGINE_REGISTRY:
         ENGINE_REGISTRY[_name].adapter_tier = "core_self"
@@ -147,6 +203,142 @@ def supported_types() -> list:
 # 部分引擎并不支持物理备份/全实例/同步，这里按各引擎**真实能力**逐项声明，
 # 供前端下拉与能力提示诚实展示（新增类型时请同步登记）。
 _ENGINE_META_OVERRIDE = {
+    # ---- 2026-11-28 长尾库：通道与驱动要求如实标注 ----
+    "gbase": {"icon": "bi-database", "description":
+              "GBase 8a（南大通用，MySQL 协议）：mysqldump/xtrabackup 通道",
+              "backup_modes": ["logical", "physical"],
+              "supports_incremental": True, "supports_full_instance": True,
+              "supports_sync": False},
+    "percona": {"icon": "bi-database", "description":
+                "Percona Server（MySQL 完全兼容）：mysqldump/xtrabackup 通道",
+                "backup_modes": ["logical", "physical"],
+                "supports_incremental": True, "supports_full_instance": True,
+                "supports_sync": True},
+    "tdsql_pg": {"icon": "bi-hdd-network", "description":
+                 "TDSQL-PG（原 TBase，PG 协议）：pg_dump/pg_basebackup 通道",
+                 "backup_modes": ["logical", "physical"],
+                 "supports_incremental": True, "supports_full_instance": True,
+                 "supports_sync": False},
+    "db2": {"icon": "bi-database-fill", "description":
+            "IBM Db2：走 JDBC 逻辑导出（需 db2jcc4.jar；原生物理备份需 db2 客户端）",
+            "backup_modes": ["logical"], "supports_incremental": False,
+            "supports_full_instance": False, "supports_sync": False},
+    "clickhouse": {"icon": "bi-lightning", "description":
+                   "ClickHouse：走 JDBC 逻辑导出（需 clickhouse-jdbc jar）",
+                   "backup_modes": ["logical"], "supports_incremental": False,
+                   "supports_full_instance": False, "supports_sync": False},
+    "tdengine": {"icon": "bi-activity", "description":
+                 "TDengine：走 JDBC 逻辑导出（需 taos-jdbcdriver jar）",
+                 "backup_modes": ["logical"], "supports_incremental": False,
+                 "supports_full_instance": False, "supports_sync": False},
+    "sap_hana": {"icon": "bi-boxes", "description":
+                 "SAP HANA：走 JDBC 逻辑导出（需 ngdbc.jar；Backint 通道需 HANA 侧配置）",
+                 "backup_modes": ["logical"], "supports_incremental": False,
+                 "supports_full_instance": False, "supports_sync": False},
+    "informix": {"icon": "bi-database", "description":
+                 "IBM Informix：走 JDBC 逻辑导出（需 ifxjdbc.jar）",
+                 "backup_modes": ["logical"], "supports_incremental": False,
+                 "supports_full_instance": False, "supports_sync": False},
+    "cache": {"icon": "bi-database", "description":
+              "InterSystems Caché：走 JDBC 逻辑导出（需 cache-jdbc jar）",
+              "backup_modes": ["logical"], "supports_incremental": False,
+              "supports_full_instance": False, "supports_sync": False},
+    "shentong": {"icon": "bi-database-check", "description":
+                 "神通 ShenTong：走 JDBC 逻辑导出（需 oscarJDBC jar）",
+                 "backup_modes": ["logical"], "supports_incremental": False,
+                 "supports_full_instance": False, "supports_sync": False},
+    "sinodb": {"icon": "bi-database", "description":
+               "SinoDB（星瑞格，Informix 系）：走 JDBC 逻辑导出",
+               "backup_modes": ["logical"], "supports_incremental": False,
+               "supports_full_instance": False, "supports_sync": False},
+    "kbase": {"icon": "bi-database", "description":
+              "KBase：走 JDBC 逻辑导出（需 kbase-jdbc jar）",
+              "backup_modes": ["logical"], "supports_incremental": False,
+              "supports_full_instance": False, "supports_sync": False},
+    "hive": {"icon": "bi-diagram-3", "description":
+             "Apache Hive（库/表/用户级）：EXPORT TABLE + SHOW CREATE TABLE + GRANT 导出，"
+             "零 Agent（SSH + beeline/hive），支持跨集群 IMPORT",
+             "backup_modes": ["logical"], "supports_incremental": False,
+             "supports_full_instance": False, "supports_sync": False},
+    "ndmp": {"icon": "bi-hdd-network", "description":
+             "NAS 带外备份（NDMP 适配层）：纳管 EMC/NetApp/华为等 NAS，"
+             "经备份机 ndmjob 执行全量/增量备份与恢复，无需在 NAS 装代理；"
+             "NDMP v4 控制面已实现（XDR/连接/认证/设备画像/磁带操作，"
+             "可直连 NAS 探测）；数据面搬运需真实设备联调",
+             "backup_modes": ["logical"], "supports_incremental": True,
+             "supports_full_instance": True, "supports_sync": False},
+    "hdfs": {"icon": "bi-hdd-network", "description":
+             "HDFS 分布式文件：零 Agent（SSH + hdfs dfs），全量/增量、多通道并行、"
+             "可选快照一致性；恢复到 HDFS（原/跨集群）/ 对象存储 / Linux 文件系统；"
+             "支持单目录或文件与 include/exclude 筛选",
+             "backup_modes": ["logical"], "supports_incremental": True,
+             "supports_full_instance": True, "supports_sync": False},
+    # ---- 2026-11-28 兼容性矩阵：国产/云数据库同族适配（与同族工具链一致）----
+    "mogdb": {
+        "icon": "bi-database-check",
+        "description": "MogDB（云和恩墨，openGauss 系）：gs_dump/gs_restore/gs_basebackup",
+        "backup_modes": ["logical", "physical"],
+        "supports_incremental": True,
+        "supports_full_instance": True,
+        "supports_sync": False,
+    },
+    "antdb": {
+        "icon": "bi-database",
+        "description": "AntDB（亚信，PostgreSQL 系）：pg_dump/pg_basebackup",
+        "backup_modes": ["logical", "physical"],
+        "supports_incremental": True,
+        "supports_full_instance": True,
+        "supports_sync": True,
+    },
+    "fusiondb": {
+        "icon": "bi-database",
+        "description": "FusionDB（PostgreSQL 系）：pg_dump/pg_basebackup",
+        "backup_modes": ["logical", "physical"],
+        "supports_incremental": True,
+        "supports_full_instance": True,
+        "supports_sync": True,
+    },
+    "sgrbdpg": {
+        "icon": "bi-database",
+        "description": "SG-RDB-PG（神舟通用，PostgreSQL 系）：pg_dump/pg_basebackup",
+        "backup_modes": ["logical", "physical"],
+        "supports_incremental": True,
+        "supports_full_instance": True,
+        "supports_sync": False,
+    },
+    "polardb_pg": {
+        "icon": "bi-cloud",
+        "description": "PolarDB PostgreSQL 版（阿里云，兼容 PG 协议）：pg_dump/pg_basebackup",
+        "backup_modes": ["logical", "physical"],
+        "supports_incremental": True,
+        "supports_full_instance": False,
+        "supports_sync": False,
+    },
+    "tdsql_mysql": {
+        "icon": "bi-hdd-network",
+        "description": "TDSQL（腾讯云 MySQL 版，经代理连接）：mysqldump/xtrabackup",
+        "backup_modes": ["logical", "physical"],
+        "supports_incremental": True,
+        "supports_full_instance": False,
+        "supports_sync": False,
+    },
+    "hotdb": {
+        "icon": "bi-diagram-2",
+        "description": "HotDB（热璞分布式 MySQL，经计算节点连接）：mysqldump",
+        "backup_modes": ["logical"],
+        "supports_incremental": False,
+        "supports_full_instance": False,
+        "supports_sync": False,
+    },
+    "polardb_mysql": {
+        "icon": "bi-cloud",
+        "description": "PolarDB MySQL 版（阿里云，兼容 MySQL 协议）：mysqldump/xtrabackup",
+        "backup_modes": ["logical", "physical"],
+        "supports_incremental": True,
+        "supports_full_instance": False,
+        "supports_sync": False,
+    },
+
     "panwei": {
         "icon": "bi-hdd-network",
         "description": "磐维 PanWeiDB（openGauss 系，中国移动 × 华为）：gs_dump/gs_restore/gsql/gs_basebackup；"
@@ -187,6 +379,29 @@ _ENGINE_META_OVERRIDE = {
         "supports_full_instance": False,
         "supports_sync": False,
     },
+    "docker": {
+        "icon": "bi-box-seam",
+        "category": "container",
+        "description": "Docker 宿主机容器级保护：镜像（docker save）+ 容器运行时配置"
+                       "（端口/环境变量/挂载/网络/重启策略）+ 命名卷数据一体打包；"
+                       "恢复在任意宿主机重建容器并回灌卷数据；宿主机零安装（走 SSH/Agent 通道）",
+        "backup_modes": ["logical"],
+        "supports_incremental": False,
+        "supports_full_instance": False,
+        "supports_sync": False,
+    },
+    "k8s": {
+        "icon": "bi-diagram-2",
+        "category": "container",
+        "description": "Kubernetes 命名空间级保护：资源对象（Deployment/StatefulSet/"
+                       "DaemonSet/Service/ConfigMap/Secret/Ingress/PVC/RBAC/HPA 等）"
+                       "+ PVC 数据；恢复按声明重建到本集群或另一集群（清单自动清洗"
+                       "resourceVersion/clusterIP 等服务端字段）；管理节点零安装",
+        "backup_modes": ["logical"],
+        "supports_incremental": False,
+        "supports_full_instance": False,
+        "supports_sync": False,
+    },
     # ---- 2026-11-13：按各引擎**真实能力**补齐（此前全部落到乐观默认值，
     #      「数据库类型」页面把 redis/file/mongodb 也标成「物理 + 全实例 + 增量」）----
     "mysql": {
@@ -221,9 +436,14 @@ _ENGINE_META_OVERRIDE = {
     },
     "opengauss": {
         "icon": "bi-database-fill-gear",
-        "description": "openGauss：gs_dump 逻辑 + gs_basebackup 物理；物理增量未实现（诚实回退全量）",
+        "description": "openGauss：gs_dump 逻辑 + gs_basebackup 物理全量；"
+                       "物理增量走 gs_probackup（高级参数 physical_tool=gs_probackup，"
+                       "服务端需 enable_cbm_tracking=on）",
+        # 2026-11-29 更正：引擎早已实现 gs_probackup 的 full/delta 通道
+        # （_backup_physical_remote 判断 physical_tool），此前这里写
+        # 「物理增量未实现」属陈旧描述，会让前端把能力标错。
         "backup_modes": ["logical", "physical"],
-        "supports_incremental": False, "supports_full_instance": True, "supports_sync": True,
+        "supports_incremental": True, "supports_full_instance": True, "supports_sync": True,
     },
     "dameng": {
         "icon": "bi-database-fill-gear",
@@ -266,6 +486,24 @@ _ENGINE_META_OVERRIDE = {
         "description": "向量库 Chroma：集合级导出/导入（HTTP API）",
         "backup_modes": ["logical"],
         "supports_incremental": False, "supports_full_instance": False, "supports_sync": False,
+    },
+    # ---- 2026-11-29 搜索引擎：纯 HTTP 索引级逻辑导出（零安装、跨版本可恢复）----
+    "elasticsearch": {
+        "icon": "bi-search",
+        "description": "Elasticsearch：HTTP 索引级逻辑导出（mapping + settings + 文档），"
+                       "scroll 游标分批、流式写盘；恢复建索引 + _bulk 灌入 + 条数硬核对。"
+                       "配置 extra.es_snapshot_repo 可改走集群原生快照通道"
+                       "（段文件级复制，需集群侧 path.repo 注册仓库；"
+                       "产物留在仓库，平台仅保留指向快照的清单）",
+        "backup_modes": ["logical"],
+        "supports_incremental": False, "supports_full_instance": True, "supports_sync": False,
+    },
+    "opensearch": {
+        "icon": "bi-search",
+        "description": "OpenSearch：与 Elasticsearch 同源 REST 语义，复用同一逻辑导出通道"
+                       "（mapping/settings/文档 + _bulk 恢复 + 条数硬核对）",
+        "backup_modes": ["logical"],
+        "supports_incremental": False, "supports_full_instance": True, "supports_sync": False,
     },
     "highgo": {
         "icon": "bi-database-fill-gear",

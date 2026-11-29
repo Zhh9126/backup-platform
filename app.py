@@ -226,6 +226,8 @@ def create_app() -> Flask:
                     "platform_version": config.PLATFORM_VERSION,
                     "has_ai_agent": _has_ai_agent(),
                     "license_info": license_mod.get_license_info(),
+                    # 全类型显示名（巡检/报表/记录页共用，避免页面显示 object_storage 这类原始 key）
+                    "db_type_names": dict(config.DB_DISPLAY_NAMES),
                     "brand": _brand}
         except Exception as e:  # noqa: BLE001 - 注入失败不能影响页面渲染
             print(f"[startup] bkp_meta 注入失败（前端将回退到 /api/meta）: {e}")
@@ -233,6 +235,7 @@ def create_app() -> Flask:
                     "platform_version": config.PLATFORM_VERSION,
                     "has_ai_agent": _has_ai_agent(),
                     "license_info": {},
+                    "db_type_names": dict(config.DB_DISPLAY_NAMES),
                     "brand": _brand}
 
     app.config["BACKUP_ROOT"] = str(config.get_backup_root())
@@ -258,6 +261,16 @@ def create_app() -> Flask:
                     _root_info["path"])
     except Exception as _pe:  # noqa: BLE001 - 检查失败不影响启动
         _store_log.info("[存储] Docker 环境检查跳过: %s", _pe)
+
+    # 存储落点安全评估：结论写进系统日志（日志中心可见），并供首页/设置页展示。
+    # critical = 容器可写层 + 已有备份产物（容器重建即丢真实数据）。
+    try:
+        from core import storage_safety as _ss
+        _safety = _ss.startup_check()
+        if _safety.get("severity") in ("critical", "warning"):
+            _store_log.warning("[存储安全] %s", _safety.get("message"))
+    except Exception as _se:  # noqa: BLE001
+        _store_log.info("[存储] 落点安全评估跳过: %s", _se)
 
     @app.after_request
     def _security_headers(resp):
@@ -471,7 +484,32 @@ def create_app() -> Flask:
     @app.route("/tasks")
     @login_required
     def tasks_page():
-        return render_template("tasks.html", page="tasks")
+        # 类型下拉改为按**已注册引擎**渲染：此前是静态写死 13 项，
+        # 引擎扩到 49 类后新类型在表单里根本选不到（2026-11-28 发现）。
+        from core.engines import engine_meta_map, supported_types
+        _groups = [
+            ("数据库（含国产/云数据库）", [
+                t for t in supported_types()
+                if t not in ("file", "synology", "object_storage", "docker",
+                             "k8s", "vm", "os", "ndmp")]),
+            # NAS：文件级（file/synology）+ NDMP 带外（厂商 NAS 设备）
+            ("文件 / NAS", ["file", "synology", "ndmp"]),
+            ("对象存储", ["object_storage"]),
+            ("容器化负载", ["docker", "k8s"]),
+        ]
+        _meta = engine_meta_map()
+        _opts = []
+        for gname, types in _groups:
+            items = []
+            for t in types:
+                m = _meta.get(t) or {}
+                label = m.get("display_name") or t
+                desc = (m.get("description") or "").strip()
+                items.append({"value": t, "label": label,
+                              "desc": desc[:80]})
+            if items:
+                _opts.append({"group": gname, "items": items})
+        return render_template("tasks.html", page="tasks", db_type_groups=_opts)
 
     @app.route("/records")
     @login_required
@@ -509,6 +547,13 @@ def create_app() -> Flask:
     def file_backup_page():
         return render_template("file_backup.html", page="file_backup", test_record_category="storage")
 
+    @app.route("/volume_cdp")
+    @login_required
+    def volume_cdp_page():
+        """卷级持续保护：周期快照（CDC 差分，RPO=周期）与 IO 级
+        （dm-thin 快照 + thin_delta 块差异，RPO 可到 1s）两种模式。"""
+        return render_template("volume_cdp.html", page="volume_cdp")
+
     @app.route("/synology")
     @login_required
     def synology_page():
@@ -545,12 +590,39 @@ def create_app() -> Flask:
     @app.route("/deploy")
     @login_required
     def deploy_page():
-        return render_template("deploy.html", page="deploy")
+        # 部署类型下拉按「**真的能部署**的类型」渲染：此前写死 9 项，
+        # 而同族库（MariaDB/Percona/瀚高/Vastbase/MogDB…）复用同一套初始化
+        # 命令、完全可部署，写死就让用户选不到（2026-11-29）。
+        from core.deploy import deployable_types
+
+        _groups = [
+            ("MySQL 系", ["mysql", "mariadb", "percona", "tdsql_mysql",
+                          "gbase", "polardb_mysql", "hotdb"]),
+            ("PostgreSQL 系", ["postgresql", "highgo", "vastbase", "uxdb",
+                               "antdb", "fusiondb", "sgrbdpg", "polardb_pg",
+                               "tdsql_pg"]),
+            ("openGauss 系", ["opengauss", "mogdb"]),
+            ("国产/商业库", ["oracle", "kingbase", "dameng"]),
+            ("NoSQL", ["redis", "mongodb"]),
+        ]
+        _ok = set(deployable_types())
+        _groups = [(g, [t for t in ts if t in _ok]) for g, ts in _groups]
+        _groups = [(g, ts) for g, ts in _groups if ts]
+        # 显示名统一取引擎元数据（避免模板里出现未定义变量）
+        from core.engines import engine_meta_map
+        _meta = engine_meta_map()
+        _labels = {t: ((_meta.get(t) or {}).get("display_name") or t)
+                   for _g, ts in _groups for t in ts}
+        return render_template("deploy.html", page="deploy",
+                               deploy_type_groups=_groups,
+                               deploy_type_labels=_labels)
 
     @app.route("/vdb")
     @login_required
     def vdb_page():
-        return render_template("vdb.html", page="vdb")
+        # 2026-11-27 合并到克隆服务页：克隆库（VDB）列表已并入 /clone 下方区块，
+        # 旧入口保留 302 兼容书签与外部链接，不再单独占一个菜单。
+        return redirect("/clone")
 
     @app.route("/drills")
     @login_required
@@ -709,6 +781,19 @@ def create_app() -> Flask:
     @login_required
     def test_records_page():
         return render_template("test_records.html", page="test_records")
+
+    @app.route("/container")
+    @login_required
+    def container_page():
+        """容器 / K8s 备份：Docker 容器（镜像+运行配置+命名卷）与 K8s 命名空间
+        （资源对象+PVC 数据）的任务、恢复点与产物明细。"""
+        return render_template("container.html", page="container")
+
+    @app.route("/sql-export")
+    @login_required
+    def sql_export_page_view():
+        """平台侧 SQL 导出：只读取数导出为 CSV/TSV/SQL（服务端游标分批）。"""
+        return render_template("sql_export.html", page="sql_export")
 
     @app.route("/vm")
     @login_required

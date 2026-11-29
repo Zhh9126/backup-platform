@@ -1,0 +1,142 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="toolbar">
+  <div>
+    <div class="page-title" data-i18n="容器/K8s备份">容器/K8s备份</div>
+    <div class="page-sub" data-i18n="Docker 容器（镜像 + 运行配置 + 命名卷）/ Kubernetes 命名空间（资源对象 + PVC 数据）· 宿主机与管理节点零安装">Docker 容器（镜像 + 运行配置 + 命名卷）/ Kubernetes 命名空间（资源对象 + PVC 数据）· 宿主机与管理节点零安装</div>
+  </div>
+  <div class="d-flex gap-2">
+    <button class="btn btn-outline-secondary btn-sm" id="ctRefresh" data-i18n="刷新">刷新</button>
+    <button class="btn btn-primary btn-sm" id="ctNew" data-i18n="新建任务">新建任务</button>
+  </div>
+</div>
+
+<div class="row g-2 mb-3" id="ctKpi"></div>
+
+<div class="page-card p-3 mb-3">
+  <div class="alert alert-info mb-0 small" data-i18n="容器化负载走 SSH / Agent 通道在宿主机执行 docker、在管理节点执行 kubectl，目标端零安装；卷与 PVC 数据为文件级拷贝，需要强一致请在任务里开启「备份期间停容器」；容器化负载没有通用块级增量，增量/差异会如实回退为全量。">容器化负载走 SSH / Agent 通道在宿主机执行 docker、在管理节点执行 kubectl，目标端零安装；卷与 PVC 数据为文件级拷贝，需要强一致请在任务里开启「备份期间停容器」；容器化负载没有通用块级增量，增量/差异会如实回退为全量。</div>
+</div>
+
+<div class="page-card p-3 mb-3">
+  <div class="d-flex justify-content-between align-items-center mb-2">
+    <h6 class="mb-0" data-i18n="保护任务">保护任务</h6>
+    <span class="text-muted small" id="ctTaskCount"></span>
+  </div>
+  <div class="table-responsive">
+    <table class="table align-middle mb-0">
+      <thead><tr>
+        <th>#</th><th data-i18n="任务">任务</th><th data-i18n="类型">类型</th>
+        <th data-i18n="目标主机">目标主机</th><th data-i18n="备份对象">备份对象</th>
+        <th data-i18n="调度">调度</th><th data-i18n="最近状态">最近状态</th>
+        <th data-i18n="最近成功">最近成功</th><th data-i18n="操作">操作</th>
+      </tr></thead>
+      <tbody id="ctTasks"></tbody>
+    </table>
+  </div>
+</div>
+
+<div class="page-card p-3">
+  <div class="d-flex justify-content-between align-items-center mb-2">
+    <h6 class="mb-0" data-i18n="恢复点">恢复点</h6>
+    <span class="text-muted small" id="ctRpCount"></span>
+  </div>
+  <div class="table-responsive">
+    <table class="table align-middle mb-0">
+      <thead><tr>
+        <th>#</th><th data-i18n="任务">任务</th><th data-i18n="类型">类型</th>
+        <th data-i18n="备份对象">备份对象</th><th data-i18n="开始时间">开始时间</th>
+        <th data-i18n="耗时">耗时</th><th data-i18n="大小">大小</th>
+        <th data-i18n="状态">状态</th><th data-i18n="操作">操作</th>
+      </tr></thead>
+      <tbody id="ctRps"></tbody>
+    </table>
+  </div>
+</div>
+
+<div class="modal fade" id="ctTaskModal" tabindex="-1">
+  <div class="modal-dialog modal-lg">
+    <div class="modal-content">
+      <div class="modal-header"><h5 class="modal-title" id="ctTaskTitle" data-i18n="新建容器备份任务">新建容器备份任务</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+      <div class="modal-body">
+        <input type="hidden" id="ctId">
+        <div class="row g-3">
+          <div class="col-md-6"><label class="form-label" data-i18n="任务名称">任务名称</label>
+            <input class="form-control" id="ctName" placeholder="例如：生产容器每日备份"></div>
+          <div class="col-md-6"><label class="form-label" data-i18n="业务系统">业务系统</label>
+            <input class="form-control" id="ctBiz" placeholder="例如：订单系统"></div>
+          <div class="col-md-4"><label class="form-label" data-i18n="负载类型">负载类型</label>
+            <select class="form-select" id="ctType">
+              <option value="docker" data-i18n="Docker 容器">Docker 容器</option>
+              <option value="k8s" data-i18n="Kubernetes 命名空间">Kubernetes 命名空间</option>
+            </select></div>
+          <div class="col-md-8"><label class="form-label" data-i18n="SSH 主机（纳管）">SSH 主机（纳管）</label>
+            <select class="form-select" id="ctHostSel"><option value="" data-i18n="手工填写连接地址">手工填写连接地址</option></select>
+            <div class="form-text" data-i18n="Docker：填宿主机；K8s：填管理节点。选「已纳管主机」则复用其 SSH 凭据。">Docker：填宿主机；K8s：填管理节点。选「已纳管主机」则复用其 SSH 凭据。</div></div>
+          <div class="col-md-4"><label class="form-label" data-i18n="主机地址">主机地址</label>
+            <input class="form-control" id="ctHost" placeholder="127.0.0.1"></div>
+          <div class="col-md-2"><label class="form-label" data-i18n="SSH 端口">SSH 端口</label>
+            <input class="form-control" id="ctPort" type="number" value="22"></div>
+          <div class="col-md-3"><label class="form-label" data-i18n="SSH 用户">SSH 用户</label>
+            <input class="form-control" id="ctUser" value="root"></div>
+          <div class="col-md-3"><label class="form-label" data-i18n="SSH 密码">SSH 密码</label>
+            <input class="form-control" id="ctPass" type="password" autocomplete="off" placeholder="留空表示不修改"></div>
+          <div class="col-md-12"><label class="form-label" id="ctObjLabel" data-i18n="备份对象（容器名 / 命名空间，逗号分隔）">备份对象（容器名 / 命名空间，逗号分隔）</label>
+            <input class="form-control" id="ctObj" placeholder="例如：nginx,redis 或 default,prod">
+            <div class="form-text" id="ctObjHint"></div></div>
+          <div class="col-md-4"><label class="form-label" data-i18n="调度方式">调度方式</label>
+            <select class="form-select" id="ctSched">
+              <option value="interval" data-i18n="按间隔（分钟）">按间隔（分钟）</option>
+              <option value="cron" data-i18n="按 Cron 表达式">按 Cron 表达式</option>
+              <option value="manual" data-i18n="仅手动">仅手动</option>
+            </select></div>
+          <div class="col-md-4"><label class="form-label" data-i18n="间隔（分钟）">间隔（分钟）</label>
+            <input class="form-control" id="ctInterval" type="number" value="1440" min="1"></div>
+          <div class="col-md-4"><label class="form-label" data-i18n="Cron 表达式">Cron 表达式</label>
+            <input class="form-control" id="ctCron" placeholder="10 2 * * *"></div>
+          <div class="col-md-3"><label class="form-label" data-i18n="保留天数">保留天数</label>
+            <input class="form-control" id="ctRetention" type="number" value="30" min="0"></div>
+          <div class="col-md-3 d-flex align-items-end"><div class="form-check">
+            <input class="form-check-input" type="checkbox" id="ctEnabled" checked>
+            <label class="form-check-label" data-i18n="启用">启用</label></div></div>
+        </div>
+        <hr>
+        <h6 class="mb-2" data-i18n="容器化负载选项">容器化负载选项</h6>
+        <div class="row g-2">
+          <div class="col-md-6"><div class="form-check">
+            <input class="form-check-input" type="checkbox" id="ctSaveImage" checked>
+            <label class="form-check-label" data-i18n="保存镜像（docker save，恢复时可重建）">保存镜像（docker save，恢复时可重建）</label></div></div>
+          <div class="col-md-6"><div class="form-check">
+            <input class="form-check-input" type="checkbox" id="ctStopFirst">
+            <label class="form-check-label" data-i18n="备份期间停容器（卷数据强一致）">备份期间停容器（卷数据强一致）</label></div></div>
+          <div class="col-md-6"><div class="form-check">
+            <input class="form-check-input" type="checkbox" id="ctPvcData" checked>
+            <label class="form-check-label" data-i18n="打包 PVC 数据（需有 Pod 挂载）">打包 PVC 数据（需有 Pod 挂载）</label></div></div>
+          <div class="col-md-6"><label class="form-label" data-i18n="kubeconfig 路径（留空用默认）">kubeconfig 路径（留空用默认）</label>
+            <input class="form-control" id="ctKubeconfig" placeholder="/root/.kube/config"></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-outline-secondary" data-bs-dismiss="modal" data-i18n="取消">取消</button>
+        <button class="btn btn-primary" id="ctSave" data-i18n="保存">保存</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<div class="modal fade" id="ctManifestModal" tabindex="-1">
+  <div class="modal-dialog modal-xl">
+    <div class="modal-content">
+      <div class="modal-header"><h5 class="modal-title" data-i18n="恢复点明细">恢复点明细</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+      <div class="modal-body" id="ctManifestBody"></div>
+      <div class="modal-footer">
+        <button class="btn btn-outline-secondary" data-bs-dismiss="modal" data-i18n="关闭">关闭</button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+{% block scripts %}
+<script src="{{ url_for('static', filename='js/container.js') }}?v=2026112716"></script>
+{% endblock %}

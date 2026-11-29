@@ -83,7 +83,11 @@ def test_plan_crud():
     assert ap.get_plan(pid) is None
 
 
-def test_run_plan_real_mysql_backup():
+def test_run_plan_real_mysql_backup(monkeypatch):
+    # 本用例验证「真实计划执行」的组报告结构，与备份盘准入无关；
+    # 测试机磁盘可能不足（<5GB 阈值），下调阈值避免被保护性拦截。
+    monkeypatch.setenv("AIDBM_MIN_FREE_DISK_GB", "0")
+    monkeypatch.setenv("AIDBM_MIN_FREE_MEMORY_MB", "0")
     """真跑：成员 = 本机 MySQL 3307 备份任务（真实备份），校验组报告结构。"""
     _seed_mysql_db()
     t1 = _make_task("ai-plan-real-1")

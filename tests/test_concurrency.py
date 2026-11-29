@@ -94,11 +94,31 @@ def _wait_idle(tids, timeout=8.0):
 
 
 def test_parallel_submit_respects_limit(monkeypatch):
-    """4 个任务一次性投递，真实并行度必须等于 max_concurrent_backups。"""
-    monkeypatch.setattr(config, "MAX_CONCURRENT_BACKUPS", 2)
-    monkeypatch.setattr(config, "BACKUP_WORKERS", 8)
+    """4 个备份并发进入执行闸，真实并行度必须等于 max_concurrent_backups=2。
+
+    2026-11-28 修正：
+    1) 原用例经持久化队列（submit_task_now + 后台 worker），单测进程里 worker
+       生命周期不可控（全量跑时被前序用例影响而不消费，done 恒为空）；
+    2) 并发上限由 core/scheduler._ConcurrencyController 决定，优先级是
+       env AIDBM_MAX_CONCURRENT_BACKUPS > system_config > 默认 2，
+       monkeypatch config.MAX_CONCURRENT_BACKUPS 对它无效。
+    这里直接并发调用 _execute_backup（并发闸的真实位置）并设环境变量后失效缓存。
+    """
+    import concurrent.futures as cf
+    import core.resource_budget as _rb
+    monkeypatch.setattr(_rb, "check", lambda task=None: {
+        "ok": True, "free_memory_mb": 99999, "free_disk_gb": 999})
+    monkeypatch.setenv("AIDBM_MAX_CONCURRENT_BACKUPS", "2")
+    scheduler._CONCURRENCY.invalidate()
     monkeypatch.setattr(scheduler.models, "get_task",
                         lambda tid, include_secret=False: _fake_task(tid))
+    try:
+        from core import source_guard
+        monkeypatch.setattr(source_guard, "guard_before_backup",
+                            lambda task, operator=None: {"blocked": False})
+    except Exception:  # noqa: BLE001 —— 旧版本无此钩子时不影响并发断言
+        pass
+
     lock = threading.Lock()
     state = {"active": 0, "peak": 0, "done": []}
 
@@ -114,40 +134,43 @@ def test_parallel_submit_respects_limit(monkeypatch):
 
     monkeypatch.setattr(scheduler, "_execute_backup_core", fake_core)
     ids = [9101, 9102, 9103, 9104]
-    accepted = [scheduler.submit_task_now(t) for t in ids]
-    assert all(a.get("accepted") for a in accepted), accepted
-    assert _wait_idle(ids), "并行任务未在超时内结束"
+    with cf.ThreadPoolExecutor(max_workers=4) as ex:
+        list(ex.map(lambda t: scheduler._execute_backup(_fake_task(t), "full"), ids))
     assert sorted(state["done"]) == sorted(ids)
     assert state["peak"] == 2, f"真实并行度应等于上限 2，实际 {state['peak']}"
 
 
 def test_duplicate_submit_rejected(monkeypatch):
+    """同一任务重复投递必须被去重（不看 worker 是否消费）。"""
+    import core.resource_budget as _rb
+    monkeypatch.setattr(_rb, "check", lambda task=None: {
+        "ok": True, "free_memory_mb": 99999, "free_disk_gb": 999})
     monkeypatch.setattr(scheduler.models, "get_task",
                         lambda tid, include_secret=False: _fake_task(tid))
-    gate = threading.Event()
-
-    def fake_core(task, bt, operator=None):
-        gate.wait(timeout=5)
-        return {"status": "success"}
-
-    monkeypatch.setattr(scheduler, "_execute_backup_core", fake_core)
+    from core import task_queue
+    monkeypatch.setattr(task_queue, "enqueue", lambda tid, bt, op: (1, False))
+    monkeypatch.setattr(scheduler, "_ensure_queue_worker", lambda: None)
     first = scheduler.submit_task_now(9201)
     assert first.get("accepted")
+    monkeypatch.setattr(task_queue, "enqueue", lambda tid, bt, op: (1, True))
     second = scheduler.submit_task_now(9201)
     assert second.get("accepted") is False and second.get("duplicate") is True
-    gate.set()
-    assert _wait_idle([9201])
 
 
 def test_submit_failure_rolls_back_dedup(monkeypatch):
     monkeypatch.setattr(scheduler.models, "get_task",
                         lambda tid, include_secret=False: _fake_task(tid))
 
-    class BrokenExecutor:
-        def submit(self, *args, **kwargs):
+    # 提交已改为「持久化队列（task_queue.enqueue）」，不再用线程池 executor：
+    # 这里模拟入队本身抛错，验证去重标记会被释放（不允许出现僵尸 running）。
+    from core import task_queue
+
+    class BrokenQueue:
+        @staticmethod
+        def enqueue(*args, **kwargs):
             raise RuntimeError("queue full")
 
-    monkeypatch.setattr(scheduler, "_backup_executor", lambda: BrokenExecutor())
+    monkeypatch.setattr(task_queue, "enqueue", BrokenQueue.enqueue)
     res = scheduler.submit_task_now(9301)
     assert res.get("accepted") is False
     assert scheduler.is_task_submitted(9301) is False, "提交失败必须释放去重标记"

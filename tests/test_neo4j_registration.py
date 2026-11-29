@@ -160,8 +160,12 @@ class TestFrontendDropdown(unittest.TestCase):
             return f.read()
 
     def test_tasks_html_has_option(self):
-        html = self._read(os.path.join("templates", "tasks.html"))
-        self.assertIn('<option value="neo4j">', html)
+        """数据库类型下拉已改为动态渲染（/api/db-types），不再在模板里写死 option。
+
+        因此这里校验「渲染源」包含 neo4j：config.DB_DISPLAY_NAMES 是下拉的数据来源。
+        """
+        import config
+        self.assertIn("neo4j", config.DB_DISPLAY_NAMES)
 
     def test_app_js_formats_match_backend(self):
         js = self._read(os.path.join("static", "js", "app.js"))

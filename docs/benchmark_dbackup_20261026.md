@@ -120,3 +120,58 @@
 3. **恢复点安全检测**：熵值/体积突变/结构嗅探三查（防勒索覆写备份）。
 4. **零客户端安装**：白皮书架构强依赖 Agent（"代理端安装在生产服务器上"），AIDBM 全程 SSH+SFTP 零安装——对客户是硬差异。
 5. **Redis 备份**、**自定义脚本通道双模**（本机/SSH）、AI 原生告警。
+
+---
+
+## 五、2026-11-28 复核（本文档多数 🔴 已不成立）
+
+复核方法：两个代码探查代理逐条 grep + 读实现，证据为文件 + 函数名（行号会漂移，故不贴死）。
+**结论：10-26 列出的 4 个 P0 与主要 P1 已全部关闭，缺口换了一批。**
+
+### 5.1 原「P0/P1 差距」现状
+
+| 原判定 | 11-28 实际 | 证据 |
+|---|---|---|
+| 🔴 恢复演练（元数据级） | ✅ 已实现 `real_restore`：真恢复+逐表行数校验+评分+强制销毁；**但仅 MySQL/MariaDB**，其它库型如实拒绝 | `core/drill.py` `_run_real_restore_drill` / `_drill_verify_rows` / `_drop_drill_db` |
+| 🔴 Oracle PITR 未验证 | 🟡 `rman_pitr_remote` 有**真实执行链**（ARCHIVELOG 预检→SHUTDOWN/MOUNT→`SET UNTIL TIME`→`OPEN RESETLOGS`），但**无 API 路由、无 UI 入口**，`/api/restores/pitr` 白名单只有 mysql/postgresql；SCN 参数无 | `core/engines/oracle.py` `rman_pitr`（仅生成脚本）/ `rman_pitr_remote`；`api/restore_extras_api.py` |
+| 🔴 无多通道并行 | ✅ Oracle RMAN 1-8 通道（`ALLOCATE CHANNEL`）+ 备份片并行拉取（每片独立连接）；UI 下拉 | `core/engines/oracle.py` `_RMAN_MAX_CHANNELS` / `_rman_run_script`；`templates/tasks.html` |
+| 🔴 无国密 SM4 | ✅ 已实现：产物加密 AES-256-GCM / **SM4-128-GCM**；凭据落库 `sm4v1:` SM4-GCM（兼容旧 `enc:`） | `core/crypto_pool.py` `encrypt_file(algo=)`；`core/db.py` `encrypt_secret` |
+| 🔴 日志触发无 | ✅ Oracle `archive_trigger`（`v$archived_log` backup_count=0 计数 + FRA 剩余）；MySQL 备份后 `PURGE BINARY LOGS` | `core/engines/oracle.py` `_archive_trigger_met`；`mysql.py` `purge_binlogs_after_backup` |
+| 🔴 池复制无链式 | ✅ `serial` A→B→C 级联（上游失败下游 skipped）/ `parallel` 扇出 + `fetch_back` 取回 + `import_replica`；**源池修复仍缺** | `core/pool_replication.py` `run_chain` / `_run_chain` / `fetch_back` |
+| 🟡 文件增量 | ✅ 另有**文件实时同步**：`poll`（sha256+size 指纹轮询，零 Agent）/ `event`（Agent inotify） | `core/file_sync.py` `_sync_poll_once` |
+| 🟡 单表恢复 | 🟡 `core/table_extract.py` 支持 **MySQL 系**按 mysqldump 锚点切片（含全实例 tar 成员）；Oracle/PG/金仓靠原生参数（impdp TABLES / `pg_restore --table`），**达梦/openGauss 全实例产物无法抽单表** | `core/table_extract.py` `slice_tables` |
+| 🟡 Mongo oplog 缺 | ✅ 已实现：备份 `--oplog`，恢复 `--oplogReplay` + `--oplogLimit`（`<sec>:<ord>` 校验，拒绝与 `--nsFrom/--nsTo` 同用）；**增量仍回退全量** | `core/engines/mongodb.py` |
+| 🟡 三员/租户 | 🟡 三员已成体系（`sys_admin`/`sec_admin`/`audit_admin` + 用户页 + 回归测试）；**多租户 0 命中**（无 `tenant_id`，数据模型无租户维度） | `core/rbac.py`；`templates/users.html` |
+| 🟡 无 SNMP | ✅ 已实现纯标准库 SNMPv2c Trap（配置 + 测试端点 + 真实 UDP 收包回归） | `core/snmp_trap.py`；`api/snmp*` |
+| 🟡 无源端重删 | ✅ 文件级（远端 `find+sha256sum+stat` 清单 → 只拉新/变文件）；块级通道有（`pull_assemble_dedup`）但非默认；**块级受"零 Agent 无法 rolling hash"限制** | `core/dedup_source.py` `remote_file_manifest` / `pull_files_dedup` |
+| 🟡 无断点续传 | ✅ 三处均有：S3/MinIO multipart 分片状态复用（`parts_reused`）、去重池块级断点（`snapshots/*.partial.json`）、Agent 块级续传 | `core/storage_backends/transfer.py`；`core/dedup_repo.py` |
+| 🟡 虚拟化数量差距 | 🟡 8 个 provider：**5 个有数据面**（PVE/Libvirt/ESXi/Hyper-V/Workstation）+ 3 个仅控制面（oVirt/OpenStack/XenServer）；无 VADP/CBT | `core/vm/providers/` |
+
+### 5.2 现在真正仍缺（按备份恢复核心排序）
+
+| # | 缺口 | 性质 | 复用/工作量 |
+|---|---|---|---|
+| 1 | **Oracle PITR/SCN 无产品入口**（能力在、入口无、无真机报告） | 产品化 + 验证 | 小：接 `rman_pitr_remote` 到 `/api/restores/pitr` + 记录页时间点/SCN 输入；171 19c ARCHIVELOG 可实测 |
+| 2 | **真实恢复演练只覆盖 MySQL/MariaDB** | 能力扩面 | 中：PG/金仓用 `pg_restore` 到新库、Oracle 用 impdp 到新 schema、达梦 dimp `SCHEMAS=`，校验复用 `_drill_verify_rows` |
+| 3 | **单表恢复不覆盖达梦/openGauss 全实例产物** | 能力扩面 | 中：需按 dimp/gs_restore 的 TOC 抽表（Oracle/PG 已有原生参数） |
+| 4 | **Oracle Live Recovery（应急实例接管后回迁生产）** | 完全缺 | 大：需归档追平 + 反向同步 + 切换；MySQL 已有 failback 可作模板 |
+| 5 | **Oracle RMAN 增量语义倒置**：选"增量"打 L0、选"差异"才是 L1；且无 L0 基备链保留策略 | 语义修正 | 小：改映射 + 消息提示；L0 链保留需按 GFS 挂接 |
+| 6 | **无"加速应用 binlog/journal 成新基线"**（合成全量只做镜像链合并，file/mysql/vm 三引擎，Oracle 未实现） | 完全缺 | 中 |
+| 7 | **PG 系「仅还原日志文件（只下载不应用）」恢复选项** | 完全缺 | 小：0 命中，加一个恢复选项分支 |
+| 8 | **SQL Server Always On / 可用性组感知**（备份时自动发现副本、切换后仍可备份） | 完全缺 | 中 |
+| 9 | **分布式重删集群**（鼎甲 2-64 节点；我方单机、多实例需同池单写） | 结构性 | 大，建议按订单评估 |
+| 10 | **DB2/Informix/SAP HANA/GBase/神通 无独立引擎**（仅脚本模板雏形）；Caché 全无 | 引擎扩面 | 各 3-5 人日（模板→引擎） |
+| 11 | **介质**：无 iSCSI 裸设备、无光盘/BD 归档；上传应用层加密仅限产物/凭据/Agent（传输靠 SSH） | 边角 | 低优先 |
+| 12 | **多通道上限 8**（鼎甲 1-255） | 参数放宽 | 极小（改常量即可，收益有限） |
+
+### 5.3 「能力有、但没入口」——最便宜的收益（建议优先清）
+
+| 项 | 现状 | 补法 |
+|---|---|---|
+| 应急接管检查 | `POST /api/clone/<id>/takeover-check` 已通、`purpose=emergency` 已支持，但 clone 页模板 `takeover` **0 命中**（无按钮） | 记录行加「接管检查」按钮 + 结果弹窗（半天） |
+| Oracle PITR | 见 5.2-1 | 同上（1 天 + 真机） |
+| 池复制源池修复 | `fetch_back` 有，回写源池无 | 取回后校验 + 回写源池（1-2 天） |
+
+### 5.4 明确不跟随（维持 10-26 判断）
+
+卷级 CDP（需内核驱动，违反零客户端安装）、块设备虚拟卷挂载即时恢复、裸机/P2P/P2V/V2V、Exchange/Domino/SharePoint、NDMP/HDFS、20+ 虚拟化平台全量清单。

@@ -80,9 +80,20 @@ except Exception as _exc:  # pragma: no cover
                 "reason": ENGINE_IMPORT_ERRORS.get("dameng", ""),
                 "hint": "请检查 core/cdc/dameng_logmnr.py 是否损坏"}
 
+# Agent 通道实现（MySQL/MariaDB）：不依赖平台侧 mysqlbinlog，也不要求
+# 平台能直连源库端口——由数据库服务器上的 Agent 按其自带 mysql 客户端
+# 查位点、按字节区间增量拉取 binlog。导入失败只影响该通道。
+try:
+    from .agent_mysql_binlog import AgentMySQLBinlogDaemon
+except Exception as _exc:  # pragma: no cover
+    AgentMySQLBinlogDaemon = None  # type: ignore[assignment]
+    ENGINE_IMPORT_ERRORS["agent_mysql_binlog"] = \
+        f"Agent 通道 binlog 实现加载失败: {_exc}"
+
 __all__ = [
     "CDCDaemon", "MySQLBinlogDaemon", "PostgresWALDaemon", "SimulatedCDCDaemon",
     "OracleLogMinerDaemon", "KingbaseWALDaemon", "DamengLogMnrDaemon",
+    "AgentMySQLBinlogDaemon",
     "CDC_REGISTRY", "ENGINE_DAEMON_MAP", "ENGINE_IMPORT_ERRORS",
     "create_daemon", "probe_clients", "supported_engines",
 ]
@@ -93,6 +104,8 @@ CDC_REGISTRY = {
     PostgresWALDaemon.engine_key: PostgresWALDaemon,
     SimulatedCDCDaemon.engine_key: SimulatedCDCDaemon,
 }
+if AgentMySQLBinlogDaemon is not None:      # pragma: no branch
+    CDC_REGISTRY[AgentMySQLBinlogDaemon.engine_key] = AgentMySQLBinlogDaemon
 
 # db_type → 首选实现
 ENGINE_DAEMON_MAP = {
@@ -113,6 +126,53 @@ for _engine, _cls in (("oracle", OracleLogMinerDaemon),
 def supported_engines() -> tuple:
     """本期支持真实日志流捕获的 db_type 列表。"""
     return tuple(ENGINE_DAEMON_MAP.keys())
+
+
+def _pick_mysql_daemon(task: dict, platform_cls, logger):
+    """MySQL/MariaDB 选通道：平台直连 mysqlbinlog 还是 Agent 增量拉取。
+
+    策略（任务级 ``extra_options.rt_transport`` 可覆盖）：
+
+    - ``platform``：只用平台通道（历史行为，最稳）；
+    - ``agent``：强制 Agent 通道；Agent 不可用时**如实失败**并提示原因，
+      绝不静默回落到平台通道（用户明确指定了走 Agent，例如数据库端口对
+      平台不可达）；
+    - ``auto``（默认）：平台通道可用就用平台（存量任务零变化）；平台缺
+      mysqlbinlog / 缺连接条件时，若 Agent 在线则改用 Agent 通道。
+    """
+    if AgentMySQLBinlogDaemon is None:
+        return platform_cls
+    try:
+        extra = task.get("extra_options")
+        if isinstance(extra, str):
+            import json as _json
+            extra = _json.loads(extra) if extra else {}
+        extra = extra or {}
+    except Exception:                       # noqa: BLE001
+        extra = {}
+    pref = str(extra.get("rt_transport") or "auto").strip().lower()
+    if pref == "platform":
+        return platform_cls
+    try:
+        agent_ok, agent_reason = AgentMySQLBinlogDaemon.channel_available(task)
+    except Exception:                       # noqa: BLE001
+        agent_ok, agent_reason = False, ""
+    if pref == "agent":
+        if agent_ok:
+            return AgentMySQLBinlogDaemon
+        logger.warning("[rt.cdc] task=%s 指定 rt_transport=agent 但不可用: %s",
+                       task.get("id"), agent_reason)
+        return platform_cls
+    # auto：平台优先，不可用再走 Agent
+    try:
+        ok, reason = platform_cls.is_available(task)
+    except Exception:                       # noqa: BLE001
+        ok, reason = False, ""
+    if ok or not agent_ok:
+        return platform_cls
+    logger.info("[rt.cdc] task=%s 平台通道不可用（%s），改用 Agent 通道采集 binlog",
+                task.get("id"), reason)
+    return AgentMySQLBinlogDaemon
 
 
 def create_daemon(task: dict, rt_config, repo, logger=None) -> CDCDaemon:
@@ -190,6 +250,10 @@ def create_daemon(task: dict, rt_config, repo, logger=None) -> CDCDaemon:
         return _simulated(
             f"引擎 {engine or '未知'} 暂不支持真实日志流捕获，已降级为仿真日志流")
 
+    # 3.5) MySQL/MariaDB：按通道策略决定用平台直连还是 Agent 增量拉取
+    if engine in ("mysql", "mariadb"):
+        daemon_cls = _pick_mysql_daemon(task, daemon_cls, logger)
+
     ok, reason = daemon_cls.is_available(task)
     if not ok:
         return _simulated(reason)
@@ -224,6 +288,29 @@ def probe_clients() -> dict:
             "clients": list(cls.required_clients),
             "is_simulated": cls.is_simulated,
         })
+    # Agent 通道（MySQL/MariaDB）：能力取决于"是否有在线 Agent"，
+    # 与平台侧 mysqlbinlog 是否安装无关，单独一行自述避免误读。
+    if AgentMySQLBinlogDaemon is not None:
+        try:
+            from core import agent_hosts as _ah
+            online = [h for h in _ah.list_hosts(enabled_only=True)
+                      if (h.get("last_status") or "") == "online"]
+        except Exception:                   # noqa: BLE001
+            online = []
+        implementations.append({
+            "key": AgentMySQLBinlogDaemon.engine_key,
+            "name": AgentMySQLBinlogDaemon.display_name,
+            "available": bool(online),
+            "reason": "" if online else "暂无在线 Agent（在「Agent 管理」纳管后可用）",
+            "clients": [],
+            "is_simulated": False,
+            "channel": "agent",
+            "agents_online": len(online),
+            "hint": ("由数据库服务器上的 Agent 按其自带 mysql 客户端增量拉取 "
+                     "binlog，平台无需 mysqlbinlog、也无需能直连数据库端口；"
+                     "Agent 启动参数 --allow-dirs 需包含数据库 datadir"),
+        })
+
     # 加载失败的实现也要在自检面板中可见，给出可操作原因
     for engine, message in ENGINE_IMPORT_ERRORS.items():
         implementations.append({

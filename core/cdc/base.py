@@ -236,20 +236,8 @@ class CDCDaemon:
             return []
 
         alive = self.is_alive()
-        ready: List[str] = []
-        for idx, name in enumerate(names):
-            path = os.path.join(live, name)
-            if not os.path.isfile(path):
-                continue
-            if self.seal_all_immediately or force:
-                ready.append(path)
-                continue
-            if idx < len(names) - 1:
-                ready.append(path)
-                continue
-            # 最后一个：正在写入的段。只有守护已死或长时间无增长才封存
-            if not alive or self._is_stalled(path):
-                ready.append(path)
+        ready: List[str] = [os.path.join(live, name)
+                            for name in self._seal_candidates(names, alive, force)]
 
         sealed: List[dict] = []
         for path in ready:
@@ -277,6 +265,32 @@ class CDCDaemon:
             except Exception:
                 pass
         return sealed
+
+    def _seal_candidates(self, names: List[str], alive: bool,
+                         force: bool = False) -> List[str]:
+        """挑出本轮可封存的段文件名（按 live/ 字典序输入）。
+
+        默认规则（流式客户端把「源端正在写的文件」写在 live/ 最后一个）：
+          - ``seal_all_immediately`` / ``force``：全部可封；
+          - 不是最后一个文件 → 已被日志流轮转掉，完整；
+          - 是最后一个 → 只有守护已死或长时间无增长才封。
+
+        子类可重写以使用**更准确的完整性依据**（例如 Agent 通道能实时拿到
+        源端当前 binlog 文件名，直接按"严格早于源端 tail"判定，比"无增长
+        300 秒"更可靠——后者对低频写入库会把仍在追加的文件误封）。
+        """
+        ready: List[str] = []
+        for idx, name in enumerate(names):
+            if self.seal_all_immediately or force:
+                ready.append(name)
+                continue
+            if idx < len(names) - 1:
+                ready.append(name)
+                continue
+            if not alive or self._is_stalled(os.path.join(self.repo.live_dir(),
+                                                          name)):
+                ready.append(name)
+        return ready
 
     def _position_for_segment(self, info: dict) -> dict:
         """为一个封存段计算起止位点。子类按引擎语义重写。"""

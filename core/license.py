@@ -17,6 +17,7 @@ from typing import Dict, Any, List, Optional
 from cryptography.hazmat.primitives import hashes, serialization
 from cryptography.hazmat.primitives.asymmetric import padding
 
+import config
 from core import db
 
 logger = logging.getLogger("aidbm.license")
@@ -24,6 +25,13 @@ logger = logging.getLogger("aidbm.license")
 PUB_KEY_PATH = Path(__file__).resolve().parent / "license_public.pem"
 FREE_MAX_QUOTA = 100
 LICENSE_CONFIG_KEY = "system_license"
+# 版本模式（2026-11-28 用户要求：社区版/专业版可在系统设置里选择）
+# - 有授权码 → 企业永久版（最高优先，忽略该开关）
+# - 无授权 + professional → 「专业版（未授权）」体验：解除社区限额，但不改徽标为已授权
+# - 无授权 + community → 社区版（受 FREE_MAX_QUOTA 限制）
+EDITION_KEY = "edition_mode"
+EDITION_COMMUNITY = "community"
+EDITION_PROFESSIONAL = "professional"
 # 按「授权服务器数」计量的开关（默认关，零破坏：存量仍按任务条数计配额）
 SERVER_METERING_KEY = "license_server_metering"
 
@@ -199,6 +207,75 @@ def verify_license_code(license_code: str) -> Dict[str, Any]:
 _LICENSE_CACHE: Optional[Dict[str, Any]] = None
 
 
+def get_edition_mode() -> str:
+    """当前选择的版本模式（community / professional）；有授权码时以授权为准。"""
+    try:
+        raw = db.get_system_config(EDITION_KEY, EDITION_COMMUNITY)
+    except Exception:  # noqa: BLE001  库未初始化时按社区版
+        raw = EDITION_COMMUNITY
+    return (EDITION_PROFESSIONAL
+            if str(raw or "").strip().lower() in ("professional", "pro", "专业版")
+            else EDITION_COMMUNITY)
+
+
+def set_edition_mode(mode: str) -> str:
+    """切换版本模式（系统设置里选社区版/专业版），返回落地值。"""
+    m = str(mode or "").strip().lower()
+    if m in ("professional", "pro", "专业版", "enterprise", "企业版"):
+        m = EDITION_PROFESSIONAL
+    elif m in ("community", "free", "社区版", "免费版"):
+        m = EDITION_COMMUNITY
+    else:
+        raise ValueError("未知版本：%s（可选 community / professional）" % (mode or ""))
+    db.set_system_config(EDITION_KEY, m)
+    invalidate_license_cache()
+    return m
+
+
+def invalidate_license_cache() -> None:
+    """清授权信息缓存（切版本/激活/停用后必须调用，否则徽标与配额不刷新）。"""
+    global _LICENSE_CACHE
+    _LICENSE_CACHE = None
+
+
+def effective_pro() -> bool:
+    """是否具备「专业版能力面」：已授权 或 选择专业版（未授权体验）。
+
+    只是**能力面**判定（限额/功能开关）；界面上的「是否已授权」仍看
+    is_licensed()——绝不把未授权体验标成企业授权。
+    """
+    return bool(is_licensed() or get_edition_mode() == EDITION_PROFESSIONAL)
+
+
+def _free_or_trial_info(primary_mac, local_macs, invalid_reason: str = "") -> dict:
+    """无授权时的授权信息（社区版 / 专业版体验）。"""
+    pro = get_edition_mode() == EDITION_PROFESSIONAL
+    info = {
+        "is_licensed": False,
+        "edition": "professional_trial" if pro else "community_free",
+        "edition_label": "专业版（未授权）" if pro else "社区免费版",
+        "edition_mode": EDITION_PROFESSIONAL if pro else EDITION_COMMUNITY,
+        "customer": "",
+        "license_mac": "",
+        "primary_mac": primary_mac,
+        "local_macs": local_macs,
+        "max_devices": -1 if pro else FREE_MAX_QUOTA,
+        "quota_limit": -1 if pro else FREE_MAX_QUOTA,
+        "max_servers": -1 if pro else FREE_MAX_QUOTA,
+        "activated_at": "",
+        "issued_at": "",
+        "license_code": "",
+        "features": (["professional_trial"] if pro else ["community"]),
+        "trial_note": ("专业版（未授权体验）：限额已解除，正式使用请录入商业授权码"
+                       if pro else ""),
+    }
+    if invalid_reason:
+        info["invalid_reason"] = invalid_reason
+        if not pro:
+            info["edition_label"] = "社区免费版 (授权已失效)"
+    return info
+
+
 def get_license_info() -> Dict[str, Any]:
     """获取当前系统的授权状态信息。"""
     global _LICENSE_CACHE
@@ -211,22 +288,7 @@ def get_license_info() -> Dict[str, Any]:
     # 从系统配置中查询
     row = db.query_one("SELECT value FROM system_config WHERE key=?", (LICENSE_CONFIG_KEY,))
     if not row or not row.get("value"):
-        _LICENSE_CACHE = {
-            "is_licensed": False,
-            "edition": "community_free",
-            "edition_label": "社区免费版",
-            "customer": "",
-            "license_mac": "",
-            "primary_mac": primary_mac,
-            "local_macs": local_macs,
-            "max_devices": FREE_MAX_QUOTA,
-            "quota_limit": FREE_MAX_QUOTA,
-            "max_servers": FREE_MAX_QUOTA,
-            "activated_at": "",
-            "issued_at": "",
-            "license_code": "",
-            "features": ["community"],
-        }
+        _LICENSE_CACHE = _free_or_trial_info(primary_mac, local_macs)
         return _LICENSE_CACHE
 
     try:
@@ -253,23 +315,7 @@ def get_license_info() -> Dict[str, Any]:
         return _LICENSE_CACHE
     except Exception as e:
         logger.warning("已保存的授权码校验失效: %s", e)
-        _LICENSE_CACHE = {
-            "is_licensed": False,
-            "edition": "community_free",
-            "edition_label": "社区免费版 (授权已失效)",
-            "customer": "",
-            "license_mac": "",
-            "primary_mac": primary_mac,
-            "local_macs": local_macs,
-            "max_devices": FREE_MAX_QUOTA,
-            "quota_limit": FREE_MAX_QUOTA,
-            "max_servers": FREE_MAX_QUOTA,
-            "activated_at": "",
-            "issued_at": "",
-            "license_code": "",
-            "invalid_reason": str(e),
-            "features": ["community"],
-        }
+        _LICENSE_CACHE = _free_or_trial_info(primary_mac, local_macs, str(e))
         return _LICENSE_CACHE
 
 
@@ -333,27 +379,29 @@ def get_counts() -> Dict[str, int]:
     except Exception:
         pass
 
-    # 2. 数据库备份任务 (不含 file / synology / object_storage)
+    # 2. 数据库备份任务（排除文件级产物与对象存储）
     #    口径必须与 models.create_task 的扣除分类一致，否则会出现
     #    「扣 file 名额但 file 不计数」→ 可无限创建绕过配额，且白吃库名额。
+    #    分类常量与 backup_quota_group() 统一来自 config，新增类型不必各处补字符串。
     try:
-        r = db.query_one("SELECT COUNT(1) AS c FROM backup_tasks "
-                         "WHERE db_type NOT IN ('file', 'synology', 'object_storage')")
+        r = db.query_one("SELECT COUNT(1) AS c FROM backup_tasks WHERE db_type NOT IN (%s)"
+                         % config.sql_type_list(config.NON_DATABASE_BACKUP_TYPES))
         counts["database"] = r["c"] if r else 0
     except Exception:
         pass
 
-    # 3. 文件备份任务 (file + synology：群晖是 NAS 文件级备份，扣 file 配额)
+    # 3. 文件备份任务（本地目录 / 群晖 NAS / Docker / K8s / SAN：都是文件级产物）
     try:
-        r = db.query_one("SELECT COUNT(1) AS c FROM backup_tasks "
-                         "WHERE db_type IN ('file', 'synology')")
+        r = db.query_one("SELECT COUNT(1) AS c FROM backup_tasks WHERE db_type IN (%s)"
+                         % config.sql_type_list(config.FILE_LEVEL_BACKUP_TYPES))
         counts["file"] = r["c"] if r else 0
     except Exception:
         pass
 
-    # 4. 对象存储备份任务 (db_type = 'object_storage')
+    # 4. 对象存储备份任务
     try:
-        r = db.query_one("SELECT COUNT(1) AS c FROM backup_tasks WHERE db_type = 'object_storage'")
+        r = db.query_one("SELECT COUNT(1) AS c FROM backup_tasks WHERE db_type IN (%s)"
+                         % config.sql_type_list(config.OBJECT_STORAGE_BACKUP_TYPES))
         counts["object_storage"] = r["c"] if r else 0
     except Exception:
         pass
@@ -378,7 +426,7 @@ def get_counts() -> Dict[str, int]:
 def get_quotas() -> Dict[str, Any]:
     """获取所有模块的配额与使用详情。"""
     info = get_license_info()
-    licensed = info.get("is_licensed", False)
+    licensed = effective_pro()
     counts = get_counts()
 
     res = {}
@@ -399,8 +447,8 @@ def get_quotas() -> Dict[str, Any]:
 
 def check_quota(category: str, delta: int = 1):
     """创建或纳管前强校验配额。若超出免费版 FREE_MAX_QUOTA 限制且未授权则抛出 QuotaExceededError。"""
-    if is_licensed():
-        return  # 企业永久版，无限制
+    if effective_pro():
+        return  # 企业永久版 / 专业版：无限制
 
     cat = category.strip()
     counts = get_counts()
@@ -500,7 +548,7 @@ def server_view() -> dict:
     info = get_license_info()
     servers = _collect_servers()
     billable = [s for s in servers if not s["is_platform_self"]]
-    licensed = bool(info.get("is_licensed"))
+    licensed = effective_pro()
     try:
         limit = int(info.get("max_servers") or FREE_MAX_QUOTA)
     except (TypeError, ValueError):
@@ -524,7 +572,7 @@ def server_view() -> dict:
 
 def check_server_quota(new_host) -> None:
     """可选：新建任务引入新主机时按授权服务器数校验（默认关闭，零破坏）。"""
-    if is_licensed() or not metering_enabled():
+    if effective_pro() or not metering_enabled():
         return
     h = normalize_host(new_host)
     if not h or is_loopback_host(h):

@@ -106,13 +106,23 @@ def report_rows(days: int = 7, limit: int = 2000) -> List[Dict[str, Any]]:
     days = max(1, min(365, int(days or 7)))
     cut = _cutoff(days)
     limit = max(1, min(20000, int(limit or 2000)))
-    return db.query(
+    rows = db.query(
         "SELECT r.id, r.started_at, COALESCE(t.name, '已删除任务') task_name, "
         "r.db_type, r.backup_type, r.status, r.size_bytes, r.duration_sec, "
-        "r.verified, r.locked, SUBSTR(COALESCE(r.message,''),1,200) message "
+        "r.verified, r.locked, SUBSTR(COALESCE(r.message,''),1,200) message, "
+        # 非数据库类型没有「库」，这一列实际是对象/主机（Docker 宿主机、K8s 管理节点、
+        # 虚拟机平台、对象存储 endpoint、NAS、代理主机…），统一用 t.host 填。
+        "COALESCE(t.host, '') host_ip "
         "FROM backup_records r LEFT JOIN backup_tasks t ON t.id=r.task_id "
         "WHERE r.started_at >= ? ORDER BY r.started_at DESC LIMIT ?",
         (cut, limit))
+    import config as _cfg
+    for it in rows:
+        it["db_type_display"] = _cfg.DB_DISPLAY_NAMES.get(
+            it.get("db_type"), it.get("db_type"))
+        it["backup_type_display"] = _cfg.BACKUP_TYPE_DISPLAY_NAMES.get(
+            it.get("backup_type"), it.get("backup_type"))
+    return rows
 
 
 def export_report(fmt: str, days: int = 7) -> tuple:
@@ -134,12 +144,22 @@ def export_report(fmt: str, days: int = 7) -> tuple:
         "锁定产物": s.get("locked_records", 0),
         "生成时间": s.get("generated_at", ""),
     }
-    headers = ["ID", "开始时间", "任务名", "库型", "备份类型", "状态",
+    # 报表覆盖全部备份类型（数据库/文件/容器/VM/对象存储/NAS/LAN-Free/网络设备）：
+    # 类型、备份类型、状态一律输出中文，导出件不能出现 object_storage 这类原始 key。
+    import config as _cfg
+    headers = ["ID", "开始时间", "任务名", "类型", "备份类型", "状态",
                "大小(字节)", "耗时(秒)", "已校验", "锁定", "消息"]
-    rows = [[it.get(k) for k in ("id", "started_at", "task_name", "db_type",
-                                 "backup_type", "status", "size_bytes",
-                                 "duration_sec", "verified", "locked",
-                                 "message")]
-            for it in report_rows(days)]
+    rows = []
+    for it in report_rows(days):
+        rows.append([
+            it.get("id"), it.get("started_at"), it.get("task_name"),
+            _cfg.DB_DISPLAY_NAMES.get(it.get("db_type"), it.get("db_type")),
+            _cfg.BACKUP_TYPE_DISPLAY_NAMES.get(it.get("backup_type"), it.get("backup_type")),
+            _cfg.BACKUP_STATUS_DISPLAY_NAMES.get(it.get("status"), it.get("status")),
+            it.get("size_bytes"), it.get("duration_sec"),
+            "是" if it.get("verified") else "否",
+            "是" if it.get("locked") else "否",
+            it.get("message"),
+        ])
     title = f"AIDBM 备份运行报表（近 {s['window_days']} 天）"
     return reports.build_report(fmt, title, summary, headers, rows)

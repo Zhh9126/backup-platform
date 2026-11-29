@@ -55,18 +55,20 @@ def test_rman_script_two_channels_alloc_release():
         < s.index("RELEASE CHANNEL ch00") < s.rindex("}")
 
 
-def test_rman_script_channels_capped_at_8():
+def test_rman_script_channels_capped_at_max():
+    from core.engines.oracle import OracleEngine
     db_line = "  B;"
     s = OracleEngine._rman_run_script(db_line, "  A;", channels=255)
-    assert s.count("ALLOCATE CHANNEL") == 8
-    assert "ch07" in s and "ch08" not in s
+    cap = OracleEngine._RMAN_MAX_CHANNELS
+    assert s.count("ALLOCATE CHANNEL") == cap
+    assert "ch%02d" % (cap - 1) in s and "ch%02d" % cap not in s
 
 
 # ---------------- 2) _rman_channels 解析 ----------------
 
 def test_rman_channels_parse_and_cap():
     assert _engine({"rman_channels": 4})._rman_channels() == 4
-    assert _engine({"rman_channels": 255})._rman_channels() == 8
+    assert _engine({"rman_channels": 255})._rman_channels() == 32
     assert _engine({"rman_channels": 1})._rman_channels() == 0   # 1 = 单连接
     assert _engine({"rman_channels": 0})._rman_channels() == 0
     assert _engine({})._rman_channels() == 0

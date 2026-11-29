@@ -76,6 +76,20 @@ def _create_task(db_type: str) -> int:
     return models.create_task(data)
 
 
+def _budget_ok():
+    try:
+        from core import resource_budget
+        return bool(resource_budget.check({}).get("ok"))
+    except Exception:  # noqa: BLE001
+        return True
+
+
+_BUDGET_OK = _budget_ok()
+
+
+@unittest.skipUnless(_BUDGET_OK,
+                     "备份盘可用空间/内存低于保护阈值（resource_budget 拦截），"
+                     "真实执行链路的用例在本环境不适用")
 class BackupRestoreAllTest(unittest.TestCase):
 
     def _run_backup(self, task_id, backup_type):

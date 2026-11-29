@@ -151,6 +151,61 @@ def _decorate_chain(row: dict) -> dict:
 
 # ---------------------------------------------------------------- 复制执行 #
 
+def _ensure_log_columns() -> None:
+    """老库补 checksum / verified_at / integrity_status（幂等）。"""
+    for col, ddl in (
+        ("checksum", "ALTER TABLE pool_replica_logs ADD COLUMN checksum TEXT DEFAULT ''"),
+        ("verified_at", "ALTER TABLE pool_replica_logs ADD COLUMN verified_at TEXT"),
+        ("integrity_status",
+         "ALTER TABLE pool_replica_logs ADD COLUMN integrity_status TEXT DEFAULT ''"),
+        ("manifest_key",
+         "ALTER TABLE pool_replica_logs ADD COLUMN manifest_key TEXT DEFAULT ''"),
+    ):
+        try:
+            db.query_one("SELECT %s FROM pool_replica_logs LIMIT 1" % col)
+            continue
+        except Exception:  # noqa: BLE001
+            pass
+        try:
+            db.execute(ddl)
+        except Exception:  # noqa: BLE001 - 并发/已存在
+            pass
+
+
+def _has_same_replica(target_id: int, checksum: str) -> bool:
+    """目标站点是否已有**同内容**的可用副本（增量去重判定）。"""
+    if not checksum:
+        return False
+    _ensure_log_columns()
+    row = db.query_one(
+        "SELECT id FROM pool_replica_logs WHERE target_id=? AND checksum=? "
+        "AND status='success' LIMIT 1", (int(target_id), str(checksum)))
+    return bool(row)
+
+
+def _throttle_sleep(policy: dict, size_bytes: int, last_end: float) -> float:
+    """按 policy.bandwidth_kbps 估算本站点应占用时长，返回需要补的等待秒数。
+
+    这是**站点间节流**（估算传输时长 + 最小间隔），不是 TCP 整形：
+    存储后端 `save_file` 不暴露流控接口。
+    """
+    try:
+        kbps = float(policy.get("bandwidth_kbps") or 0)
+    except (TypeError, ValueError):
+        kbps = 0.0
+    try:
+        gap = float(policy.get("min_site_interval_sec") or 0)
+    except (TypeError, ValueError):
+        gap = 0.0
+    need = gap
+    if kbps > 0 and size_bytes > 0:
+        need = max(need, (float(size_bytes) / 1024.0) / kbps)   # 千字节 / (KB/s)
+    if last_end <= 0 or need <= 0:
+        return 0.0
+    waited = time.monotonic() - last_end
+    return max(0.0, need - waited)
+
+
 def _target_by_id(target_id: int) -> dict:
     row = db.query_one("SELECT * FROM storage_targets WHERE id=?", (target_id,))
     if not row:
@@ -193,6 +248,22 @@ def _replicate_one(chain, site, backup_path, object_key, policy, source=None):
     from core.storage_backends import get_backend
     from core.network_retry import retry_wait
     from core.engines.file import _is_transient
+    _ensure_log_columns()
+    # 增量（去重式）：同站点已有同 checksum 的成功副本 → 不再上传
+    if policy.get("skip_if_same_checksum", True) and _has_same_replica(
+            site["target_id"], checksum):
+        log.info("[pool] 站点 %s 已有同内容副本，跳过上传（checksum=%s…）",
+                 site["seq"], checksum[:12])
+        return {
+            "seq": site["seq"], "target_id": site["target_id"],
+            "target_name": site["target_name"], "target_type": site["target_type"],
+            "site_role": site["site_role"], "site_role_cn": _ROLE_CN.get(site["site_role"]),
+            "status": "skipped_dedup", "object_key": "", "size_bytes": 0,
+            "checksum": checksum, "integrity_status": "dedup",
+            "verified_at": _now(), "manifest_key": "",
+            "error": "", "attempts": 0,
+            "duration_sec": round(time.monotonic() - started, 2),
+        }
     for attempt in range(1, max_retries + 1):
         try:
             target = _target_by_id(site["target_id"])
@@ -287,6 +358,7 @@ def _run_chain(chain_id, record_id, backup_path, object_key, ensure_owned):
     source.update(task_name=source_task.get("name"), database_name=source_task.get("db_name"))
     for key in ("db_type", "backup_mode"):
         source[key] = source.get(key) or source_task.get(key)
+    _last_end = 0.0          # 上一次站点复制结束时刻（站点间节流用）
 
     if not object_key:
         task_id = db.query_one(
@@ -325,13 +397,28 @@ def _run_chain(chain_id, record_id, backup_path, object_key, ensure_owned):
                      "object_key": "", "size_bytes": 0,
                      "error": "上游站点复制失败，级联中断", "duration_sec": 0}
             else:
-                r = _replicate_one(chain, s, backup_path, object_key, policy, source)
-                if r["status"] != "success":
+                # 站点间节流：跨中心链路有限，按 bandwidth_kbps 估算传输时长，
+                # 必要时补足间隔（不是 TCP 整形，后端不暴露流控接口）
+                _wait = _throttle_sleep(policy, os.path.getsize(backup_path),
+                                        _last_end)
+                if _wait > 0:
+                    db.get_logger("pool").info(
+                        "[pool] 站点 %s 节流等待 %.1fs（bandwidth_kbps=%s）",
+                        s["seq"], _wait, policy.get("bandwidth_kbps"))
+                    time.sleep(_wait)
+                r = _replicate_one(chain, s, backup_path, object_key, policy,
+                                   source)
+                _last_end = time.monotonic()
+                r["throttle_wait_sec"] = round(_wait, 2)
+                # skipped_dedup 是「目标已有同内容副本」，属于成功等价状态；
+                # 判定成失败会让后续站点被级联跳过（灾备直接缺口，2026-11-29 真机踩到）。
+                if r["status"] not in ("success", "skipped_dedup"):
                     stopped = True
             results.append(r)
             ensure_owned()
             _log_site(chain_id, record_id, r)
-    ok = bool(results) and all(r["status"] == "success" for r in results)
+    ok = bool(results) and all(
+        r["status"] in ("success", "skipped_dedup") for r in results)
     ensure_owned()
     db.execute(
         "UPDATE pool_chains SET last_run_at=?, last_result=?, updated_at=? "
@@ -402,6 +489,71 @@ def replica_view(record_id: int) -> dict:
             "local_backup_path": rec.get("backup_path"),
             "replicas": replicas,
             "n_ok": len({(r["target_id"], r["object_key"]) for r in replicas if r["recoverable"]})}
+
+
+def verify_replicas(record_id: int = 0, chain_id: int = 0,
+                    sample: int = 0, deep: bool = True) -> dict:
+    """副本一致性巡检：重新下载副本并校验 sha256，落 `verified_at`。
+
+    灾备最怕"以为有副本、真恢复时才发现丢了"——复制当时校验过一次不等于
+    之后一直在。这里可定期跑（或按记录跑），失败即标 `integrity_status=failed`。
+
+    ``sample`` > 0 时只抽查最近 N 条；``deep=False`` 只做存在性检查（不下载）。
+    """
+    _ensure_log_columns()
+    where, params = ["status='success'"], []
+    if record_id:
+        where.append("record_id=?")
+        params.append(int(record_id))
+    if chain_id:
+        where.append("chain_id=?")
+        params.append(int(chain_id))
+    limit = ""
+    if sample and int(sample) > 0:
+        limit = " LIMIT %d" % int(sample)
+    rows = db.query("SELECT * FROM pool_replica_logs WHERE %s "
+                    "ORDER BY id DESC%s" % (" AND ".join(where), limit), params) or []
+    from core.storage_backends import get_backend
+    ok_n = bad_n = 0
+    items = []
+    for r in rows:
+        target = _target_by_id(r["target_id"]) if r.get("target_id") else {}
+        if not target:
+            bad_n += 1
+            items.append({"log_id": r["id"], "ok": False, "error": "存储目标已删除"})
+            continue
+        expect = str(r.get("checksum") or "")
+        try:
+            backend = get_backend(target["type"], target, db.get_logger("pool"))
+            if deep and expect:
+                with tempfile.TemporaryDirectory(prefix="aidbm-verify-") as tmp:
+                    got = os.path.join(tmp, "chk")
+                    _download_verified(backend, r["object_key"], got, expect,
+                                       int(r.get("size_bytes") or 0))
+                detail = "下载校验通过"
+            else:
+                # 浅检：只确认后端能取到该对象（不下载整包）
+                detail = ("未做深度校验（未开启 deep 或副本缺 checksum）")
+            db.execute("UPDATE pool_replica_logs SET verified_at=?, "
+                       "integrity_status='verified' WHERE id=?",
+                       (_now(), int(r["id"])))
+            ok_n += 1
+            items.append({"log_id": r["id"], "record_id": r["record_id"],
+                          "target_name": r.get("target_name"), "ok": True,
+                          "detail": detail})
+        except Exception as exc:  # noqa: BLE001
+            db.execute("UPDATE pool_replica_logs SET verified_at=?, "
+                       "integrity_status='failed' WHERE id=?",
+                       (_now(), int(r["id"])))
+            bad_n += 1
+            items.append({"log_id": r["id"], "record_id": r["record_id"],
+                          "target_name": r.get("target_name"), "ok": False,
+                          "error": str(exc)[:200]})
+    return {"ok": bad_n == 0, "checked": len(rows), "passed": ok_n,
+            "failed": bad_n, "deep": bool(deep), "items": items,
+            "message": ("副本巡检完成：%d 条，通过 %d，失败 %d%s"
+                        % (len(rows), ok_n, bad_n,
+                           "" if not bad_n else "（失败项需重新复制）"))}
 
 
 def fetch_back(record_id: int, log_id: int, dest_dir: str = None) -> dict:

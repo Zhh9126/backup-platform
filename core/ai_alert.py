@@ -257,6 +257,24 @@ _LEVEL_RANK = {"low": 0, "medium": 1, "high": 2, "critical": 3}
 # ---- 失败原因 → 建议动作 关键词映射（纯规则，不调 LLM） ----
 # 顺序即优先级：命中第一条即返回，未命中任何条目走 DEFAULT_SUGGESTION。
 SUGGESTION_RULES = [
+    # ---- 非数据库负载（2026-11-28）：放在最前——类型专属规则比通用
+    # 「连接失败/权限」更具体，命中即给出正确通道的排查方向 ----
+    # 平台已支持容器/K8s/虚拟机/对象存储/NAS/LAN-Free/网络设备，
+    # 失败原因必须给出对应通道的排查方向，而不是一律「检查源库端口」 ----
+    (("docker", "kubectl", "kubernetes", "k8s", "no such container", "namespace",
+      "容器", "命名空间"),
+     "检查宿主机 docker / 管理节点 kubectl 与 kubeconfig，并确认容器、命名空间仍在运行"),
+    (("hypervisor", "esxi", "vcenter", "libvirt", "kvm", "proxmox", "vmware",
+      "虚拟化", "虚拟机", "snapshot failed"),
+     "检查虚拟化平台地址/凭据与快照能力，确认平台在线且虚拟机未被锁定"),
+    (("minio", "bucket", " oss", " cos", "s3 ", "对象存储", "accessdenied"),
+     "检查对象存储 endpoint/密钥与桶权限（含网络、TLS 证书与桶策略）"),
+    (("dsm", "synology", "群晖", "filestation", " nas"),
+     "检查 DSM 地址与端口（5000/5001）、账号权限及共享文件夹可用性"),
+    (("tape", "mt -f", "/dev/nst", "磁带", "带机", "mtx", "filemark"),
+     "检查磁带库/驱动：mt-st 与 mtx 是否安装、设备 /dev/nst* 是否被占用、介质槽位是否可用"),
+    (("snmp", "telnet", "交换机", "网络设备", "cisco", "h3c", "huawei"),
+     "检查设备 SSH/SNMP 可达性、账号权限与配置抓取命令是否仍匹配固件版本"),
     (("connection refused", "can't connect", "cannot connect", "timed out",
       "unreachable", "no route to host", "拒绝", "连接失败", "无法连接"),
      "检查源库端口可达性与网络策略"),
@@ -270,6 +288,44 @@ SUGGESTION_RULES = [
 ]
 
 DEFAULT_SUGGESTION = "查看任务日志定位失败原因"
+
+# 按备份类型给出的兜底建议（错误文本无法归类时使用）：
+# 非数据库负载的失败原因千差万别，但「先查什么」是确定的。
+_TYPE_SUGGESTIONS = {
+    # LAN-Free：失败几乎都是「代理机看不到带机」，给出针对性引导
+    "san": ("磁带链路：确认备份代理机 `lsscsi -g` 能看到带机、/dev/nst* 权限与"
+            "机械手（mtx）状态；换带/清洁后重试，并在「磁带库」页确认介质未写满。"),
+    "ndmp": ("NDMP：确认 NAS 已开启 NDMP 服务（默认 10000）与账号权限；"
+             "先点「探测」看协议握手与设备画像，再看备份机 ndmjob 输出。"),
+    "docker": "检查 Docker 宿主机通道、docker 可用性与目标容器状态（docker ps -a）",
+    "k8s": "检查管理节点 kubectl/kubeconfig、命名空间是否存在、PVC 是否被 Pod 挂载",
+    "vm": "检查虚拟化平台连通性与虚拟机快照能力（vCenter/ESXi/libvirt/Proxmox）",
+    "object_storage": "检查对象存储 endpoint、密钥与桶权限（含 TLS 与桶策略）",
+    "synology": "检查 DSM 地址/端口、账号权限与共享文件夹可用性",
+    "netdev": "检查网络设备 SSH/SNMP 可达性与配置抓取命令（固件差异）",
+    "file": "检查源路径是否存在、SSH 主机凭据与目标目录写入权限",
+}
+
+
+def type_suggestion(db_type: str) -> str:
+    """按备份类型给出兜底建议（非数据库类型不再返回「查看任务日志」这种空话）。"""
+    key = str(db_type or "").lower()
+    if not key or key == "unknown":
+        return "确认该任务是否已被删除：已删除任务的失败记录不再具备修复意义，可清理或重建任务"
+    return _TYPE_SUGGESTIONS.get(key, DEFAULT_SUGGESTION)
+
+
+def _type_display(db_type) -> str:
+    """类型中文名（数据库/容器/虚拟机/对象存储/NAS/LAN-Free/网络设备…）。"""
+    key = str(db_type or "").lower()
+    if not key or key == "unknown":
+        # 任务已被删除时 LEFT JOIN 拿不到 db_type，别在告警里显示 "unknown"
+        return "未知（任务可能已删除）"
+    try:
+        import config
+        return config.DB_DISPLAY_NAMES.get(key, db_type or "-")
+    except Exception:  # noqa: BLE001
+        return db_type or "-"
 
 # 失败原因摘要的最大字符数（超出截断）
 ERROR_SUMMARY_MAX_CHARS = 80
@@ -375,6 +431,14 @@ DEFAULT_AI_CONFIG = {
         "rto_target_sec": 900,
         "rpo_target_sec": 14400,
     },
+    # 巡检异常（2026-11-28 新增）：巡检引擎已覆盖全部备份类型，
+    # 它的结论比「备份记录失败」更早发现问题（源不可达、磁带掉线、容器不存在…）
+    "inspection_fail": {
+        "window_days": 7,
+        "fail_rate_high": 0.3,   # 7 天巡检失败率 >= 0.3 → 高分
+        "fail_rate_warn": 0.1,
+        "stale_days": 3,         # 距上次巡检 > 3 天 → 提示巡检停摆
+    },
 }
 
 
@@ -462,7 +526,7 @@ class AIPredictor:
                     current_ai_model[sub_key] = sub_val
             cfg["ai_model"] = current_ai_model
         # 子表规则
-        for sub in ("backup_fail", "verify_fail", "storage_full",
+        for sub in ("backup_fail", "verify_fail", "storage_full", "inspection_fail",
                     "link_degraded", "drill_overdue"):
             if sub in (data or {}) and isinstance(data[sub], dict):
                 # 老库存的配置可能缺少新增子表，缺失时先补默认值再覆盖
@@ -920,6 +984,7 @@ class AIPredictor:
                 "storage_full": self.analyze_storage_risk,
                 "link_degraded": self.analyze_link_health,
                 "drill_overdue": self.analyze_drill_compliance,
+                "inspection_fail": self.analyze_inspection_risk,
             }
             fn = fn_map.get(metric)
             result = fn() if fn else self._empty_metric(metric, "未知指标")
@@ -936,6 +1001,7 @@ class AIPredictor:
                 "storage_full": self.analyze_storage_risk,
                 "link_degraded": self.analyze_link_health,
                 "drill_overdue": self.analyze_drill_compliance,
+                "inspection_fail": self.analyze_inspection_risk,
             }
             fn = fn_map.get(metric)
             rule_result = fn() if fn else self._empty_metric(metric, "未知指标")
@@ -954,6 +1020,7 @@ class AIPredictor:
             "storage_full": self.analyze_storage_risk,
             "link_degraded": self.analyze_link_health,
             "drill_overdue": self.analyze_drill_compliance,
+            "inspection_fail": self.analyze_inspection_risk,
         }
         fn = fn_map.get(metric)
         rule_result = fn() if fn else self._empty_metric(metric, "未知指标")
@@ -1069,16 +1136,20 @@ class AIPredictor:
             task_score = self._failure_score(consecutive, rate7, rate30, cfg)
 
             task = task_index.get(tid) or {}
+            _advice = suggest_action(last_error)
+            if _advice == DEFAULT_SUGGESTION:
+                _advice = type_suggestion(task.get("db_type"))
             task_details.append({
                 "task_id": tid,
                 "task_name": task.get("name") or f"任务 {tid}",
                 "db_type": task.get("db_type") or None,
+                "db_type_display": _type_display(task.get("db_type")),
                 "fail_7d": fail_7d,
                 "fail_30d": fail_30d,
                 "last_fail_at": last_fail_at,
                 "last_error": last_error,
                 "task_risk_score": round(task_score, 1),
-                "suggestion": suggest_action(last_error),
+                "suggestion": _advice,
             })
 
         task_details.sort(key=lambda d: d["task_risk_score"], reverse=True)
@@ -1234,6 +1305,36 @@ class AIPredictor:
         if task_details and not predicted_content:
             predicted_content = f"检测到 {len(task_details)} 个任务近期存在备份失败"
 
+        # ---------- 按类型归因（2026-11-28） ----------
+        # 平台已覆盖数据库/文件/容器/K8s/虚拟机/对象存储/NAS/LAN-Free/网络设备。
+        # 只给一个「备份失败 3 次」的全局结论，运维无法判断是「数据库连不上」还是
+        # 「宿主机没装 docker/kubectl」——这里按任务类型聚合失败次数与首条错误。
+        type_breakdown = []
+        try:
+            agg = {}
+            for d in task_details:
+                key = d.get("db_type") or "unknown"
+                slot = agg.setdefault(key, {
+                    "db_type": key, "db_type_display": _type_display(key),
+                    "tasks": 0, "fail_30d": 0, "fail_7d": 0, "last_error": "",
+                    "suggestion": type_suggestion(key),
+                })
+                slot["tasks"] += 1
+                slot["fail_30d"] += int(d.get("fail_30d") or 0)
+                slot["fail_7d"] += int(d.get("fail_7d") or 0)
+                if not slot["last_error"] and d.get("last_error"):
+                    slot["last_error"] = str(d["last_error"])[:ERROR_SUMMARY_MAX_CHARS]
+            type_breakdown = sorted(agg.values(),
+                                    key=lambda x: (-x["fail_30d"], -x["fail_7d"]))[:5]
+            if type_breakdown:
+                basis.append("失败类型分布: " + "；".join(
+                    "%s %d 个任务 / 30天失败 %d 次"
+                    % (x["db_type_display"], x["tasks"], x["fail_30d"])
+                    for x in type_breakdown))
+        except Exception as exc:  # noqa: BLE001 归因失败不得影响告警
+            self.logger.warning("[ai_alert] 失败类型归因异常: %s", exc)
+            type_breakdown = []
+
         return {
             "metric": "backup_fail",
             "risk_score": round(score, 1),
@@ -1250,6 +1351,7 @@ class AIPredictor:
                 "size_anomaly": bool(size_anom),
                 "sample_count": len(records),
                 "task_details": task_details,
+                "type_breakdown": type_breakdown,
                 "evidence": evidence,
             },
             "predicted_content": predicted_content,
@@ -1584,6 +1686,9 @@ class AIPredictor:
                 "task_id": tid,
                 "task_name": task.get("name") or f"任务 {tid}",
                 "db_type": task.get("db_type") or None,
+                # 与 backup_fail 的 task_details 保持同构：前端要显示可读类型名，
+                # 少这个键会让「按类型给结论」的展示退化成内部英文键。
+                "db_type_display": _type_display(task.get("db_type")),
                 "fail_7d": fail_7d,
                 "fail_30d": fail_30d,
                 "last_fail_at": last_fail_at,
@@ -1920,6 +2025,112 @@ class AIPredictor:
             "basis": basis,
         }
 
+    # ------------------------- 巡检异常（与全类型巡检打通） -------------------------
+    def analyze_inspection_risk(self) -> dict:
+        """巡检异常风险（metric = inspection_fail）。
+
+        数据源：inspection_records —— 巡检引擎对**全部备份类型**（数据库/文件/
+        容器/K8s/虚拟机/对象存储/NAS/LAN-Free/网络设备）的结论。
+
+        价值：`backup_fail` 只能看到「已经跑过并失败的备份」，而巡检能提前发现
+        「源库连不上」「磁带设备掉了」「容器/命名空间不存在」「NAS 登录失败」这类
+        还没产生备份记录的保护盲区。
+        """
+        cfg = self.get_config().get("inspection_fail") or {}
+        window_days = max(1, int(cfg.get("window_days", 7) or 7))
+        fail_high = float(cfg.get("fail_rate_high", 0.3) or 0.3)
+        fail_warn = float(cfg.get("fail_rate_warn", 0.1) or 0.1)
+        stale_days = int(cfg.get("stale_days", 3) or 3)
+        since = (datetime.now(timezone.utc).astimezone()
+                 - timedelta(days=window_days)).isoformat()
+        try:
+            rows = db.query(
+                "SELECT task_id, task_name, db_type, status, detail, started_at "
+                "FROM inspection_records WHERE started_at >= ? "
+                "ORDER BY started_at DESC LIMIT 1000", (since,))
+        except Exception as exc:  # noqa: BLE001
+            return self._empty_metric("inspection_fail", f"读取巡检记录失败: {exc}")
+        if not rows:
+            return self._empty_metric("inspection_fail",
+                                      "窗口内无巡检记录（建议开启定时巡检）")
+        total = len(rows)
+        fail = sum(1 for r in rows if r.get("status") == "fail")
+        warn = sum(1 for r in rows if r.get("status") == "warn")
+        rate = fail / total if total else 0.0
+        last_ts = self._parse_ts(rows[0].get("started_at"))
+        stale = 0
+        if last_ts:
+            stale = (datetime.now(timezone.utc).astimezone() - last_ts).days
+
+        score = 0.0
+        if rate >= fail_high:
+            score = max(score, 80.0)
+        elif rate >= fail_warn:
+            score = max(score, 55.0)
+        if fail >= 5:
+            score = max(score, 70.0)
+        elif fail >= 1:
+            score = max(score, 45.0)
+        if stale > stale_days:
+            score = max(score, 60.0)
+        if score <= 0:
+            return self._empty_metric("inspection_fail", "巡检结果正常")
+
+        # 按类型归因（容器/VM/磁带失败要和数据库失败分开看）
+        agg = {}
+        for r in rows:
+            if r.get("status") != "fail":
+                continue
+            key = r.get("db_type") or "unknown"
+            slot = agg.setdefault(key, {
+                "db_type": key, "db_type_display": _type_display(key),
+                "fail": 0, "last_detail": "", "suggestion": type_suggestion(key)})
+            slot["fail"] += 1
+            if not slot["last_detail"]:
+                slot["last_detail"] = str(r.get("detail") or "")[:ERROR_SUMMARY_MAX_CHARS]
+        by_type = sorted(agg.values(), key=lambda x: -x["fail"])[:5]
+
+        worst, seen = [], set()
+        for r in rows:
+            if r.get("status") != "fail":
+                continue
+            tid = r.get("task_id")
+            if tid in seen:
+                continue
+            seen.add(tid)
+            worst.append({
+                "task_id": tid,
+                "task_name": r.get("task_name") or f"任务 {tid}",
+                "db_type": r.get("db_type"),
+                "db_type_display": _type_display(r.get("db_type")),
+                "detail": str(r.get("detail") or "")[:200],
+                "suggestion": type_suggestion(r.get("db_type")),
+            })
+            if len(worst) >= TASK_DETAIL_TOP_N:
+                break
+
+        basis = [f"近 {window_days} 天巡检 {total} 条：异常 {fail}、警告 {warn}"
+                 f"（失败率 {round(rate * 100, 1)}%）"]
+        if by_type:
+            basis.append("异常类型分布: " + "；".join(
+                "%s %d 条" % (x["db_type_display"], x["fail"]) for x in by_type))
+        if stale > stale_days:
+            basis.append(f"距上次巡检已 {stale} 天（> 阈值 {stale_days} 天），巡检可能已停摆")
+        return {
+            "metric": "inspection_fail",
+            "risk_score": round(score, 1),
+            "risk_level": _level_from_score(score),
+            "details": {
+                "window_days": window_days, "total": total, "fail": fail,
+                "warn": warn, "fail_rate": round(rate, 3),
+                "by_type": by_type, "task_details": worst,
+                "last_inspection_at": rows[0].get("started_at"),
+                "stale_days": stale,
+            },
+            "predicted_content": "预测巡检异常将与备份失败联动（保护盲区扩大）",
+            "basis": basis,
+        }
+
     # ------------------------- 全量分析 -------------------------
     def run_all_checks(self) -> dict:
         if not self.get_config().get("enabled", True):
@@ -1930,6 +2141,7 @@ class AIPredictor:
             ("storage_full", self.analyze_storage_risk),
             ("link_degraded", self.analyze_link_health),
             ("drill_overdue", self.analyze_drill_compliance),
+            ("inspection_fail", self.analyze_inspection_risk),
         ]
         min_level = self.get_config().get("min_risk_level_to_record", "medium")
         recorded = 0

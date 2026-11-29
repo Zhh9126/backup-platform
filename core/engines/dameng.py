@@ -40,6 +40,22 @@ from core.engines.base import (
 )
 
 
+def _tail_text(text: str, n: int = 600) -> str:
+    """取输出末尾的**有效片段**：剥 ANSI 转义/控制字符、去空行。
+
+    2026-11-29 真机暴露：达梦 disql 的 stdout 尾部是大量 ANSI 控制序列与空行，
+    直接 `online_out[-600:]` 取到的是空白 → 日志变成
+    「联机物理备份失败，尝试 dmrman 兜底: 」（原因为空，无法排障）。
+    """
+    import re as _re
+    s = _re.sub(r"\x1b\][^\x07]*(\x07|$)", "", text or "")
+    s = _re.sub(r"\x1b\[[0-9;?]*[A-Za-z]", "", s)
+    s = s.replace("\r", "")
+    lines = [ln.rstrip() for ln in s.splitlines()]
+    lines = [ln for ln in lines if ln.strip()]
+    return ("\n".join(lines))[-int(n):]
+
+
 class DamengEngine(BackupEngine):
     """达梦 DM 逻辑备份引擎，基于 dexp / dimp。"""
 
@@ -87,6 +103,21 @@ class DamengEngine(BackupEngine):
         return "{user}/{pw}@{host}:{port}".format(
             user=user, pw=pw, host=host, port=port
         )
+
+    def _connect_userid_only(self) -> str:
+        """仅返回「用户/密码」部分（不含 @host:port），配合 HOST=/PORT= 使用。
+
+        为什么需要：密码含 `@` 时，`USERID=SYSDBA/"Dameng@123"@host:port`
+        会被 dimp 按**第一个 @** 截断——实测日志 `servername is 123@127.0.0.1`
+        → `-70028 创建SOCKET连接失败`；而 dimp 随后仍打印「成功终止导入,
+        出现1个警告」并返回 rc=2，平台旧逻辑据此判成功（假成功）。
+        把主机端口拆成独立参数后，密码里的 @ 不再参与切分。
+        """
+        user = self.task.get("username") or ""
+        pw = self.task.get("password") or ""
+        if pw and not pw.isalnum():
+            pw = '"{0}"'.format(pw)
+        return "{0}/{1}".format(user, pw)
 
     def _scope_args(self, extra: dict, target_db: str = None,
                   include_tables: bool = True) -> list:
@@ -319,7 +350,7 @@ class DamengEngine(BackupEngine):
         os.makedirs(out_dir, exist_ok=True)
         ts = self._timestamp()
         # dmrman 只认 .sql 后缀的脚本文件（.cmd 会报 -2423 postfix invalid）
-        script = os.path.join(out_dir, f"dmrman_{ts}.sql")
+        script = os.path.join(out_dir, f"dmrman_{ts}.ctl")
         with open(script, "w") as f:
             f.write(f"BACKUP DATABASE FULL TO {out_dir};\nexit;\n")
         start = time.time()
@@ -359,20 +390,50 @@ class DamengEngine(BackupEngine):
         remote_tar = f"{remote_dir}.tar.gz"
 
         try:
-            # 0) 复用探测：上次联机/dmrman 备份已跑完并打包完成，只是拉回中断
-            ready = remote_dump.remote_artifact_ready(client, remote_tar, min_size=1)
-            reuse = bool(ready["reusable"])
+            # 0) 复用探测：上次联机/dmrman 备份已跑完，只是拉回中断
+            #    （2026-11-28 起远端不再落 tar.gz，产物就是备份集目录本身）
+            ready = remote_dump.remote_artifact_ready(client, remote_dir,
+                                                      is_dir=True, min_size=1)
+            _is_incr = (str(getattr(backup_type, "value", backup_type))
+                        == "incremental")
+            # 增量**禁止复用**：全量后我们刻意保留了基备目录（供增量依赖），
+            # 若按"目录有内容就复用"判定，增量会直接复用上次全量产物，
+            # 出现"增量成功但根本没跑 INCREMENT"的假增量（2026-11-29 实测）。
+            reuse = bool(ready["reusable"]) and not _is_incr
             if reuse:
                 self.logger.info("[%s] 复用远端已完成备份集 %s（%s），跳过 DM 备份执行",
-                                 self.task_name, remote_tar,
+                                 self.task_name, remote_dir,
                                  db.human_size(ready["size"]))
 
             # 1) 建备份目录并 chown 给数据库 OS 用户（dmserver 以该用户运行，
             #    备份集由服务端进程写入，必须可写）；非复用路径清空上次残留
             if not reuse:
-                prep = (f"rm -rf {remote_dir} {remote_tar} && mkdir -p {remote_dir} "
-                        f"&& chown {_dm_os_user} {remote_dir} && chmod 755 {remote_dir}")
+                # 达梦联机增量（BACKUP DATABASE INCREMENT）要求**同一 BACKUPSET
+                # 目录里保留基础备份**：增量前绝不能清空该目录（实测清空后
+                # 报 [-8036] No base backup or no base backup matched）。
+                if _is_incr:
+                    prep = (f"mkdir -p {remote_dir} "
+                            f"&& chown {_dm_os_user} {remote_dir} "
+                            f"&& chmod 755 {remote_dir}")
+                else:
+                    prep = (f"rm -rf {remote_dir} {remote_tar} "
+                            f"&& mkdir -p {remote_dir} "
+                            f"&& chown {_dm_os_user} {remote_dir} "
+                            f"&& chmod 755 {remote_dir}")
                 _ssh_exec_pipe(client, remote_dump._wrap_login(prep), timeout=60)
+            if _is_incr:
+                _chk, _ce, _crc = _ssh_exec_pipe(
+                    client, remote_dump._wrap_login(
+                        f"find {remote_dir} -maxdepth 2 -name '*.bak' | head -1"),
+                    timeout=30)
+                _chk_text = (_chk.decode("utf-8", "replace")
+                             if isinstance(_chk, bytes) else _chk) or ""
+                if not _chk_text.strip():
+                    return BackupResult(
+                        success=False, status=BackupStatus.FAILED,
+                        message=(f"达梦增量备份缺少基础备份：远端 {remote_dir} 内没有 .bak。"
+                                 "请先执行一次「全量」物理备份（全量完成后平台会保留该"
+                                 "基备目录，供后续增量使用），再重试增量。"))
 
             # 2) 联机备份：disql 执行 BACKUP DATABASE（SQL 写文件执行，避免引号嵌套）
             disql_bin = remote_dump.resolve_remote_tool(ssh_host, "disql",
@@ -416,7 +477,7 @@ class DamengEngine(BackupEngine):
                             if isinstance(chk_out, bytes) else chk_out) or ""
                 online_ok = bool(chk_text.strip())
                 if not online_ok:
-                    snippet = online_out[-600:]
+                    snippet = _tail_text(online_out, 600)
                     if "DMAP" in snippet or "-7170" in snippet:
                         hint = ("；提示：达梦联机备份依赖 DmAPService（dmap 辅助进程）。"
                                 "请在数据库服务器上启动：使用数据库实际操作系统账号执行 nohup <DM_HOME>/bin/dmap &。")
@@ -442,14 +503,23 @@ class DamengEngine(BackupEngine):
                                                              check_user=_dm_os_user)
                 if dmrman_bin:
                     user = _dm_os_user
-                    remote_script = f"/tmp/dmrman_{ts}.sql"
-                    with sftp.open(remote_script, "w") as f:
-                        f.write(f"BACKUP DATABASE FULL TO '{remote_dir}';\nexit;\n")
+                    # DM 的 BACKUPSET 目标目录必须为空；上一轮残留会让本次失败
                     try:
-                        sftp.chmod(remote_script, 0o644)
+                        _ssh_exec_pipe(client, remote_dump._wrap_login(
+                            f"rm -rf {remote_dir}"), timeout=60)
                     except Exception:
                         pass
-                    shell = f"su - {user} -c {shlex.quote(dmrman_bin + ' CTLFILE=' + remote_script)}"
+                    # 2026-11-29 真机实测：dmrman 的 CTLFILE **对后缀有硬限制**
+                    # （.sql/.ctl/.txt/.dmr/.rman 与无后缀全部 RMAN[-2423]
+                    # The postfix of the file is invalid），这条兜底因此
+                    # 永远走不通。改用 CTLSTMT 直接传语句（并去掉 TO/FULL：
+                    # `BACKUP DATABASE '<目录>'` 才是该版本的合法语法）。
+                    # 注意：dmrman BACKUP 要求实例处于 mount 状态，open 状态
+                    # 下本兜底不适用（会如实报错）。
+                    _stmt = "BACKUP DATABASE '%s';" % str(remote_dir).replace("'", "")
+                    shell = (f"su - {user} -c "
+                             + shlex.quote(dmrman_bin + " CTLSTMT="
+                                           + shlex.quote(_stmt)))
                     out, err, rc = _ssh_exec_pipe(
                         client, remote_dump._wrap_login(shell), timeout=7200)
                     online_out = (out.decode("utf-8", "replace")
@@ -461,7 +531,9 @@ class DamengEngine(BackupEngine):
                                 if isinstance(chk_out, bytes) else chk_out) or ""
                     online_ok = bool(chk_text.strip())
                     if not online_ok:
-                        last_err = (last_err or "") + "；dmrman 兜底也失败: " + online_out[-400:]
+                        last_err = ((last_err or "")
+                                    + "；dmrman 兜底也失败: "
+                                    + _tail_text(online_out, 400))
                 elif not last_err:
                     last_err = f"远端主机未找到 dmrman（{_dm_os_user} 用户 PATH 与常见安装目录均无）"
 
@@ -469,40 +541,40 @@ class DamengEngine(BackupEngine):
                 return BackupResult(
                     success=False, status=BackupStatus.FAILED,
                     duration_sec=duration, stdout=online_out, stderr="",
-                    message=f"达梦物理备份失败: {last_err[:900]}")
+                    message=("达梦物理备份失败: "
+                             + (last_err[:900] or
+                                "未取得可用输出（请查看该任务的操作日志与远端 disql 输出）")))
 
-            # 4) 把远端备份集打成 tar.gz，再断点续传拉回本机
-            #    （复用时 tar 包已存在，无需重新打包）
-            if reuse:
-                out2, err2, rc2 = "", "", 0
-            else:
-                tar_cmd = f"tar czf {remote_tar} -C {remote_dir} ."
-                out2, err2, rc2 = _ssh_exec_pipe(
-                    client, remote_dump._wrap_login(tar_cmd), timeout=3600)
-            if rc2 != 0:
-                snippet = (err2 or "")[-800:]
-                return BackupResult(
-                    success=False, status=BackupStatus.FAILED,
-                    duration_sec=duration, stdout=online_out, stderr=err2,
-                    message=f"远端备份集打包失败(rc={rc2}): {snippet}")
-
-            # 4.5) 写远端完成标记：下次重试据此复用，**不重跑 DM 备份**
+            # 4) 直接把备份集目录 tar 成流拉回（2026-11-28 改造）
+            #    旧实现先在远端 `tar czf <dir>.tar.gz` 再断点续传：备份集 + tar.gz
+            #    两份同时留在数据库服务器磁盘上，大实例会把客户端盘吃满。
+            #    现在 `tar -czf -` 直出 stdout，边收边落盘（并可边切块入池），
+            #    远端只保留备份集目录一份；代价是这条通道没有本地断点续传
+            #    （中断则整趟重传，但不会重跑 DM 备份 —— 见下面的完成标记）。
+            # 4.1) 写远端完成标记：下次重试据此复用，**不重跑 DM 备份**
             if not reuse:
-                try:
-                    _tsz = int(sftp.stat(remote_tar).st_size or -1)
-                except Exception:
-                    _tsz = -1
                 remote_dump.mark_remote_artifact_done(
-                    client, remote_tar, size=_tsz,
+                    client, remote_dir, is_dir=True, size=ready["size"] if ready else -1,
                     note=f"dameng {ssh_host.get('host_key','')}")
 
             out_dir = self._output_dir()
             os.makedirs(out_dir, exist_ok=True)
-            pulled = remote_dump.sftp_pull_resumable(
-                client, remote_tar, os.path.join(out_dir, f"dm_backup_{ts}.tar.gz"),
-                task=self.task, key="dm.tar.gz", db_type=f"{self.db_type}_phys",
-                host_key=ssh_host.get("host_key", ""), has_rc=False,
-                stable_secs=3, label="达梦备份集", min_size=1024)
+            # 打包**保留备份集目录层**（tar 成员为 dm_bkp_t<id>/dm_bkp_t<id>.meta）：
+            # dmrman 要求「目录名 == 备份集名」，用 `-C <dir> .` 会丢层 → 解包后
+            # 变扁平文件，CHECK BACKUPSET 报 SBT[-101]/RMAN[-8273]（2026-11-28
+            # 170 真机 A/B/C 实验确认）。
+            _rdir = remote_dir.rstrip("/")
+            _rparent = os.path.dirname(_rdir) or "/"
+            _rname = os.path.basename(_rdir)
+            pulled = remote_dump.stream_cmd_to_file(
+                client, "tar -czf - -C {0} {1}".format(
+                    shlex.quote(_rparent), shlex.quote(_rname)),
+                os.path.join(out_dir, f"dm_backup_{ts}.tar.gz"),
+                task=self.task, label="达梦备份集", key="dm.tar.gz",
+                db_type=f"{self.db_type}_phys",
+                host_key=ssh_host.get("host_key", ""),
+                # 运行中的备份集目录可能有瞬时文件变化，tar rc=1 属可接受
+                allow_rc=(0, 1), min_size=1024, timeout=3600)
             local_path = pulled["path"]
 
             size = os.path.getsize(local_path)
@@ -536,13 +608,15 @@ class DamengEngine(BackupEngine):
                    f"物理备份成功，"
                    f"备份集已拉回 {local_path} ({db.human_size(size)}){pitr_info}"
                    f"{'（复用上次远端产物，未重跑备份）' if reuse else ''}"
-                   f"{'（断点续传）' if pulled['resumed'] else ''}")
+                   f"{'（流式直采，客户端无中间产物）' if pulled.get('streamed') else ''}"
+                   f"；基备保留在远端 {remote_dir}（增量依赖，勿手工清理）")
             self.logger.info("[%s] %s", self.task_name, msg)
 
-            # 清理远端备份目录、tar 与完成标记（best-effort，失败不致命）
+            # 清理远端 tar 与完成标记；**基备目录必须保留**——达梦联机增量
+            # 依赖同一 BACKUPSET 目录里的基础备份，删掉就无法增量（[-8036]）。
             try:
                 _ssh_exec_pipe(client, remote_dump._wrap_login(
-                    f"rm -rf {remote_dir} {remote_tar} "
+                    f"rm -f {remote_tar} "
                     f"{remote_dump.marker_path(remote_tar)}"), timeout=60)
             except Exception:
                 pass
@@ -581,12 +655,20 @@ class DamengEngine(BackupEngine):
         # 远端暂存目录：任务级可配（FIX-2026-001 延伸：默认 /tmp 在根分区，
         # dmp 体积≈整库，会撑爆数据库服务器）
         from core import remote_dump as _rd
-        remote_tmp = f"{_rd.task_stage_dir(self.task)}/dm_bkp_{ts}"
+        # 用 prepare_stage（含 tmpfs 规避）而不是 task_stage_dir：dmp 体积≈整库，
+        # 客户机 /tmp 若挂成 tmpfs 会把内存吃光（与 11-22 的 170 事故同源）。
+        _dm_client = _rd._connect(ssh_host)
+        try:
+            _dm_stage, stage_note = _rd.prepare_stage(
+                _dm_client, self.task, "dameng_dexp", label="达梦 dexp")
+        finally:
+            try:
+                _dm_client.close()
+            except Exception:  # noqa: BLE001 - 连接关闭失败不影响备份
+                pass
+        remote_tmp = f"{_dm_stage}/dm_bkp_{ts}"
         remote_dmp = f"{remote_tmp}/{ts}.dmp"
         remote_log = f"{remote_tmp}/{ts}.log"
-        _dm_client = _rd._connect(ssh_host)
-        stage_note = _rd.ensure_remote_stage_ok(
-            _dm_client, self.task, remote_tmp, label="达梦 dexp")
         import shlex as _shlex
         # USERID 中密码带双引号（含特殊字符时），必须整体单引号包裹，
         # 防止 bash -lc 剥掉双引号后达梦连接串被密码中的 @ 截断
@@ -604,6 +686,16 @@ class DamengEngine(BackupEngine):
         res_d = remote_dump.remote_exec_fetch_to_file(
             ssh_host, remote_cmd, remote_dmp, local_path, task=self.task,
             timeout=7200, label="达梦 dexp dmp 拉回")
+        # 已完整拉回 → 清理远端 dmp/log 与临时目录（best-effort）。dexp 产物
+        # = 整库大小，此前不清理，等于每跑一次就在数据库服务器永久留一份。
+        try:
+            _cl = remote_dump._connect(ssh_host)
+            try:
+                remote_dump.cleanup_remote_artifacts(_cl, [], dirs=[remote_tmp])
+            finally:
+                _cl.close()
+        except Exception:  # noqa: BLE001 - 清理失败不影响备份结论
+            pass
         duration = round(time.time() - t0, 3)
         size = int(res_d.get("size") or 0)
         note = "（断点续传拉回）" if res_d.get("resumed") else ""
@@ -611,7 +703,8 @@ class DamengEngine(BackupEngine):
             success=True, status=BackupStatus.SUCCESS,
             backup_path=local_path, size_bytes=size, duration_sec=duration,
             simulated=False, checksum=res_d.get("sha256") or "",
-            message=(f"达梦 远程逻辑备份(dexp)成功: {local_path}{note}"
+            message=(f"达梦 逻辑备份(dexp)成功（通道 "
+                     f"{ssh_host.get('host_key') or '远端'}）: {local_path}{note}"
                      f"{'（' + stage_note + '）' if stage_note else ''}"))
 
     def _backup_logical_local(self, backup_type: BackupType) -> BackupResult:
@@ -763,8 +856,27 @@ class DamengEngine(BackupEngine):
         client = remote_dump._connect(ssh_host)
         sftp = client.open_sftp()
         logs = []
+        remote_pkg = ""
         try:
-            remote_pkg = f"/tmp/dm_pitr_{ts}.tar.gz"
+            # 备份集包落任务暂存目录（不写死 /tmp：客户机 /tmp 常是 tmpfs 或
+            # 根分区，PITR 备份集往往 GB 级），并在推送前做空间预检
+            try:
+                _need = int(os.path.getsize(backup_path) * 1.2)
+            except Exception:
+                _need = 0
+            try:
+                # 统一入口：解析（含 tmpfs 规避）+ 建目录 + 空间预检
+                stage_dir, _warn = remote_dump.prepare_stage(
+                    client, self.task, "dameng_pitr",
+                    label="达梦 PITR 备份集", need_bytes=_need)
+            except RuntimeError as _e:
+                return BackupResult(
+                    success=False, status=BackupStatus.FAILED,
+                    backup_path=backup_path,
+                    message=f"目标主机暂存空间不足，恢复未开始：{_e}")
+            if _warn:
+                logs.append(f"[暂存目录提示] {_warn}")
+            remote_pkg = f"{stage_dir}/dm_pitr_{ts}.tar.gz"
             bset_dir = f"/home/{_dm_os_user}/dm_pitr_bset_{ts}"
             # 2) 推送并解包备份集
             logs.append(f"[PITR] 推送备份集: {os.path.basename(backup_path)}")
@@ -1076,8 +1188,16 @@ class DamengEngine(BackupEngine):
             except Exception:
                 pass
             try:
-                _ssh_exec_pipe(client, remote_dump._wrap_login(
-                    f"rm -f /tmp/dm_pitr_{ts}.tar.gz"), timeout=60)
+                if remote_pkg:
+                    _ssh_exec_pipe(
+                        client,
+                        remote_dump._wrap_login(
+                            f"rm -f {shlex.quote(remote_pkg)}"),
+                        timeout=60)
+            except Exception:
+                pass
+            try:
+                client.close()
             except Exception:
                 pass
 
@@ -1119,7 +1239,7 @@ class DamengEngine(BackupEngine):
             from core import remote_dump as _rd
             _ssh = _rd.resolve_ssh_host(self.task)
             if _ssh and backup_path and os.path.exists(backup_path):
-                self.logger.info("[%s] 本机无 dimp 客户端，改走 SSH 远端恢复", self.task_name)
+                self.logger.info("[%s] 本机无 dimp 客户端，改走远端通道（Agent/SSH）恢复", self.task_name)
                 return self._restore_logical_remote(_ssh, backup_path, **kwargs)
             self.logger.error("[%s] 客户端不可用，无法执行真实恢复: %s",
                               self.task_name, detail)
@@ -1224,6 +1344,9 @@ class DamengEngine(BackupEngine):
     _DIMP_FATAL_MARKERS = (
         "导入失败", "无法打开", "无法继续", "错误码", "用户名或密码错误",
         "不是一个有效的", "文件不存在", "磁盘空间不足", "表空间不足",
+        # 连接/认证类：dimp 对这类问题只打「[警告]」并照样输出「成功终止导入」
+        # （rc=2），不单独拦住就会被判成功（2026-11-28 实测 -70028 假成功）
+        "登录失败", "SOCKET连接失败", "-70028", "-70029", "-70019",
     )
 
     @classmethod
@@ -1278,10 +1401,20 @@ class DamengEngine(BackupEngine):
         # 物理深度校验统一放在达梦用户 HOME 下，逻辑校验沿用原暂存目录。
         _dm_user = self._resolve_check_user(ssh_host)
         if backup_path.endswith(".tar.gz"):
-            remote_tmp = "/home/{0}/.aidbm_dm_verify_{1}".format(_dm_user, ts)
+            # 目录名**不能以点开头**：dmrman/SBT 对隐藏目录（/.xxx）解析异常，
+            # CHECK BACKUPSET 恒报 RMAN[-8273] 无效的备份集目录；同一产物换到
+            # 非隐藏目录立即校验通过（2026-11-28 170 真机对照实验确认）。
+            remote_tmp = "/home/{0}/dm_verify_{1}".format(_dm_user, ts)
         else:
-            remote_tmp = "{0}/dm_verify_{1}".format(
-                remote_dump.task_stage_dir(self.task), ts)
+            # 逻辑产物需推回客户机再跑 dimp SHOW=y，体积≈dmp 本身：走
+            # prepare_stage 做 tmpfs 规避 + 空间预检（别把客户机根分区写满）。
+            import logging as _logging
+            _vstage, _vwarn = remote_dump.prepare_stage(
+                client, self.task, "dameng_verify", label="达梦产物深度校验")
+            if _vwarn:
+                _logging.getLogger(__name__).warning(
+                    "[dameng] 校验暂存目录: %s", _vwarn)
+            remote_tmp = "{0}/dm_verify_{1}".format(_vstage.rstrip("/"), ts)
         try:
             if backup_path.endswith(".dmp"):
                 return self._verify_logical_remote(client, ssh_host, record,
@@ -1400,21 +1533,64 @@ class DamengEngine(BackupEngine):
             # 递归改属主。
             f"chown -R {_dm_os_user} {unpack_dir} && "
             f"find {unpack_dir} -type f \\( -name '*.meta' -o -name '*.bak' \\) "
-            f"| head -3"), timeout=600)
+            f"-printf '%p\\n' | head -5 && echo '===COUNT===' && "
+            f"find {unpack_dir} -type f \\( -name '*.meta' -o -name '*.bak' \\) "
+            f"| wc -l"), timeout=600)
         listing = ((out.decode("utf-8", "replace")
                     if isinstance(out, bytes) else out) or "").strip()
         if rc != 0 or not listing:
             return BackupResult(
                 success=False, status=BackupStatus.FAILED,
                 message=f"备份集解包失败或产物内无备份文件(rc={rc})")
-        # 备份集目录 = .meta 所在目录（dmrman CHECK BACKUPSET 入参）
-        meta_line = next((l for l in listing.splitlines()
-                          if l.strip().endswith(".meta")), "")
+        _files, _cnt = [], 0
+        for line in listing.splitlines():
+            s = line.strip()
+            if s == "===COUNT===":
+                continue
+            if s.isdigit():
+                _cnt = int(s)
+            elif s:
+                _files.append(s)
+        meta_line = next((l for l in _files if l.lower().endswith(".meta")), "")
         if not meta_line:
             return BackupResult(
                 success=False, status=BackupStatus.FAILED,
-                message="产物中未找到备份集元数据(.meta)，不是有效的达梦备份集")
-        bset_dir = os.path.dirname(meta_line.strip())
+                message=("产物中未找到备份集元数据(.meta)，不是有效的达梦备份集；"
+                         "解包内容: " + "、".join(_files[:5] or ["(空)"])))
+        # dmrman `CHECK BACKUPSET` 的入参是**备份集目录**，且要求
+        # 「目录名 == 备份集名」（目录内是 <名>.meta / <名>.bak）。
+        #   正确：/home/dmdba/dm_probe_1128/{dm_probe_1128.meta, .bak}
+        #   我们旧产物：tar 打包丢了目录层 → 解包后 <名>.meta 直接躺在父目录，
+        #   CHECK 传父目录 → SBT[-101] 无效路径；传 <名> 前缀 → RMAN[-8273]
+        #   无效的备份集目录（2026-11-28 170 真机 A/B/C 实验确认）。
+        # 因此这里做**结构归位**：扁平产物自动收进 <名>/ 子目录再校验。
+        _meta_dir = os.path.dirname(meta_line).rstrip("/") or unpack_dir
+        _base = os.path.splitext(os.path.basename(meta_line))[0]
+        if os.path.basename(_meta_dir) == _base:
+            bset_dir = _meta_dir                      # 已是标准结构
+        else:
+            bset_dir = f"{_meta_dir}/{_base}"
+            _mv = (
+                f"mkdir -p {shlex.quote(bset_dir)} && "
+                f"mv {shlex.quote(_meta_dir)}/{shlex.quote(_base)}.meta "
+                f"{shlex.quote(_meta_dir)}/{shlex.quote(_base)}.bak "
+                f"{shlex.quote(_meta_dir)}/{shlex.quote(_base)}_*.bak "
+                f"{shlex.quote(bset_dir)}/ 2>/dev/null; "
+                f"chown -R {_dm_os_user} {shlex.quote(bset_dir)}")
+            _mv_out, _mve, _mvrc = _ssh_exec_pipe(
+                client, remote_dump._wrap_login(_mv), timeout=120)
+            _chk, _ce, _crc = _ssh_exec_pipe(client, remote_dump._wrap_login(
+                f"test -f {shlex.quote(bset_dir + '/' + _base + '.meta')} "
+                f"&& echo BSET_OK"), timeout=30)
+            _chk_txt = ((_chk.decode("utf-8", "replace")
+                         if isinstance(_chk, bytes) else _chk) or "")
+            if "BSET_OK" not in _chk_txt:
+                return BackupResult(
+                    success=False, status=BackupStatus.FAILED,
+                    message=(f"备份集结构异常：无法归位到 {bset_dir}/"
+                             f"{_base}.meta（解包内容: %s）。请确认产物是达梦"
+                             f"备份集（含同名 .meta/.bak）"
+                             % "、".join(_files[:5])))
         # CHECK BACKUPSET 用 CTLSTMT 内联（与 PITR 同款：CTLFILE 在本介质
         # 报 -2423 postfix invalid；语句内字符串必须单引号）
         stmt = f"CHECK BACKUPSET '{bset_dir}'"
@@ -1429,8 +1605,10 @@ class DamengEngine(BackupEngine):
         text = (out.decode("utf-8", "replace") if isinstance(out, bytes) else out) or ""
         errt = (err.decode("utf-8", "replace") if isinstance(err, bytes) else err) or ""
         blob = text + errt
-        if "check backupset successfully" in blob.lower():
-            n_files = len([l for l in listing.splitlines() if l.strip()])
+        _ok_words = ("check backupset successfully", "检查备份集成功",
+                     "校验备份集成功")
+        if any(w in blob.lower() for w in _ok_words):
+            n_files = _cnt or len(_files)
             return BackupResult(
                 success=True, status=BackupStatus.SUCCESS, verified=True,
                 duration_sec=duration, stdout=blob[-1000:],
@@ -1463,14 +1641,21 @@ class DamengEngine(BackupEngine):
         extra = self._parse_extra()
         userid = self._connect_userid()
         target_db = kwargs.get("target_db")
-        # 恢复端解包目录同样任务级可配（dmp 推送+解包体积≈整库）
-        remote_tmp = "{0}/dm_rst_{1}".format(
-            remote_dump.task_stage_dir(self.task), ts)
-        remote_dmp = "{0}/{1}.dmp".format(remote_tmp, ts)
+        # remote_tmp/remote_dmp 在 try 内由 prepare_stage 给出（含 tmpfs 规避：
+        # dmp 推送+解包体积≈整库，客户机 /tmp 挂成 tmpfs 会吃光内存）
+        remote_tmp = ""
+        remote_dmp = ""
         try:
             client = remote_dump._connect(ssh_host)
-            # 先建远端目录再 SFTP 推送（put 不自动建目录）
             from core.engines.file import _ssh_exec_pipe as _sep
+            _stage_base, _stage_warn = remote_dump.prepare_stage(
+                client, self.task, "dameng_restore", label="达梦 dmp 恢复")
+            if _stage_warn:
+                self.logger.warning("[%s] 恢复暂存目录: %s",
+                                    self.task_name, _stage_warn)
+            remote_tmp = "{0}/dm_rst_{1}".format(_stage_base.rstrip("/"), ts)
+            remote_dmp = "{0}/{1}.dmp".format(remote_tmp, ts)
+            # 先建远端目录再 SFTP 推送（put 不自动建目录）
             _sep(client, remote_dump._wrap_login(
                 "mkdir -p {0}".format(remote_tmp)), timeout=60)
             sftp = client.open_sftp()
@@ -1479,6 +1664,18 @@ class DamengEngine(BackupEngine):
                 client, backup_path, remote_dmp,
                 rate_kbps=self.bandwidth_limit,
                 label="达梦 dmp 恢复推送")
+            # 暂存目录是平台（root）建的，而 dimp 以数据库 OS 用户（dmdba）执行、
+            # 要在该目录写 LOG —— 不 chown 会「无日志 + rc 不可信」，平台侧
+            # 甚至 1.7s 就报成功但目标 schema 为空（2026-11-28 真机命中）。
+            import shlex as _shlex0
+            try:
+                _sep(client, remote_dump._wrap_login(
+                    "chown -R {0} {1}".format(
+                        _shlex0.quote(self._resolve_check_user(ssh_host)),
+                        _shlex0.quote(remote_tmp))), timeout=60)
+            except Exception as _ce:  # noqa: BLE001
+                self.logger.warning("[%s] 恢复目录 chown 失败: %s",
+                                    self.task_name, str(_ce)[:120])
         except Exception as e:  # noqa: BLE001
             return BackupResult(success=False, status=BackupStatus.FAILED,
                                 backup_path=backup_path,
@@ -1509,7 +1706,17 @@ class DamengEngine(BackupEngine):
                                  self.task_name, str(_e)[:120])
         # dimp 必须用解析出的绝对路径：root 登录 shell 的 PATH 通常没有
         # dimp（裸命令 rc=127，137 实测），dimp_bin 已在方法头解析
-        cmd_parts = [dimp_bin or "dimp", "USERID={0}".format(userid),
+        # 连接串只放用户名，**密码走 stdin**（见下方 printf 管道）。实测该
+        # 版本 dimp 不认 `USERID=SYSDBA/"pw"@host` 的双引号写法（密码含 @
+        # 会被按第一个 @ 截断成 servername=123@host → -70028），也不支持
+        # HOST=/PORT= 参数；唯一可靠的是交互式密码（A/B 实验 2026-11-28）。
+        _dm_user = self.task.get("username") or "SYSDBA"
+        _dm_host = self.task.get("host") or "127.0.0.1"
+        _dm_port = int(self.task.get("port") or 5236)
+        # decrypt_secret 对明文原样返回，避免任务密码是密文时把密文喂给 dimp
+        _dm_pw = db.decrypt_secret(self.task.get("password") or "")
+        cmd_parts = [dimp_bin or "dimp",
+                     "USERID={0}@{1}:{2}".format(_dm_user, _dm_host, _dm_port),
                      "FILE={0}.dmp".format(ts),
                      "DIRECTORY={0}".format(remote_tmp),
                      "LOG={0}.log".format(ts),
@@ -1548,13 +1755,37 @@ class DamengEngine(BackupEngine):
         import shlex as _shlex
         from core.engines.file import _ssh_exec_pipe as _sep
         remote_cmd = " ".join(_shlex.quote(p) for p in cmd_parts)
-        remote_cmd = "mkdir -p {0} && {1}".format(_shlex.quote(remote_tmp), remote_cmd)
+        # 密码经 stdin 喂给 dimp（不进 argv、也不会被 USERID 里的 @ 截断）；
+        # timeout 兜底防 dimp 停在其它交互提示上挂死（此前收到 0 字节到超时）。
+        remote_cmd = ("mkdir -p {0} && printf '%s\\n' {1} | timeout 3400 {2}"
+                      .format(_shlex.quote(remote_tmp),
+                              _shlex.quote(_dm_pw), remote_cmd))
+        # **必须以数据库 OS 用户执行**（与备份通道 dexp 对称）：dimp 需要 dmdba
+        # 的环境变量（DM_HOME/PATH/LD_LIBRARY_PATH）与目录权限。root 直跑会
+        # 立即退出且 rc=0、一个对象都不导，平台据此判"恢复成功"（假成功，
+        # 2026-11-28 真机复现：1.9s 返回成功、目标 schema 空）。
+        _dm_os_user = self._resolve_check_user(ssh_host)
+        remote_cmd = "su - {0} -c {1}".format(
+            _shlex.quote(_dm_os_user), _shlex.quote(remote_cmd))
         start = _time.time()
         out, err, rc = _sep(
             client, remote_dump._wrap_login(remote_cmd), timeout=3600)
         duration = round(_time.time() - start, 3)
         otext = out.decode("utf-8", "replace") if isinstance(out, bytes) else str(out)
         etext = err.decode("utf-8", "replace") if isinstance(err, bytes) else str(err)
+        # dimp 的 LOG 是唯一可信证据（rc 与 stdout 都可能误导）：先读回再清理，
+        # 否则失败时只剩一句「rc=0」无从排查（2026-11-28 达梦假成功踩到）。
+        _dimp_log = ""
+        try:
+            _sftp = client.open_sftp()
+            try:
+                _lf = "{0}/{1}.log".format(remote_tmp, ts)
+                with _sftp.open(_lf, "r") as _fh:
+                    _dimp_log = _fh.read().decode("utf-8", "replace")[-2000:]
+            finally:
+                _sftp.close()
+        except Exception:  # noqa: BLE001 - 日志缺失不阻断
+            pass
         try:
             remote_dump.cleanup_remote_artifacts(client, [], dirs=[remote_tmp])
         except Exception:  # noqa: BLE001
@@ -1562,12 +1793,43 @@ class DamengEngine(BackupEngine):
         conn_note = "（达梦 dimp 将密码写入 USERID 参数，属官方语法惯例）"
         target_note = " 目标库/模式={0}".format(target_db) if target_db else ""
         _ok, _rc_note = self._dimp_result_ok(rc, otext + etext)
+        # 假成功防护：dimp 在「一个对象都没选中 / 目标模式不存在」时也可能
+        # rc=0。指定 target_db 时直接查目标 schema 的对象数作硬证据，
+        # 为空即判失败（2026-11-28 真机：异名恢复报成功、目标 schema 空）。
+        if _ok and target_db:
+            try:
+                import dmPython as _dmp
+                _c = _dmp.connect(
+                    user="SYSDBA",
+                    password=db.decrypt_secret(self.task.get("password") or ""),
+                    server=self.task.get("host"),
+                    port=int(self.task.get("port") or 5236),
+                    login_timeout=5)
+                _cu = _c.cursor()
+                # 必须查「表」数：schema 自身也在 dba_objects 里占一条，
+                # 用 dba_objects 会把空 schema 判成"有对象"（2026-11-28 踩到）
+                _cu.execute("select count(*) from dba_tables where owner=?",
+                            (str(target_db).upper(),))
+                _n = int(_cu.fetchone()[0])
+                _cu.close()
+                _c.close()
+                if _n == 0:
+                    return BackupResult(
+                        success=False, status=BackupStatus.FAILED,
+                        backup_path=backup_path,
+                        message=("达梦 dimp 返回成功但目标模式 {0} 为空"
+                                 "（假成功防护：未导入任何对象，请核对 dump 的"
+                                 "源模式与 REMAP_SCHEMA 参数）".format(target_db)))
+            except Exception as _ce:  # noqa: BLE001 - 核对失败不推翻 dimp 结论
+                self.logger.warning("[%s] 恢复后对象数核对失败: %s",
+                                    self.task_name, str(_ce)[:120])
         if not _ok:
             return BackupResult(
                 success=False, status=BackupStatus.FAILED, backup_path=backup_path,
                 duration_sec=duration, stdout=otext, stderr=etext,
-                message="远端 dimp 恢复失败(returncode={0}){1}{2}: {3}".format(
-                    rc, conn_note, target_note, (otext + etext)[-500:]))
+                message="远端 dimp 恢复失败(returncode={0}){1}{2}: {3}{4}".format(
+                    rc, conn_note, target_note, (otext + etext)[-500:],
+                    ("；dimp 日志尾部: " + _dimp_log[-600:]) if _dimp_log else ""))
         if _rc_note:
             conn_note = conn_note + _rc_note
         # 表改名：dimp 无 REMAP_TABLE，恢复成功后用远端 disql 执行

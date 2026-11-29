@@ -584,8 +584,9 @@ class Handler(BaseHTTPRequestHandler):
                     # 老版本插件不自报该特性时平台自动降级为大小校验。
                     "integrity": ["sha256"],
                     "features": ["exec", "exec-stream", "file-put", "file-get",
-                                 "cancel", "resume", "fs", "fs-digest", "plugin",
-                                 "self-update", "fs-watch"],
+                                 "file-range", "cancel", "resume", "fs",
+                                 "fs-digest", "plugin", "self-update",
+                                 "fs-watch"],
                     # 统一插件能力自报：一个 Agent 支撑多块能力（块级 CDP /
                     # BMR / 应用整机），每项带 supported 与原因，不虚报
                     "plugins": _plugin_describe(AgentState) if _HAS_PLUGINS else [],
@@ -845,6 +846,16 @@ class Handler(BaseHTTPRequestHandler):
         path = urllib.parse.unquote(qs.get("path", ""))
         offset = int(qs.get("offset", "0") or 0)
         use_gz = qs.get("gz", "0") == "1"
+        # limit：只发「从 offset 起的最多 N 字节」。CDC 增量拉取要用它读
+        # **正在被数据库追加写**的 binlog/WAL 文件：不带 limit 会一路读到
+        # EOF，客户端看到的大小与 stat 快照不一致（文件在长），只能整段重传。
+        # limit 与 gz 互斥（压缩流无法按原始字节偏移对齐），同时给出时忽略 gz。
+        try:
+            limit = int(qs.get("limit", "0") or 0)
+        except (TypeError, ValueError):
+            limit = 0
+        if limit > 0:
+            use_gz = False
         if not path or not AgentState.path_allowed(path):
             raise PermissionError("路径不在白名单: %s" % path)
         if not os.path.isfile(path):
@@ -858,8 +869,10 @@ class Handler(BaseHTTPRequestHandler):
             self.send_header("X-Content-Gzip", "1")
         self.send_header("Transfer-Encoding", "chunked")
         self.end_headers()
-        self._audit("file-get: %s offset=%d gz=%s" % (path, offset, use_gz))
+        self._audit("file-get: %s offset=%d gz=%s limit=%d"
+                    % (path, offset, use_gz, limit))
         sent = 0
+        remaining = limit if limit > 0 else -1
         if use_gz:
             import gzip as _gzip
             gzbuf = b""
@@ -879,11 +892,16 @@ class Handler(BaseHTTPRequestHandler):
                 if offset:
                     f.seek(offset)
                 while True:
-                    blk = f.read(CHUNK)
+                    want = CHUNK if remaining < 0 else min(CHUNK, remaining)
+                    if want <= 0:
+                        break
+                    blk = f.read(want)
                     if not blk:
                         break
                     self._send_chunk(blk)
                     sent += len(blk)
+                    if remaining > 0:
+                        remaining -= len(blk)
         self._send_chunk(b"")
         self.wfile.flush()
 

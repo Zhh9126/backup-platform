@@ -1528,7 +1528,7 @@ def _probe_segment_mode(db_type: str, ref_id: int) -> dict:
         res["checks"].append({"item": "实时备份任务", "ok": False, "message": str(exc)})
     if task:
         res["checks"].append({"item": "实时备份任务", "ok": True,
-                              "message": "任务 %s (#%s)" % (task.get("name"), ref_id)})
+                              "message": "任务 %s（%s）" % (task.get("name"), ref_id)})
     root = getattr(config, "RT_LOG_ROOT", None) or os.path.join(
         str(getattr(config, "BACKUP_ROOT", "backups")), "rt_logs")
     seg_root = os.path.join(str(root), str(int(ref_id)))

@@ -116,7 +116,45 @@ class VMBackupEngine(BackupEngine):
         return True, "ok（%s）%s" % (msg, caps.notes or "")
 
     # ---------------- 备份 ----------------
+    def _backup_block(self, backup_type) -> BackupResult:
+        """虚拟机**块级**备份：直接对虚拟磁盘文件（raw/qcow2/vmdk/vhd）分块入库。
+
+        与平台 API 导出（整盘）相比：同一虚机多次备份只写变化块，可精确恢复
+        到某个作业版本。要求任务里显式给出磁盘路径（extra_options.disk_paths），
+        否则不做"看起来块级、实际还是整盘导出"的假切换。
+        """
+        from core import block_plugins as _bp
+        t0 = time.time()
+        try:
+            btype = getattr(backup_type, "value", str(backup_type or "full"))
+            res = _bp.run_via_plugin("block_vm", self.task,
+                                     "incremental" if btype == "incremental" else "full")
+        except Exception as exc:            # noqa: BLE001
+            return BackupResult(success=False, status=BackupStatus.FAILED,
+                                duration_sec=round(time.time() - t0, 2),
+                                message="虚拟机块级备份失败: %s" % (str(exc) or type(exc).__name__))
+        ok = bool(res.get("ok"))
+        return BackupResult(
+            success=ok,
+            status=BackupStatus.SUCCESS if ok else BackupStatus.FAILED,
+            backup_path="block://job/%s" % res.get("job_id"),
+            size_bytes=int(res.get("comp_bytes") or 0),
+            original_size_bytes=int(res.get("total_bytes") or 0),
+            compress_algo="cdc-block",
+            duration_sec=round(time.time() - t0, 2),
+            message=("%s（作业 序号 %s，%s 级）"
+                     % (res.get("message") or "", res.get("job_id"),
+                        res.get("level"))))
+
     def backup(self, backup_type) -> BackupResult:
+        # 块级模式：显式开关才走，不影响既有的虚拟化平台导出链路
+        try:
+            from core import block_plugins as _bp
+            if _bp.uses_block_engine(self.task):
+                return self._backup_block(backup_type)
+        except Exception as exc:            # noqa: BLE001
+            return BackupResult(success=False, status=BackupStatus.FAILED,
+                                message="虚拟机块级备份初始化失败: %s" % (str(exc)[:300]))
         ctx, res = self._ctx_or_fail()
         if res:
             return res
@@ -259,6 +297,27 @@ class VMBackupEngine(BackupEngine):
 
     # ---------------- 恢复 ----------------
     def restore(self, backup_path: str, **kwargs) -> BackupResult:
+        # 块级恢复点：block://job/<id> → 按清单还原虚拟磁盘
+        if str(backup_path or "").startswith("block://job/"):
+            from core import block_backup as _bb
+            t0 = time.time()
+            try:
+                job_id = int(str(backup_path).rsplit("/", 1)[-1])
+                res = _bb.restore(job_id,
+                                  target_root=(kwargs.get("target_path")
+                                               or kwargs.get("target_dir") or ""),
+                                  verify=True)
+            except Exception as exc:        # noqa: BLE001
+                return BackupResult(success=False, status=BackupStatus.FAILED,
+                                    duration_sec=round(time.time() - t0, 2),
+                                    message="虚拟机块级恢复失败: %s" % (str(exc)[:300]))
+            return BackupResult(
+                success=bool(res.get("ok")),
+                status=(BackupStatus.SUCCESS if res.get("ok") else BackupStatus.FAILED),
+                backup_path=backup_path,
+                size_bytes=int(res.get("bytes") or 0),
+                duration_sec=round(time.time() - t0, 2),
+                message=res.get("message") or "")
         ctx, res = self._ctx_or_fail()
         if res:
             return res

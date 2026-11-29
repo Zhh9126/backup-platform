@@ -8,7 +8,7 @@ from flask import request, jsonify
 
 from auth import login_required, permission_required
 from . import api_bp
-from core import models, source_guard
+from core import client_guard, models, source_guard
 
 
 @api_bp.route("/source-guard/config", methods=["GET"])
@@ -24,6 +24,24 @@ def source_guard_config_save():
     data = request.get_json(force=True, silent=True) or {}
     try:
         return jsonify(source_guard.set_config(data))
+    except ValueError as e:
+        return jsonify({"error": str(e)}), 400
+
+
+@api_bp.route("/client-guard/config", methods=["GET"])
+@login_required
+def client_guard_config():
+    """客户端（受保护主机）资源上限：CPU / 内存 / IO 优先级 / 并发 / 压缩线程。"""
+    return jsonify(client_guard.get_config())
+
+
+@api_bp.route("/client-guard/config", methods=["POST"])
+@login_required
+@permission_required("system.settings")
+def client_guard_config_save():
+    data = request.get_json(force=True, silent=True) or {}
+    try:
+        return jsonify(client_guard.set_config(data))
     except ValueError as e:
         return jsonify({"error": str(e)}), 400
 

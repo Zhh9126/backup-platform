@@ -16,7 +16,7 @@ import os
 import tarfile
 import time
 
-from auth import login_required
+from auth import login_required, permission_required
 from core.objectstore.providers import build_client, providers
 from flask import jsonify, request
 
@@ -45,6 +45,37 @@ def _require(keys) -> str:
 def _client_from_body():
     body = _payload()
     return build_client(body), body
+
+
+@api_bp.route("/object-storage/synthesize", methods=["POST"])
+@login_required
+@permission_required("backup.task.run")
+def object_storage_synthesize():
+    """对象存储合成备份：把 full + 增量链固化成新的全量基线。
+
+    价值：恢复不再回放历史链（链越长越慢、且任一层损坏整链报废）。
+    """
+    from core import models
+    from core.engines import get_engine
+    d = request.get_json(force=True, silent=True) or {}
+    rid = int(d.get("record_id") or 0)
+    rec = models.get_record(rid)
+    if not rec:
+        return jsonify({"ok": False, "error": "记录不存在: %s" % rid}), 400
+    task = models.get_task(rec["task_id"], include_secret=True)
+    if not task:
+        return jsonify({"ok": False, "error": "任务不存在"}), 400
+    import config
+    eng = get_engine(str(task.get("db_type") or "object_storage"), task,
+                     config.BACKUP_ROOT)
+    fn = getattr(eng, "synthesize", None)
+    if not fn:
+        return jsonify({"ok": False,
+                        "error": "该类型不支持合成备份（仅对象存储实现）"}), 400
+    res = fn(rid)
+    return jsonify({"ok": bool(res.success), "message": res.message,
+                    "backup_path": res.backup_path,
+                    "size_bytes": res.size_bytes})
 
 
 @api_bp.route("/object-storage/providers", methods=["GET"])

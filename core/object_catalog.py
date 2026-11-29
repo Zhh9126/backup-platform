@@ -143,22 +143,37 @@ def _scan_pg_sql(text: str) -> list:
     return rows
 
 
+_RE_DM_TABLE = re.compile(
+    r'CREATE\s+TABLE\s+(?:IF\s+NOT\s+EXISTS\s+)?'
+    r'(?:"?([A-Za-z_][\w$#]*)"?\s*\.\s*)?"?([A-Za-z_][\w$#]*)"?\s*[(]',
+    re.IGNORECASE)
+
+
 def _scan_dameng_dmp(path: str) -> list:
-    """dmp 为二进制，扫描其中 CREATE TABLE "name" 文本片段。"""
+    """dmp 为二进制，扫描其中的 CREATE TABLE 明文片段。
+
+    多编码尝试：达梦 dmp 由 dexp 生成，库字符集为 GBK 时对象名/DDL 是 GBK
+    字节，只按 UTF-8 解码会得到乱码 → 表清单为空（恢复向导只能手填）。
+    命中率有限，仍以「能扫到就列、扫不到回落库级条目」为准，不伪造对象。
+    """
     rows, seen = [], set()
     try:
         with open(path, "rb") as f:
             data = f.read(256 * 1024 * 1024)  # 上限 256MB
-        text = data.decode("utf-8", "ignore")
-        for m in re.finditer(
-                r'CREATE TABLE\s+(?:"?(\w+)"?\s*\.\s*)?"?(\w+)"?\s*\(', text):
-            schema, tbl = m.group(1) or "SYSDBA", m.group(2)
-            key = (schema, tbl)
-            if key not in seen:
-                seen.add(key)
-                rows.append({"obj_type": "TABLE", "obj_name": tbl,
-                             "schema": schema})
-    except Exception as e:
+        for enc in ("utf-8", "gbk", "latin-1"):
+            text = data.decode(enc, "ignore")
+            for m in _RE_DM_TABLE.finditer(text):
+                schema, tbl = m.group(1) or "SYSDBA", m.group(2)
+                if not tbl or tbl.upper().startswith("##"):
+                    continue
+                key = (schema.upper(), tbl.upper())
+                if key not in seen:
+                    seen.add(key)
+                    rows.append({"obj_type": "TABLE", "obj_name": tbl,
+                                 "schema": schema})
+            if rows:
+                break
+    except Exception as e:  # noqa: BLE001
         _log().warning("[catalog] dmp 扫描失败: %s", e)
     return rows
 
@@ -193,11 +208,51 @@ _MYSQL_FAMILY = ("mysql", "mariadb", "tidb", "oceanbase")
 _PG_FAMILY = ("postgresql", "kingbase", "opengauss", "panwei", "highgo", "uxdb")
 
 
-def _scan_pg_family_tar(path: str) -> list:
-    """PG 系全实例逐库 tar：manifest 列真实库名，逐库 .sql 列真实表。
+def _scan_pg_dump_member(tf, member, db_name: str) -> list:
+    """tar 内 `pg_dump -Fc` 成员（.dump）：解到临时文件后 `pg_restore -l` 读 TOC。
 
-    .dump/-Fc 是二进制自定义格式，平台侧不猜测其中的表名（不伪造对象），
-    只登记库级条目；需要表级恢复时由 pg_restore --table 通道处理。
+    2026-11-28 P0-5：此前 `.dump` 只登记库级条目（"不猜测二进制里的表名"），
+    导致 openGauss / 金仓 / PG 全实例产物的**单表恢复入口列不出表**。
+    这些产物其实是标准自定义格式，平台机自带 `pg_restore` 即可读出 TOC——
+    不算"猜测"，是权威清单（读不出/版本不兼容时静默回落库级，不伪造）。
+    """
+    import shutil as _shutil
+    import subprocess
+    import tempfile
+    bin_ = _shutil.which("pg_restore")
+    if not bin_:
+        return []
+    fh = tf.extractfile(member)
+    if fh is None:
+        return []
+    tmp = ""
+    try:
+        with tempfile.NamedTemporaryFile(suffix=".dump", delete=False) as t:
+            tmp = t.name
+            while True:
+                chunk = fh.read(1024 * 1024)
+                if not chunk:
+                    break
+                t.write(chunk)
+        r = subprocess.run([bin_, "-l", tmp], stdout=subprocess.PIPE,
+                           stderr=subprocess.PIPE, timeout=900)
+        return _scan_pg_restore_list(r.stdout.decode("utf-8", "ignore"))
+    except Exception as e:  # noqa: BLE001 - TOC 读不出不阻断清单生成
+        _log().debug("[catalog] %s 的 dump TOC 解析失败: %s", db_name, e)
+        return []
+    finally:
+        try:
+            if tmp:
+                os.unlink(tmp)
+        except OSError:
+            pass
+
+
+def _scan_pg_family_tar(path: str) -> list:
+    """PG 系全实例逐库 tar：manifest 列真实库名，逐库列真实表。
+
+    - `.sql` 成员：正则解析 CREATE TABLE；
+    - `.dump` 成员（-Fc 自定义格式）：`pg_restore -l` 读权威 TOC（P0-5）。
     """
     import json as _json
     import tarfile
@@ -235,6 +290,10 @@ def _scan_pg_family_tar(path: str) -> list:
                         _add("TABLE", o["obj_name"], o.get("schema") or dbn)
             else:
                 _add("DATABASE", dbn)
+                # P0-5：-Fc 自定义格式用 pg_restore -l 读 TOC，让
+                # openGauss/金仓/PG 全实例产物也能在恢复向导里勾选单表
+                for o in _scan_pg_dump_member(tf, m, dbn):
+                    _add(o["obj_type"], o["obj_name"], o.get("schema") or dbn)
     return rows
 
 

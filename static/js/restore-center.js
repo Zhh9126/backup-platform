@@ -5,12 +5,24 @@
   const $ = (id) => document.getElementById(id);
   const { api, esc, fmtTime, statusBadge } = BKP;
   const names = { db: "数据库", file: "文件与 NAS", obj: "对象存储", vm: "虚拟机" };
-  const icons = { db: "database", file: "folder2-open", obj: "cloud-arrow-down", vm: "pc-display" };
-  const routes = { db: "/tasks", file: "/file_backup", obj: "/object_storage", vm: "/vm" };
+  const icons = { db: "database", file: "folder2-open", obj: "cloud-arrow-down", vm: "pc-display",
+    os: "hdd-stack", ai: "cpu", netdev: "router" };
+  const routes = { db: "/tasks", file: "/file_backup", obj: "/object_storage", vm: "/vm",
+    os: "/os-backup", ai: "/ai_backup", netdev: "/netdev" };
+  // 恢复类型与左侧「数据恢复」二级菜单一一对应；可用 ?cat=os|ai|netdev 直达
+  const CATS = ["db", "file", "obj", "vm", "os", "ai", "netdev"];
+  const _wantCat = new URLSearchParams(window.location.search).get("cat") || "db";
+  // 恢复类型的中文名（左侧二级菜单已区分类型，页面内不再重复排横向卡片）
+  const TYPE_LABELS = {
+    db: "数据库恢复", file: "文件/NAS恢复", obj: "对象存储恢复",
+    vm: "虚拟机恢复", os: "操作系统恢复", ai: "AI 大模型恢复",
+    netdev: "网络设备恢复",
+  };
   const modes = { physical: "物理备份", logical: "逻辑备份", custom: "自定义备份", hot_copy: "热拷贝",
     full: "全量", incremental: "增量", differential: "差异", snapshot: "快照", synthetic_full: "合成全量",
     file: "文件备份", object: "对象备份", vm: "虚拟机备份", nas: "NAS 备份" };
-  const state = { category: "db", page: 1, pages: 1, items: [], selected: null, tasks: [], hosts: [],
+  const state = { category: CATS.indexOf(_wantCat) >= 0 ? _wantCat : "db",
+    page: 1, pages: 1, items: [], selected: null, tasks: [], hosts: [],
     sequence: 0, busy: false, bound: false, optionsLoaded: false, vmCaps: null, vmPending: false,
     job: null, pollTimer: null, deepLinkHandled: false };
   const tr = (s) => window.I18N && I18N.lang === "en" ? I18N.t(s) : s;
@@ -46,7 +58,7 @@
       '<span class="rc-tag" title="' + esc(record.mode_inferred ? tr("历史记录，备份方式按任务配置推断") : "") + '">' +
       esc(tr(modes[record.mode] || record.backup_type || record.mode || "—")) + '</span><span class="rc-tag' +
       (Number(record.verified) ? " checked" : "") + '">' + esc(tr(Number(record.verified) ?
-        "产物已校验" : record.checksum_present ? "摘要待校验" : "无摘要基线")) + '</span><span class="rc-muted">#' +
+        "产物已校验" : record.checksum_present ? "摘要待校验" : "无摘要基线")) + '</span><span class="rc-muted">' +
       record.source_id + '</span></span></span><span class="rc-record-size">' + esc(bytes(record.size_bytes)) + '</span></button>'
     ).join("");
   }
@@ -66,7 +78,13 @@
         const active = button.dataset.rcType === state.category;
         button.classList.toggle("active", active); button.setAttribute("aria-pressed", String(active));
       });
-      Object.keys(names).forEach((type) => { $("rcCount_" + type).textContent = data.counts[type] ?? "—"; });
+      // 卡片已移除：计数改在页头「当前类型」标签上体现
+      const _cur = $("rcCurrentType");
+      if (_cur) {
+        const _n = (data.counts || {})[state.category];
+        _cur.textContent = tr(TYPE_LABELS[state.category] || state.category) +
+          (_n === undefined || _n === null ? "" : " · " + _n);
+      }
       $("rcRecordTotal").textContent = String(data.total) + " " + tr("个恢复点");
       $("rcPageText").textContent = String(data.page) + " / " + String(data.pages);
       $("rcPrev").disabled = data.page <= 1; $("rcNext").disabled = data.page >= data.pages;
@@ -106,11 +124,17 @@
     if (!record) { updateSubmit(); renderRows(); return; }
     resetInputs();
     $("rcSelectedSummary").innerHTML = '<strong>' + esc(record.name || record.task_name || tr("恢复点")) +
-      ' · #' + record.source_id + '</strong><span>' + esc(fmtTime(record.created_at)) + ' · ' +
+      ' · ' + record.source_id + '</strong><span>' + esc(fmtTime(record.created_at)) + ' · ' +
       esc(bytes(record.size_bytes)) + '</span>';
-    show("rcDbFields", record.category === "db"); show("rcFileFields", record.category === "file");
+    show("rcDbFields", record.category === "db");
+    // 操作系统 / AI 大模型 / 网络设备的恢复目标都是「主机 + 目录」，与文件恢复同构
+    show("rcFileFields", ["file", "os", "ai", "netdev"].indexOf(record.category) >= 0);
     show("rcObjectFields", record.category === "obj"); show("rcVmFields", record.category === "vm");
     show("rcPitrFields", record.category === "db" && record.db_type === "dameng" && record.mode === "physical");
+    // P1-2：PG 系物理备份支持「仅还原日志文件（只下载不应用）」
+    show("rcWalFields", record.category === "db" && record.mode === "physical"
+      && ["postgresql", "kingbase", "opengauss", "panwei", "highgo", "uxdb"]
+        .indexOf(record.db_type) >= 0);
     $("rcPrecheck").disabled = record.category === "vm";
     $("rcFileMode").innerHTML = record.db_type === "synology"
       ? '<option value="local">' + esc(tr("平台本机")) + '</option><option value="nas">' + esc(tr("原 NAS 共享")) + '</option>'
@@ -161,15 +185,71 @@
     const body = { record_id: record.source_id };
     let endpoint = "/api/restores", destination = "", detail = "";
     if (record.category === "db") {
+      // P1-2：仅还原日志文件——不需要目标库，也不做「同库覆盖」确认
+      const logsOnly = !!($("rcLogsOnly") && $("rcWalFields")
+        && !$("rcWalFields").classList.contains("d-none") && $("rcLogsOnly").checked);
       body.target_db = val("rcDatabase");
-      body.confirm_same_db = !body.target_db || body.target_db === record.source_db;
+      body.confirm_same_db = !logsOnly
+        && (!body.target_db || body.target_db === record.source_db);
+      if (logsOnly) {
+        body.logs_only = true;
+        if (val("rcWalTargetDir")) body.wal_target_dir = val("rcWalTargetDir");
+      }
       if (val("rcDbMode") === "remote") hostBody(body);
       if (!$("rcPitrFields").classList.contains("d-none") && val("rcTargetTime")) body.target_time = val("rcTargetTime");
-      destination = (body.target_host || (body.target_host_id ? tr("纳管主机") + " #" + body.target_host_id : tr("源数据库实例"))) +
-        " / " + (body.target_db || record.source_db || tr("源库"));
-      detail = body.confirm_same_db ? tr("本次将按源库名恢复，可能覆盖目标数据库的现有数据。") :
-        tr("请确认目标实例和数据库名称，以及所需的原生恢复工具。");
-    } else if (record.category === "file") {
+      destination = logsOnly
+        ? (tr("仅还原日志文件") + " / " + (body.wal_target_dir || tr("暂存目录")))
+        : ((body.target_host || (body.target_host_id ? tr("纳管主机") + " " + body.target_host_id : tr("源数据库实例"))) +
+          " / " + (body.target_db || record.source_db || tr("源库")));
+      detail = logsOnly
+        ? tr("只把 WAL/归档取到目标机，不启动实例、不做 recovery。")
+        : (body.confirm_same_db ? tr("本次将按源库名恢复，可能覆盖目标数据库的现有数据。") :
+          tr("请确认目标实例和数据库名称，以及所需的原生恢复工具。"));
+    } else if (record.category === "os") {
+      // 操作系统恢复：走 os_backup 专属通道（归档在 os_backup_records，
+      // 不在 backup_records，不能复用 /api/restores）
+      if (!val("rcDirectory")) throw new Error(tr("请输入目标恢复目录"));
+      endpoint = "/api/os-backup/restore";
+      body.archive_path = record.backup_path || "";
+      body.target_root = val("rcDirectory");
+      body.dry_run = false;
+      // 按路径选择恢复（多级目录场景）：精确 / 目录前缀 / glob，保留原层级
+      {
+        const _o = val("rcOnlyPaths");
+        if (_o) {
+          body.only_paths = _o.split(/[\r\n,;]+/).map((x) => x.trim())
+            .filter(Boolean);
+        }
+      }
+      if (val("rcFileMode") === "remote") hostBody(body);
+      if (body.target_host_id) body.host_id = body.target_host_id;
+      if (body.target_host) {
+        const hp = String(body.target_host).split("@");
+        const ipp = (hp[1] || hp[0] || "").split(":");
+        body.ssh_cred = { hostname: ipp[0], port: Number(ipp[1]) || 22,
+          username: body.target_host_user || hp[0] || "root",
+          password: body.target_host_password || "" };
+      } else if (record.source_db) {
+        body.host_key = record.source_db;      // 回到备份来源主机
+      }
+      destination = (body.ssh_cred ? body.ssh_cred.hostname : tr("原备份主机")) +
+        " / " + body.target_root;
+      detail = tr("整机归档将解包到目标目录。Windows 归档可恢复到 Windows 主机（tar.exe），也可跨 OS 迁移到 Linux（麒麟/统信/欧拉/CentOS/Ubuntu）：盘符 C: → C/、反斜杠转正斜杠、Windows 非法字符替换为 _、大小写撞名自动加 ~N 后缀。");
+    } else if (record.category === "ai") {
+      // AI 大模型：按「组恢复点」恢复各层产物到目标目录
+      if (!val("rcDirectory")) throw new Error(tr("请输入目标恢复目录"));
+      endpoint = "/api/ai-backup/groups/" + record.source_id + "/restore";
+      body.target_dir = val("rcDirectory");
+      destination = tr("组恢复点") + " " + record.source_id + " → " + body.target_dir;
+      detail = tr("按组恢复点恢复权重/数据集/索引等文件类层；数据库类成员请到「数据库恢复」按记录恢复。");
+    } else if (record.category === "netdev") {
+      // 网络设备：把配置文本导出到目录（回灌设备需厂商工具，接口会如实拒绝）
+      if (!val("rcDirectory")) throw new Error(tr("请输入目标恢复目录"));
+      endpoint = "/api/netdev/backups/" + record.source_id + "/restore";
+      body.target_dir = val("rcDirectory");
+      destination = (record.name || tr("网络设备")) + " → " + body.target_dir;
+      detail = tr("导出该设备当次配置文本到目录；回灌设备需用厂商工具（不自动下发）。");
+    } else if (["file"].indexOf(record.category) >= 0) {
       if (!val("rcDirectory")) throw new Error(tr("请输入目标恢复目录"));
       body.target_db = val("rcDirectory");
       if (record.db_type === "synology") {
@@ -180,7 +260,7 @@
         }
       }
       if (val("rcFileMode") === "remote") hostBody(body);
-      destination = (body.target_host || (body.target_host_id ? tr("纳管主机") + " #" + body.target_host_id : tr("平台本机"))) +
+      destination = (body.target_host || (body.target_host_id ? tr("纳管主机") + " " + body.target_host_id : tr("平台本机"))) +
         " / " + (body.target_nas_path || body.target_db);
       if (body.target_nas_path) destination = tr("原 NAS 共享") + " / " + body.target_nas_path;
       detail = tr("同名文件可能被覆盖，建议恢复到独立目录。");
@@ -192,6 +272,14 @@
       if (val("rcObjectConnection")) body.target_task_id = Number(val("rcObjectConnection"));
       const keys = val("rcKeys").split(/\r?\n|,/).map((key) => key.trim()).filter(Boolean);
       if (keys.length) body.restore_keys = keys;
+      // 对象也可用「仅恢复指定路径」按 key 前缀/通配选择（同一输入框）
+      {
+        const _o = val("rcOnlyPaths");
+        if (_o && !body.restore_keys) {
+          body.only_paths = _o.split(/[\r\n,;]+/).map((x) => x.trim())
+            .filter(Boolean);
+        }
+      }
       destination = body.target_bucket + " / " + (body.target_prefix || tr("原始对象路径"));
       detail = body.apply_deleted ? tr("本次会回放删除标记，请核对目标桶和对象范围。") :
         tr("对象将按所选覆盖策略写入目标桶，未勾选时不会回放删除标记。");
@@ -214,7 +302,7 @@
   }
   async function confirmation(selection) {
     $("rcConfirmBody").innerHTML = '<div class="rc-selected-summary"><strong>' +
-      esc(selection.record.name || tr("恢复点")) + ' · #' + selection.record.source_id +
+      esc(selection.record.name || tr("恢复点")) + ' · ' + selection.record.source_id +
       '</strong><div>' + esc(tr("恢复时间")) + '：' + esc(fmtTime(selection.record.created_at)) +
       '</div><div>' + esc(tr("目标位置")) + '：' + esc(selection.destination) +
       '</div></div><p class="small mt-3 mb-0">' + esc(selection.detail) + '</p>';
@@ -242,7 +330,7 @@
       const response = window.verifyGate ? await verifyGate(execute) : await execute();
       if (response.job_id) {
         state.job = response.job_id;
-        result("running", tr("虚拟机恢复作业已提交，正在等待后端结果。") + " #" + response.job_id);
+        result("running", tr("虚拟机恢复作业已提交，正在等待后端结果。") + "（作业 " + response.job_id + "）");
         schedulePoll();
       } else if (response.status === "failed" || response.status === "simulated" || response.success === false) {
         result("failed", response.message || tr("恢复未完成，请查看执行结果。"));
@@ -277,15 +365,21 @@
     }, 2000);
   }
   async function loadHistory() {
-    const replies = await Promise.allSettled([api("GET", "/api/restores"), api("GET", "/api/vm/jobs?limit=30")]);
+    // 只拉**当前恢复类型**的作业：切到「数据库恢复」就不该看到 SAN/Docker/Redis
+    // 的历史混在一起（2026-11-29 用户反馈）。VM 作业单独接口，仅 vm 类才拉。
+    const cat = state.category || "db";
+    const calls = [api("GET", "/api/restores?category=" + encodeURIComponent(cat))];
+    if (cat === "vm") calls.push(api("GET", "/api/vm/jobs?limit=30"));
+    const replies = await Promise.allSettled(calls);
     const restores = replies[0].status === "fulfilled" ? rowsOf(replies[0].value).map((row) =>
-      ({ name: row.task_name || row.db_name || ("#" + row.record_id), type: row.db_type || "—",
+      ({ name: row.task_name || row.db_name || ("记录 " + row.record_id), type: row.db_type || "—",
         target: row.target_host || row.target_db || "—", started: row.started_at,
         status: row.status, message: row.message })) : [];
-    const jobs = replies[1].status === "fulfilled" ? rowsOf(replies[1].value).map((row) =>
-      ({ name: row.vm_name || row.target_name || ("VM #" + row.vm_id), type: "VM",
-        target: row.target_name || row.target_node || tr("原虚拟机"), started: row.started_at || row.created_at,
-        status: row.status === "ready" ? "success" : row.status, message: row.message })) : [];
+    const jobs = (cat === "vm" && replies[1] && replies[1].status === "fulfilled")
+      ? rowsOf(replies[1].value).map((row) =>
+        ({ name: row.vm_name || row.target_name || ("VM " + row.vm_id), type: "VM",
+          target: row.target_name || row.target_node || tr("原虚拟机"), started: row.started_at || row.created_at,
+          status: row.status === "ready" ? "success" : row.status, message: row.message })) : [];
     const history = restores.concat(jobs).sort((a, b) => String(b.started || "").replace(" ", "T").localeCompare(String(a.started || "").replace(" ", "T"))).slice(0, 8);
     $("rcHistoryRows").innerHTML = history.length ? history.map((row) => '<tr><td>' + esc(row.name) +
       '</td><td>' + esc(row.type) + '</td><td>' + esc(row.target) + '</td><td>' + esc(fmtTime(row.started)) +
@@ -297,7 +391,8 @@
   function bind() {
     if (state.bound) return; state.bound = true;
     document.querySelectorAll("[data-rc-type]").forEach((button) => button.addEventListener("click", () => {
-      state.category = button.dataset.rcType; state.page = 1; select(null); loadCatalog();
+      state.category = button.dataset.rcType; state.page = 1; select(null);
+      loadCatalog(); loadHistory();
     }));
     $("rcRecords").addEventListener("click", (event) => {
       const button = event.target.closest("[data-rc-key]");

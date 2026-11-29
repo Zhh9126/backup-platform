@@ -313,7 +313,11 @@ def mysql_pitr_restore(backup_path: str, target_time: str, target: dict) -> Dict
         # 无日志段（只做全量恢复）：把 dump 里的库名改写成目标库后再导入
         actual = _rewrite_dump_db(actual, src_db_in_dump, db_name)
     if segments:
-        # ---- 多段逐文件回放（v2：修复跨段链只回放单个文件的缺口） ----
+        # ---- 多段逐文件回放（v3：按目标时间点精确截断） ----
+        # v2 的缺陷：段是可整份回放的 binlog 文件，若不按 target_time 截断，
+        # 末段会被**回放到文件尾**——即恢复到"未来"（段内 target 之后的事务
+        # 也会被应用）。v3 在末段同时下 --stop-position 与 --stop-datetime，
+        # 由 mysqlbinlog 以先到的条件为准，保证不越过目标时间点。
         sql_parts = []
         replayed = []
         for seg in segments:
@@ -327,9 +331,14 @@ def mysql_pitr_restore(backup_path: str, target_time: str, target: dict) -> Dict
                 cmd_seg.append(f"--start-position={start_pos}")
             stop_pos = int(seg.get("stop_pos") or 0)
             is_last = seg is segments[-1]
-            if is_last and stop_pos > 4:
-                # 精确位点截断（journal 段尾位点）；--stop-datetime 并用兜底
-                cmd_seg.append(f"--stop-position={stop_pos}")
+            if is_last:
+                if stop_pos > 4:
+                    # 精确位点截断（journal 段尾位点）
+                    cmd_seg.append(f"--stop-position={stop_pos}")
+                if stop_dt:
+                    # 按目标时间点截断（关键：段尾位点通常是"段文件大小"，
+                    # 单靠它会把 target 之后的事务一并回放）
+                    cmd_seg.append(f"--stop-datetime={stop_dt}")
             cmd_seg.append(seg_path)
             logger.info("[pitr] mysqlbinlog replay 段: %s", " ".join(cmd_seg))
             r2 = subprocess.run(cmd_seg, capture_output=True, text=True,
@@ -424,8 +433,24 @@ def pg_pitr_restore(backup_path: str, target_time: str, target: dict) -> Dict[st
         f"recovery_target_time = '{target_time}'\n"
         f"recovery_target_action = 'promote'\n"
     )
-    return {"ok": True, "message": f"PG PITR 基础已恢复。需在目标机将以下写入 {data_dir}/recovery.signal 和 recovery.conf：\n{recovery_conf}",
-            "needs_manual_step": True, "recovery_conf": recovery_conf}
+    # 诚实口径（2026-11-28 修正）：**逻辑全量恢复 + WAL 前滚是不成立的组合**——
+    # pg_restore 出来的是"当前实例里的一个库"，而 WAL 前滚要求 pg_wal 目录里
+    # 有对应的物理基备数据文件；两者不能拼在一起。旧实现返回 ok=True 让
+    # restore_records 记 success，用户以为已恢复到时间点，实际只做了全量。
+    # 现在如实返回失败并给出两条可行路径，绝不虚报成功。
+    return {
+        "ok": False,
+        "partial": True,
+        "needs_manual_step": True,
+        "recovery_conf": recovery_conf,
+        "message": (
+            "PostgreSQL 时间点恢复未完成：本次只恢复了逻辑全量（pg_restore -c），"
+            "WAL 段无法叠加到逻辑恢复结果上。要真正达到目标时间点，需要："
+            "① 用物理基备（pg_basebackup）+ WAL 归档做前滚（推荐，需在目标实例"
+            "停止后把 WAL 放入 pg_wal 并写 recovery.signal）；"
+            f"② 或由 DBA 手工把下列参数写入 {data_dir}/recovery.signal 后启动："
+            f"{recovery_conf.strip()}"),
+    }
 
 
 # ============================================================

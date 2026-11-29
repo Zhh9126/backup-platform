@@ -239,6 +239,70 @@ SUPPORTED_DB_TYPES = [
     "redis", "mongodb", "neo4j", "vm", "object_storage",
 ]
 
+# ---------- 备份对象分类（配额与统计口径的唯一来源）----------
+# 以前同一组类型在 core/license.py、core/models.py 各写一份字符串，
+# 新增类型（如 san）时漏改一处就会出现「扣 A 名额但计入 B 统计」的错位，
+# 既可能白吃名额，也可能出现「配额已满但计数显示 0」的绕过。
+# 文件级产物：本地目录 / 群晖 NAS / Docker 容器 / K8s 命名空间 / SAN LAN-Free
+# 2026-11-29：LAN-Free（SAN 直连磁带）与 NDMP（NAS 带外）同为「文件/NAS 级」通道，
+# 未登记会导致并行队列/配额分组按「数据库」处理（实测被测试抓到）
+FILE_LEVEL_BACKUP_TYPES = ("file", "synology", "docker", "k8s", "san", "ndmp")
+
+# ---------------------------------------------------------------------------
+# 备份通道（数据传输架构）——与"数据库类型"正交，任何插件都可以二选一：
+#   lan     ：TCP/IP 直连（SSH/原生协议），**不使用 Agent**
+#   lanfree ：数据流经目标主机上的 Agent（LAN-Free 架构：备份流量不占用
+#             业务 LAN 的数据库连接，Agent 就地读取/打包后回传）
+#   auto    ：目标主机有在线 Agent 走 lanfree，否则 lan
+# 注意：LAN-Free 不是一种"数据库类型"，也不是某种插件专属能力；
+# 它是所有插件共用的传输方式（爱数/鼎甲等产品的 LAN-Free 均为此语义）。
+# ---------------------------------------------------------------------------
+# 副本即时挂载允许的源根：只允许把「备份产物目录」挂成副本视图。
+# 不加白名单等于可以把 /etc、/root 挂成"备份副本"直接浏览（越权读）。
+# 需要挂载其它业务目录时在此追加（或用 INSTANT_MOUNT_SOURCE_ROOTS 环境变量）。
+def _mount_roots():
+    raw = (os.environ.get("INSTANT_MOUNT_SOURCE_ROOTS")
+           or "%s,/data" % BACKUP_ROOT).split(",")
+    seen, out = set(), []
+    for x in raw:
+        x = x.strip()
+        if x and x not in seen:
+            seen.add(x)
+            out.append(x)
+    return tuple(out)
+
+
+INSTANT_MOUNT_SOURCE_ROOTS = _mount_roots()
+
+BACKUP_TRANSPORTS = ("auto", "lan", "lanfree")
+BACKUP_TRANSPORT_NAMES = {
+    "auto": "自动（有 Agent 走 LAN-Free）",
+    "lan": "LAN（TCP/IP 直连，不用 Agent）",
+    "lanfree": "LAN-Free（Agent 通道）",
+}
+# 对象存储（独立配额分组）
+OBJECT_STORAGE_BACKUP_TYPES = ("object_storage",)
+# 非数据库类备份对象：不计入数据库实例口径
+NON_DATABASE_BACKUP_TYPES = FILE_LEVEL_BACKUP_TYPES + OBJECT_STORAGE_BACKUP_TYPES
+
+
+def backup_quota_group(db_type):
+    """把备份对象类型归入配额分组：``file`` / ``object_storage`` / ``database``。
+
+    未登记的新类型一律按数据库口径计算（与历史行为一致，不会凭空放开配额）。
+    """
+    kind = (db_type or "").strip()
+    if kind in FILE_LEVEL_BACKUP_TYPES:
+        return "file"
+    if kind in OBJECT_STORAGE_BACKUP_TYPES:
+        return "object_storage"
+    return "database"
+
+
+def sql_type_list(types):
+    """把类型元组渲染成 SQL IN 列表（仅用于代码内常量，不接受外部输入）。"""
+    return ",".join("'%s'" % t for t in types)
+
 # 各类型默认端口（供前端预填）
 DEFAULT_PORTS = {
     "mysql": 3306, "mariadb": 3306, "postgresql": 5432, "oracle": 1521, "kingbase": 54321,
@@ -246,6 +310,8 @@ DEFAULT_PORTS = {
     "panwei": 12800,  # 磐维集中式常用默认端口，任务中可改（分布式以实际 CN 端口为准）
     "dameng": 5236, "sqlserver": 1433, "redis": 6379, "mongodb": 27017,
     "neo4j": 7687, "object_storage": 9000, "synology": 5000,
+    # 搜索引擎（2026-11-29）：Elasticsearch / OpenSearch 默认 HTTP 9200
+    "elasticsearch": 9200, "opensearch": 9200,
 }
 
 # ---- 数据迁移 / 同步可调参数（原散落在 engine/db_migrate/precheck 各处的硬编码）----
@@ -253,6 +319,16 @@ SYNC_BATCH_SIZE = 1000             # 单批读写行数
 SYNC_PRECHECK_SAMPLE_ROWS = 20     # 数据级试写采样行数
 SYNC_PRECHECK_MAX_TABLES = 5       # 预检最多试写的表数
 SYNC_CONNECT_TIMEOUT = 8           # 源/目标连接超时秒数
+
+# 同步/迁移的数据通道：jdbc（默认）| native
+# - jdbc：统一走平台内置 JDBC 驱动（离线包随附 jar，目标端零安装），
+#   这是现场落地阻力最小的通道，也是「数据迁移/数据同步」的默认通道。
+# - native：使用进程内原生驱动（pymysql/psycopg2/oracledb/dmPython），
+#   仅在 JDBC 驱动缺失或需要 binlog 复制流时使用。
+# 任务级可用 flink_config.db_transport 单独覆盖。
+# 注意：MySQL binlog 实时同步（flink_config.engine=flink）必须走原生连接，
+# 与这里的配置无关。
+SYNC_DB_TRANSPORT = os.environ.get("SYNC_DB_TRANSPORT", "jdbc").strip().lower()
 SYNC_RETRY_BACKOFF_SEC = 1         # 批次写入失败重试退避
 SYNC_POLL_INTERVAL = 5             # 实时轮询间隔
 SYNC_RECONCILE_EVERY_POLLS = 720   # 周期对账间隔（0=关闭）
@@ -293,10 +369,18 @@ DB_DISPLAY_NAMES = {
     "dameng": "DM 达梦", "sqlserver": "SQL Server",
     "redis": "Redis", "mongodb": "MongoDB", "file": "文件",
     "neo4j": "Neo4j", "vm": "虚拟机", "object_storage": "对象存储",
+    # 2026-11-29：LAN-Free（SAN 直连磁带）与 NDMP（NAS 带外）已作为正式引擎上线
+    "san": "LAN-Free 磁带（SAN 直连）", "ndmp": "NAS（NDMP 带外备份）",
+    "synology": "NAS 存储（群晖 DSM）", "netdev": "网络设备",
+    "os": "操作系统", "container": "容器/K8s", "ai": "AI 模型",
     "synology": "NAS 存储（群晖 DSM）",
+    # 容器化负载（2026-11-27）：Docker 宿主机容器 / Kubernetes 命名空间
+    "docker": "Docker 容器", "k8s": "Kubernetes",
+    # LAN-Free（2026-11-27）：SAN 直连磁带，数据面在备份代理主机
     # 国产数据库协议兼容层（2026-11-03）
     "highgo": "HighGo（瀚高）", "uxdb": "UXDB（优炫）",
     "tidb": "TiDB", "oceanbase": "OceanBase",
+    "elasticsearch": "Elasticsearch", "opensearch": "OpenSearch",
 }
 
 # 备份方式（backup_type）中文映射：full / incremental / differential
@@ -317,6 +401,8 @@ BACKUP_MODE_DISPLAY_NAMES = {
     "object": "对象存储",
     "vm": "虚拟机备份",
     "nas": "NAS 快照",
+    "docker": "容器备份（Docker）",
+    "k8s": "容器备份（Kubernetes）",
 }
 
 # 备份状态（status）中文映射：仪表盘/记录页统一展示

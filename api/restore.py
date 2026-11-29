@@ -13,7 +13,15 @@ from . import api_bp
 @login_required
 def list_restores():
     keyword = request.args.get("keyword", type=str)
-    return jsonify(models.list_restores(limit=200, keyword=keyword))
+    category = (request.args.get("category") or "").strip().lower()
+    db_types = None
+    if category:
+        from core import recovery_catalog
+        db_types = recovery_catalog.types_for_category(category)
+        if not db_types:
+            return jsonify([])
+    return jsonify(models.list_restores(limit=200, keyword=keyword,
+                                        db_types=db_types))
 
 
 @api_bp.route("/records/enriched", methods=["GET"])
@@ -91,6 +99,45 @@ def create_restore():
         restore_options["oplog_limit"] = str(data["oplog_limit"]).strip()
     if data.get("target_nas_path"):
         restore_options["target_nas_path"] = str(data["target_nas_path"]).strip()
+    # PG 系「仅还原日志文件（只下载不应用）」：把 WAL/归档取到目标机指定目录，
+    # 不做 promote、不启动实例，交给 DBA 手工接续（对齐鼎甲同名选项）。
+    if data.get("logs_only") is not None:
+        restore_options["logs_only"] = (data["logs_only"] is True
+            or str(data["logs_only"]).lower() in ("1", "true", "yes"))
+    # 对象存储「恢复到非对象存储环境」（对标鼎甲）：Linux/Unix 文件系统 / HDFS
+    if data.get("restore_to_fs"):
+        restore_options["restore_to_fs"] = str(data["restore_to_fs"]).strip()
+    if data.get("restore_to_hdfs") is not None:
+        # 语义修正（2026-11-29 真机发现）：HDFS 引擎把 restore_to_hdfs 当**目标路径**
+        # 用（_restore_hdfs: target_root = opts["restore_to_hdfs"]），而这里曾按
+        # bool 处理 → 平台恢复 HDFS 会写到名为 "True" 的路径。现在两种形态都支持：
+        #   {"restore_to_hdfs": "/restore/20261129"}         ← 直接给路径（推荐）
+        #   {"restore_to_hdfs": true, "hdfs_target_path": "/restore/x"}  ← 旧客户端形态
+        _hdfs_v = data.get("restore_to_hdfs")
+        if isinstance(_hdfs_v, str) and _hdfs_v.strip():
+            restore_options["restore_to_hdfs"] = _hdfs_v.strip()
+        elif _hdfs_v:
+            _hp = str(data.get("hdfs_target_path")
+                      or data.get("restore_to_hdfs_path") or "").strip()
+            if not _hp:
+                return jsonify({
+                    "error": "恢复到 HDFS 需要目标路径：请把路径直接传给 "
+                             "restore_to_hdfs（如 /restore/20261129），"
+                             "或同时传 hdfs_target_path",
+                    "hdfs_target_required": True}), 400
+            restore_options["restore_to_hdfs"] = _hp
+    if data.get("wal_target_dir"):
+        restore_options["wal_target_dir"] = str(data["wal_target_dir"]).strip()
+    # 按路径选择恢复（文件/NAS 通道）：支持精确文件、目录前缀、glob 三种写法，
+    # 恢复时**保留归档内原有层级**（多级目录场景最常用）。
+    _only = data.get("only_paths") or data.get("restore_paths")
+    if _only:
+        if isinstance(_only, str):
+            _only = [x.strip() for x in
+                     _only.replace("\n", ",").replace(";", ",").split(",")
+                     if x.strip()]
+        restore_options["only_paths"] = [str(x).strip() for x in _only
+                                         if str(x).strip()]
     keys = data.get("restore_keys")
     if keys:
         restore_options["restore_keys"] = (

@@ -159,6 +159,28 @@ def _get_ssh_client_from_dep(dep: dict):
     return client, h
 
 
+# 同族归一：这些库与已支持类型共用同一套初始化命令，复用部署脚本。
+# 注意保留 orig_type，脚本里对少数差异（如 MariaDB 用 mysql_install_db）做分支。
+_FAMILY = {
+    # MySQL 系
+    "mariadb": "mysql", "percona": "mysql", "tdsql_mysql": "mysql",
+    "gbase": "mysql", "polardb_mysql": "mysql", "hotdb": "mysql",
+    # PostgreSQL 系（含国产 PG 内核）
+    "highgo": "postgresql", "vastbase": "postgresql", "uxdb": "postgresql",
+    "antdb": "postgresql", "fusiondb": "postgresql", "sgrbdpg": "postgresql",
+    "polardb_pg": "postgresql", "tdsql_pg": "postgresql",
+    # openGauss 系
+    "mogdb": "opengauss",
+}
+
+
+def deployable_types() -> list:
+    """当前**真的能部署**的类型（含同族），供界面下拉与校验使用。"""
+    base = ["mysql", "postgresql", "oracle", "kingbase", "dameng",
+            "redis", "mongodb", "opengauss"]
+    return sorted(set(base) | set(_FAMILY))
+
+
 def _build_install_script(db_type: str, params: dict) -> str:
     """根据 db_type 和完整参数生成安装脚本。所有参数均从 config_json 读取。"""
     base = params.get("base_dir") or "/opt/database"
@@ -169,6 +191,12 @@ def _build_install_script(db_type: str, params: dict) -> str:
         params["version"] = ""
     pkg = params.get("package_path", "")
     version = params.get("version", "")
+
+    # 同族归一（2026-11-29）：MariaDB/Percona/TDSQL-MySQL 走 mysql 脚本，
+    # 瀚高/Vastbase/UXDB 等 PG 内核走 postgresql 脚本，MogDB 走 openGauss。
+    params = dict(params or {})
+    params.setdefault("_orig_type", db_type)
+    db_type = _FAMILY.get(str(db_type or "").lower(), db_type)
 
     if db_type == "mysql":
         charset = params.get("mysql_charset", "utf8mb4")
@@ -501,6 +529,11 @@ id postgres &>/dev/null || useradd -r -s /bin/false postgres
 chown -R postgres:postgres {base} {data}
 # 兼容 PG 14+（pg_createcluster 也可），本脚本采用通用 initdb
 INITDB={base}/bin/initdb
+# 国产 PG 内核库常给命令加前缀（hg_initdb / vb_initdb / ux_initdb），
+# 只认标准名会误判"安装包不完整"（2026-11-29）
+if [ ! -x "$INITDB" ]; then
+    INITDB=$(ls {base}/bin/*initdb 2>/dev/null | head -1)
+fi
 if [ ! -x "$INITDB" ]; then
     # PG 14-17 in some distros installs to /usr/lib/postgresql/<ver>/bin/
     INITDB=$(ls -d /usr/lib/postgresql/*/bin/initdb 2>/dev/null | head -1)
@@ -527,7 +560,11 @@ wal_level={pg_wal}
 CONFEOF
 echo "[deploy] 启动 PostgreSQL..."
 # socket 也放到实例数据目录，避免 /tmp/.s.PGSQL.<port> 与其他实例混在一起
-su - postgres -c "{base}/bin/pg_ctl -D {data} -l {data}/pg.log -o '-p {port} -k {data}' start" 2>&1 | head -5
+PG_CTL={base}/bin/pg_ctl
+if [ ! -x "$PG_CTL" ]; then
+    PG_CTL=$(ls {base}/bin/*pg_ctl 2>/dev/null | head -1)
+fi
+su - postgres -c "$PG_CTL -D {data} -l {data}/pg.log -o '-p {port} -k {data}' start" 2>&1 | head -5
 sleep 3
 # 设置密码（多种方式都试）
 # 必须显式带端口/socket：不带时 psql 连默认 5432，会把 ALTER USER 打到同机

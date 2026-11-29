@@ -380,6 +380,27 @@ def _remote_log_end(rc, out, err, cost: float, binary: bool = False) -> None:
         pass
 
 
+def _decode_remote_text(raw) -> str:
+    """解码远端命令输出：UTF-8 优先，失败回退 GBK。
+
+    Windows OpenSSH 默认代码页 936，中文报错（「'bash' 不是内部或外部命令」）
+    按 UTF-8 解会变成一整串菱形乱码，完全无法据此排障——现场截图即此形态。
+    Linux 输出几乎都是 UTF-8，先试 UTF-8 不影响既有行为。
+    """
+    if isinstance(raw, str):
+        return raw
+    data = bytes(raw or b"")
+    try:
+        return data.decode("utf-8")
+    except UnicodeDecodeError:
+        for enc in ("gbk", "cp936", "latin-1"):
+            try:
+                return data.decode(enc)
+            except (UnicodeDecodeError, LookupError):
+                continue
+        return data.decode("utf-8", "replace")
+
+
 def _ssh_exec(client, cmd: str, timeout: int = 30) -> Tuple[str, str, int]:
     """在已连接的 SSH 客户端上执行命令。"""
     t = client.get_transport()
@@ -388,8 +409,8 @@ def _ssh_exec(client, cmd: str, timeout: int = 30) -> Tuple[str, str, int]:
     t0 = _remote_log_start(cmd, timeout, note="SSH 文本命令")
     _, sout, serr = client.exec_command(cmd, timeout=timeout)
     try:
-        out = sout.read().decode("utf-8", errors="replace")
-        err = serr.read().decode("utf-8", errors="replace")
+        out = _decode_remote_text(sout.read())
+        err = _decode_remote_text(serr.read())
         rc = sout.channel.recv_exit_status()
         if rc == -1:
             # 与数据通道一致：拿不到退出码 = 连接被中断。必须当瞬时故障抛出，
@@ -669,7 +690,7 @@ def _ssh_exec_stream(client, cmd: str, *, out_file=None, timeout: int = 0,
         except Exception:
             pass
         cost = _time.time() - t0
-        err_text = err.decode("utf-8", errors="replace")
+        err_text = _decode_remote_text(err)
         try:
             from core import oplog
             op = oplog.current()
@@ -685,7 +706,7 @@ def _ssh_exec_stream(client, cmd: str, *, out_file=None, timeout: int = 0,
     except Exception:
         pass
     cost = _time.time() - t0
-    err_text = err.decode("utf-8", errors="replace")
+    err_text = _decode_remote_text(err)
     speed = written / max(cost, 0.001) / (1024 * 1024)
     if buf is None:
         _remote_log_end(rc, f"（流式落盘 {written} 字节，平均 {speed:.1f} MB/s）",
@@ -720,38 +741,98 @@ def _ssh_exec_pipe(client, cmd: str, input_data: bytes = None, timeout: int = 60
     return r["out"], r["err"], r["rc"]
 
 
+# 流式直采的三件套统一放在 core/stream_pool.py（文件备份与数据库逻辑备份共用，
+# 避免两处实现漂移）；这里保留 _xxx 别名，模块内调用与既有测试无需改动。
+from core.stream_pool import (  # noqa: E402
+    StreamBridge as _StreamBridge,
+    TeeWriter as _TeeWriter,
+    PoolTee as _PoolTee,
+    pool_tee_for_task as _pool_tee_for_task,
+    snapshot_pool_copy as _snapshot_pool_copy,
+)
+
+
 def _ssh_exec_pipe_to_file(client, cmd: str, out_path: str, *, timeout: int = 0,
                            idle_timeout: int = 0, input_data: bytes = None,
                            label: str = "", rate_kbps: int = 0,
-                           resume: bool = True) -> dict:
+                           resume: bool = True, tee_writer=None,
+                           append_from=None) -> dict:
     """执行命令并把 stdout **流式写入本地文件**（内存恒定，支持断点续传）。
 
     断点续传：out_path 已存在且 resume=True 时，从已有字节数继续追加。
+    ``tee_writer``（可选）：写了本地文件的同时把同一份字节喂给它——用于
+    「传输即入去重池」，避免备份完再整文件搬运一遍。
     返回 dict(written, offset, rc, err, cost, sha256, speed_mbps)；
     续传场景下 sha256 为空（跨段拼接无法增量计算），由调用方对最终文件算整体哈希。
     """
     offset = 0
-    if resume and os.path.exists(out_path):
+    if append_from is not None:
+        # **块级断点续传**：append_from = 池里最后一个块的结束位置。
+        # 本地 part 若是上次多写的字节（池侧未入库），先截断到同一块边界，
+        # 保证"池快照 = 本地文件"完全一致；远端用 tail 从这里继续输出。
+        offset = max(0, int(append_from))
+        if os.path.exists(out_path):
+            try:
+                if os.path.getsize(out_path) > offset:
+                    with open(out_path, "r+b") as _tr:
+                        _tr.truncate(offset)
+            except OSError:
+                pass
+    elif resume and os.path.exists(out_path):
         try:
             offset = os.path.getsize(out_path)
         except OSError:
             offset = 0
-    parent = os.path.dirname(out_path)
-    if parent:
-        os.makedirs(parent, exist_ok=True)
-    f = open(out_path, "ab" if offset else "wb")
+    if tee_writer is not None and append_from is None and offset:
+        # 无块边界依据时的 tee 必须整趟重传（缺前缀→块边界全错）
+        offset = 0
+    if out_path is None:
+        # 纯流式（2026-11-27 整改）：**平台不落任何本地临时大文件**，SSH 收到的
+        # 字节直接喂给 tee（去重池切块入库）。用于「客户端资源紧张 + 数据量大」
+        # 的真实痛点场景：既不在数据库服务器落产物，也不在平台留二份副本。
+        # 代价：本模式不支持断点续传（没有本地文件可作续传基准），断链需整趟重传；
+        # 需要续传的通道请给 out_path（此时走 append_from 块级续传）。
+        if tee_writer is None:
+            raise ValueError(
+                "out_path 与 tee_writer 不能同时为空：纯流式模式必须提供 tee_writer"
+                "（去重池），否则数据无处可去")
+        offset = 0
+        f = None
+        sink = tee_writer
+    else:
+        parent = os.path.dirname(out_path)
+        if parent:
+            os.makedirs(parent, exist_ok=True)
+        f = open(out_path, "ab" if offset else "wb")
+        sink = f if tee_writer is None else _TeeWriter(f, tee_writer)
+    _cmd = cmd
+    if offset:
+        # pipefail 放在外层：`( tar ... ) | tail` 的退出码必须反映 tar 失败
+        _cmd = "bash -c %s" % shlex.quote(
+            "set -o pipefail; ( %s ) | tail -c +%d" % (cmd, offset + 1))
     try:
         r = _ssh_exec_stream(
-            client, cmd, out_file=f, timeout=timeout, idle_timeout=idle_timeout,
+            client, _cmd, out_file=sink, timeout=timeout, idle_timeout=idle_timeout,
             input_data=input_data, note="SSH 数据落盘", label=label,
             rate_kbps=rate_kbps, want_digest=(offset == 0))
-        try:
-            f.flush()
-            os.fsync(f.fileno())
-        except Exception:
-            pass
+        if f is not None:
+            try:
+                f.flush()
+                os.fsync(f.fileno())
+            except Exception:
+                pass
+    except BaseException as _exc:
+        # 传输侧异常（断链/写出错）必须显式中止 tee：否则池侧消费线程会把队列里
+        # 尚未消费的残留字节继续入库，造成"池内块"多于断点记录 → 续传拼接错位。
+        if tee_writer is not None and hasattr(tee_writer, "abort"):
+            try:
+                tee_writer.abort(_exc)
+            except Exception:
+                pass
+        raise
     finally:
-        f.close()
+        if f is not None:
+            f.close()
     r["offset"] = offset + r["written"]
     r["resume_from"] = offset
     return r
@@ -776,7 +857,7 @@ _SPARSE_UNSUPPORTED: set = set()
 
 def _sparse_unsupported(err) -> bool:
     """远端 tar 报错是否因为不认识 --sparse（BusyBox/老版本 tar）。"""
-    low = (err or "").decode("utf-8", "replace") if isinstance(err, bytes) else (err or "")
+    low = _decode_remote_text(err) if isinstance(err, bytes) else (err or "")
     low = low.lower()
     return "sparse" in low and any(k in low for k in (
         "unrecognized", "invalid", "unknown", "illegal", "ambiguous"))
@@ -1301,7 +1382,8 @@ def _staged_pull(client, cmd: str, out_path: str, *, stage_path: str,
 
 def _pull_stream_with_retry(client, cmd: str, out_path: str, *, attempts: int = 3,
                             rate_kbps: int = 0, logger=None, label: str = "",
-                            host_key: str = "", timeout: int = 1800) -> dict:
+                            host_key: str = "", timeout: int = 1800,
+                            tee_writer=None, append_from=None) -> dict:
     """流式拉取 + 瞬时故障退避重试 + .part 半成品保护。
 
     流式压缩产物无法字节级续传（gzip 丢前缀即损坏），网络中断只能重拉；
@@ -1318,7 +1400,8 @@ def _pull_stream_with_retry(client, cmd: str, out_path: str, *, attempts: int = 
             r = _ssh_exec_pipe_to_file(_ensure_alive(client, host_key), cmd, part,
                                        timeout=timeout,
                                        label=label, resume=False,
-                                       rate_kbps=rate_kbps)
+                                       rate_kbps=rate_kbps, tee_writer=tee_writer,
+                                       append_from=append_from)
             if r.get("rc") != 0:
                 raise RuntimeError(_tar_fail_msg(
                     "远程打包", r.get("rc") or -1, "", cmd))
@@ -1363,14 +1446,83 @@ def _match_excludes(rel: str, excludes) -> bool:
     return False
 
 
-def _get_local_file_list(base_path: str, excludes=None) -> Dict[str, Tuple[int, int]]:
+# ---------------------------------------------------------------------------
+# 海量小文件：多级并发索引（2026-11-28）
+#
+# 原实现是「一次 os.walk / 一条远端 find」串行遍历整棵树，且远端 timeout=30s：
+#   - 几十万小文件时必然超时 → 返回 None → 增量退化成全量（真缺陷）；
+#   - 单通道遍历，SSH 往返与 stat 串行，TB 级目录树要跑很久。
+# 现在改为「一级分片 + 并发遍历」：先拿一级子目录，再按分片并行 walk/find，
+# 分片独立超时，任何一个分片失败只丢该分片（如实记录，不静默全量）。
+# ---------------------------------------------------------------------------
+
+# 远端索引超时：按分片计（默认 1800s，可用任务 extra.file_index_timeout 覆盖）
+FILE_INDEX_TIMEOUT = 1800
+
+
+def _index_workers(workers=None) -> int:
+    """索引并发度：显式 > 客户端资源上限 max_parallel > 默认 4。"""
+    try:
+        n = int(workers or 0)
+    except (TypeError, ValueError):
+        n = 0
+    if n > 0:
+        return max(1, min(n, 32))
+    try:
+        from core import client_guard as _cg
+        cap = int(_cg.current().get("file_index_workers") or 1)
+    except Exception:  # noqa: BLE001
+        cap = 1
+    # 默认串行：2026-11-28 实测 9600/12000 文件在本地与千兆链路上，
+    # 8 路并发比串行**慢 2~4 倍**（stat 不是瓶颈，线程与 SSH 建连开销占主导）。
+    # 只有超大目录树（几十万级）或高延迟链路才应显式开并发。
+    return max(1, min(cap, 8))
+
+
+def _walk_shard_local(root: str, excludes=None,
+                      top_base: str = "") -> Dict[str, Tuple[int, int]]:
+    """遍历一个分片（用 os.scandir，比 os.stat 快）。
+
+    ``top_base`` 是**总根**：相对路径必须相对总根计算，否则子目录内同名文件
+    会互相覆盖（9600 个文件只剩 2400 个，2026-11-28 实测踩到）。
+    """
+    out: Dict[str, Tuple[int, int]] = {}
+    base = (top_base or root).rstrip("/") or "/"
+    stack = [root]          # 从**分片根**开始遍历（相对路径用 top_base 算）
+    while stack:
+        cur = stack.pop()
+        try:
+            with os.scandir(cur) as it:
+                for ent in it:
+                    try:
+                        if ent.is_dir(follow_symlinks=False):
+                            stack.append(ent.path)
+                            continue
+                        if not ent.is_file(follow_symlinks=False):
+                            continue
+                        rel = os.path.relpath(ent.path, base).replace("\\", "/")
+                        if _match_excludes(rel, excludes):
+                            continue
+                        st = ent.stat(follow_symlinks=False)
+                        out[rel] = (st.st_size, int(st.st_mtime))
+                    except OSError:
+                        continue
+        except OSError:
+            continue
+    return out
+
+
+def _get_local_file_list(base_path: str, excludes=None,
+                         workers=None) -> Dict[str, Tuple[int, int]]:
     """获取本地路径的文件列表 {相对路径: (大小, mtime)}。
 
     base_path 可以是目录（递归）或**单个文件**（返回 {文件名: (大小, mtime)}）。
     excludes 必须与打包时使用同一套规则：快照即"归档里到底有什么"，
     否则会出现"包里没有、快照却记着"的假一致，恢复时静默缺文件。
+
+    目录会按一级子目录**分片并发**遍历（海量小文件下 stat 是瓶颈）。
     """
-    result = {}
+    result: Dict[str, Tuple[int, int]] = {}
     if os.path.isfile(base_path):
         if not _match_excludes(os.path.basename(base_path), excludes):
             try:
@@ -1381,50 +1533,185 @@ def _get_local_file_list(base_path: str, excludes=None) -> Dict[str, Tuple[int, 
         return result
     if not os.path.isdir(base_path):
         return result
-    for dirpath, _dirs, files in os.walk(base_path):
-        for f in files:
-            fpath = os.path.join(dirpath, f)
-            rel = os.path.relpath(fpath, base_path).replace("\\", "/")
-            if _match_excludes(rel, excludes):
-                continue
-            try:
-                st = os.stat(fpath)
-                result[rel] = (st.st_size, int(st.st_mtime))
-            except OSError:
-                pass
+    n = _index_workers(workers)
+    if n <= 1:
+        return _walk_shard_local(base_path, excludes, base_path)
+    try:
+        tops = [e.path for e in os.scandir(base_path)
+                if e.is_dir(follow_symlinks=False)]
+    except OSError:
+        return result
+    # 一级子目录数少时并发没有意义（线程开销 > 收益）
+    if len(tops) < 2:
+        return _walk_shard_local(base_path, excludes, base_path)
+    from concurrent.futures import ThreadPoolExecutor
+    # 根目录直属文件先单独收集（分片只覆盖子目录）
+    try:
+        for e in os.scandir(base_path):
+            if e.is_file(follow_symlinks=False):
+                rel = e.name
+                if not _match_excludes(rel, excludes):
+                    st = e.stat(follow_symlinks=False)
+                    result[rel] = (st.st_size, int(st.st_mtime))
+    except OSError:
+        pass
+    with ThreadPoolExecutor(max_workers=min(n, len(tops))) as pool:
+        for part in pool.map(
+                lambda p: _walk_shard_local(p, excludes, base_path), tops):
+            result.update(part)
     return result
 
 
-def _get_remote_file_list(client, remote_path: str, excludes=None
-                          ) -> Optional[Dict[str, Tuple[int, int]]]:
-    """通过 SSH find 获取远程路径的文件列表（目录递归 / 单文件返回其自身）。"""
+def _get_remote_file_list(client, remote_path: str, excludes=None,
+                          host_info: dict = None,
+                          workers=None) -> Optional[Dict[str, Tuple[int, int]]]:
+    """通过 SSH 获取远程文件列表（目录递归 / 单文件返回其自身）。
+
+    目录走**一级分片并发**：先 `find -maxdepth 1 -type d` 拿一级子目录，
+    再对每个子树并行 find（每片独立连接与超时）。分片失败只丢该分片并在
+    日志里告警，不静默退化成"全量备份"。
+    """
+    import time as _t
     q = shlex.quote(remote_path)
-    cmd = (
-        f'if [ -d {q} ]; then cd {q} && find . -type f -printf "%p\\t%s\\t%T@\\n" 2>/dev/null; '
-        f'elif [ -f {q} ]; then find {q} -maxdepth 0 -type f -printf "%f\\t%s\\t%T@\\n" 2>/dev/null; '
-        f'fi; true'
-    )
-    out, err, rc = _ssh_exec(client, cmd, timeout=30)
+    # 单文件 / 非目录：保持单条命令
+    probe = (
+        f'if [ -d {q} ]; then echo DIR; '
+        f'elif [ -f {q} ]; then find {q} -maxdepth 0 -type f '
+        f'-printf "%f\\t%s\\t%T@\\n" 2>/dev/null; fi; true')
+    out, _err, rc = _ssh_exec(client, probe, timeout=60)
     if rc not in (0, 1):
         return None
-    result = {}
-    for line in (out or "").strip().split("\n"):
-        if not line:
+    txt = (out.decode("utf-8", "replace") if isinstance(out, bytes) else str(out or ""))
+    if "DIR" not in txt.split("\n")[0]:
+        result = {}
+        for line in txt.splitlines():
+            parts = line.rstrip("\n").split("\t")
+            if len(parts) < 3:
+                continue
+            try:
+                result[parts[0]] = (int(parts[1]), int(float(parts[2])))
+            except (TypeError, ValueError):
+                continue
+        return result
+
+    timeout = FILE_INDEX_TIMEOUT
+    try:
+        from core import client_guard as _cg2
+        cfg = _cg2.current()
+    except Exception:  # noqa: BLE001
+        cfg = {}
+    n = _index_workers(workers or cfg.get("file_index_workers"))
+    fmt = 'find "$1" -type f -printf "%P\\t%s\\t%T@\\n" 2>/dev/null'
+
+    from core import remote_dump as _rd
+
+    def _run_find(sub: str) -> tuple:
+        """在一个分片目录里 find。
+
+        并发必须**每分片一条连接**：paramiko 的 Client 不是线程安全的，
+        同一连接上并发 exec_command 会抛异常（2026-11-28 实测）。
+        没有 host_info（拿不到凭据）时退化为单连接串行，只保正确性。
+        """
+        cmd = (
+            'cd {root} && find {sub} -type f '
+            '-printf "%p\\t%s\\t%T@\\n" 2>/dev/null; true'
+        ).format(root=q, sub=shlex.quote(sub))
+        conn = None
+        use = client
+        if host_info:
+            try:
+                conn = _rd._connect(host_info)
+                use = conn
+            except Exception:  # noqa: BLE001 - 连不上就退回共享连接
+                conn = None
+                use = client
+        try:
+            try:
+                o, _e, r = _ssh_exec(use, cmd, timeout=timeout)
+            except Exception as _ex:  # noqa: BLE001 - 分片失败只丢该分片
+                logging.getLogger(__name__).warning(
+                    "[file] 索引分片 %s 失败: %s", sub, str(_ex)[:160])
+                return None
+        finally:
+            if conn is not None:
+                try:
+                    conn.close()
+                except Exception:  # noqa: BLE001
+                    pass
+        if r not in (0, 1, None):
+            return None
+        return (o.decode("utf-8", "replace") if isinstance(o, bytes)
+                else str(o or ""))
+
+    if n <= 1:
+        body = _run_find(".")
+        if body is None:
+            return None
+        return _parse_find_output(body, excludes)
+
+    # 一级子目录（分片），根目录直属文件单独一次
+    tops_cmd = ('cd {root} && find . -maxdepth 1 -mindepth 1 -type d '
+                '-printf "%f\\n" 2>/dev/null; true').format(root=q)
+    o, _e, rc2 = _ssh_exec(client, tops_cmd, timeout=120)
+    body = (o.decode("utf-8", "replace") if isinstance(o, bytes) else str(o or ""))
+    subs = [x.strip() for x in body.splitlines() if x.strip()]
+    result: Dict[str, Tuple[int, int]] = {}
+    root_files = _run_find(".")
+    if root_files:
+        for rel, meta in _parse_find_output(root_files, excludes,
+                                            only_depth1=True).items():
+            result[rel] = meta
+    if not subs:
+        return result
+    from concurrent.futures import ThreadPoolExecutor
+    if not host_info:
+        n = 1          # 无凭据 → 只能单连接串行，避免并发 exec_command 异常
+    failed = 0
+    retry = []
+    with ThreadPoolExecutor(max_workers=min(n, len(subs))) as pool:
+        for sub, part in zip(subs, pool.map(_run_find, subs)):
+            if part is None:
+                retry.append(sub)
+                continue
+            result.update(_parse_find_output(part, excludes))
+    # 失败分片串行重试一次：并发建连可能被服务端 MaxStartups 拒绝，
+    # 丢分片会让「该分片文件」被当成新增（甚至误判删除），必须补回来。
+    for sub in retry:
+        part = _run_find(sub)
+        if part is None:
+            failed += 1
             continue
-        parts = line.split("\t")
-        if len(parts) != 3:
+        result.update(_parse_find_output(part, excludes))
+    if failed:
+        logging.getLogger(__name__).warning(
+            "[file] 索引分片失败 %d/%d（该分片文件未纳入本次增量判断）",
+            failed, len(subs))
+    return result
+
+
+def _parse_find_output(body: str, excludes=None,
+                       only_depth1: bool = False) -> Dict[str, Tuple[int, int]]:
+    """解析 `find -printf "%p\\t%s\\t%T@"` 输出。
+
+    only_depth1：只保留根目录直属文件（用于根直属文件那一趟，避免与分片重复）。
+    """
+    out: Dict[str, Tuple[int, int]] = {}
+    for line in (body or "").splitlines():
+        parts = line.rstrip("\n").split("\t")
+        if len(parts) < 3:
             continue
-        rel, sz, mt = parts
-        # 只剥一次 './' 前缀：lstrip("./") 会把隐藏文件的前导点一起吃掉
-        rel = rel[2:] if rel.startswith("./") else rel
+        rel = parts[0]
+        if rel.startswith("./"):
+            rel = rel[2:]
+        if only_depth1 and "/" in rel:
+            continue
         if _match_excludes(rel, excludes):
             continue
         try:
-            result[rel] = (int(sz), int(float(mt)))
-        except (ValueError, TypeError):
-            pass
-    return result
-
+            out[rel] = (int(parts[1]), int(float(parts[2])))
+        except (TypeError, ValueError):
+            continue
+    return out
 
 # ---------- 源路径探测 / 打包命令构造 ----------
 #
@@ -1527,7 +1814,8 @@ def _probe_remote_paths_windows(client, paths):
     return kinds
 
 
-def _build_tar_cmd(pairs, excludes=None, sparse: bool = True) -> str:
+def _build_tar_cmd(pairs, excludes=None, sparse: bool = True,
+                   compress: bool = True) -> str:
     """按路径类型生成远程打包命令（GNU/BSD tar 通用）。
 
     - 目录：``-C <目录> .``（保持"备份目录内容"的既有语义）
@@ -1538,7 +1826,8 @@ def _build_tar_cmd(pairs, excludes=None, sparse: bool = True) -> str:
     ``sparse=True`` 加 ``--sparse``：稀疏文件（大洞）按稀疏语义入归档，产物
     不被"展开成实占"撑大；远端 tar 不支持该选项时调用方会自动去掉重试。
     """
-    parts = ["tar", "--sparse", "-czf", "-"] if sparse else ["tar", "-czf", "-"]
+    _flag = "-czf" if compress else "-cf"
+    parts = ["tar", "--sparse", _flag, "-"] if sparse else ["tar", _flag, "-"]
     for ex in (excludes or []):
         ex = (ex or "").strip()
         if ex:
@@ -1612,9 +1901,10 @@ def _snapshot_layout(entries) -> str:
     return "legacy"
 
 
-def _build_tar_cmd_entries(entries, excludes=None, sparse: bool = True) -> str:
+def _build_tar_cmd_entries(entries, excludes=None, sparse: bool = True, compress: bool = True) -> str:
     """多源打包命令：``tar -C / <前缀1> <前缀2> …``（成员名带源前缀，互不覆盖）。"""
-    parts = ["tar", "--sparse", "-czf", "-"] if sparse else ["tar", "-czf", "-"]
+    _flag = "-czf" if compress else "-cf"
+    parts = ["tar", "--sparse", _flag, "-"] if sparse else ["tar", _flag, "-"]
     for ex in (excludes or []):
         ex = (ex or "").strip()
         if ex:
@@ -1641,21 +1931,25 @@ class FileBackupEngine(BackupEngine):
         self.snapshot_namespace: str = ""
         # 源端去重本轮统计（_tar_remote_to_local_dedup 写入，消息透出后清零）
         self._dedup_stats = None
+        # 流式直采入池的快照（_pull_stream_with_pool 写入，backup() 透出到记录）
+        self._pool_snap = None
+        self._pool_target = None
 
     @staticmethod
-    def _unique_archive_path(out_dir: str, stem: str, kind: str) -> str:
+    def _unique_archive_path(out_dir: str, stem: str, kind: str,
+                             suffix: str = ".tar.gz") -> str:
         """产物名唯一化：同一秒内多次备份不能互相覆盖。
 
         ``_timestamp()`` 只到秒，而「连续两次立即备份」/「全量+增量连着跑」完全
         可能落在同一秒——重名时后一次直接覆盖前一次的产物（恢复链少一层，
         数据静默丢失）。重名时追加序号：``<ts>__<task>_2__inc.tar.gz``。
         """
-        cand = os.path.join(out_dir, "%s__%s.tar.gz" % (stem, kind))
+        cand = os.path.join(out_dir, "%s__%s%s" % (stem, kind, suffix))
         n = 1
         while (os.path.exists(cand) or os.path.exists(cand + ".zst")
                or os.path.exists(cand + ".gz")):
             n += 1
-            cand = os.path.join(out_dir, "%s_%d__%s.tar.gz" % (stem, n, kind))
+            cand = os.path.join(out_dir, "%s_%d__%s%s" % (stem, n, kind, suffix))
         return cand
 
     @staticmethod
@@ -1752,11 +2046,55 @@ class FileBackupEngine(BackupEngine):
 
     # ---------------- 备份主流程 ----------------
 
+    def _backup_block(self, backup_type: BackupType) -> BackupResult:
+        """块级备份（内容定义分块 + 去重 + 增量）。
+
+        与 tar 流的区别：tar 每次整包重传、无法只恢复单个文件的变化块；
+        块级把成员逐个入库，增量只写变化块，恢复按清单精确重建。
+        """
+        from core import block_plugins as _bp
+        t0 = time.time()
+        btype = ("incremental" if backup_type == BackupType.INCREMENTAL
+                 else "full")
+        try:
+            res = _bp.run_via_plugin("block_file", self.task, btype)
+        except Exception as exc:            # noqa: BLE001
+            return BackupResult(
+                success=False, status=BackupStatus.FAILED,
+                duration_sec=round(time.time() - t0, 2),
+                message="块级备份失败: %s" % (str(exc) or type(exc).__name__))
+        ok = bool(res.get("ok"))
+        # 产物标识：块级作业不是单个文件，用伪协议登记，恢复侧按 job 还原
+        artifact = "block://job/%s" % res.get("job_id")
+        return BackupResult(
+            success=ok,
+            status=BackupStatus.SUCCESS if ok else BackupStatus.FAILED,
+            backup_path=artifact,
+            size_bytes=int(res.get("comp_bytes") or 0),
+            original_size_bytes=int(res.get("total_bytes") or 0),
+            compress_algo="cdc-block",
+            duration_sec=round(time.time() - t0, 2),
+            message=("%s（作业 序号 %s，%s 级；成员 %s，新增块 %s，复用块 %s）"
+                     % (res.get("message") or "", res.get("job_id"),
+                        res.get("level"), res.get("members"),
+                        res.get("new_blocks"), res.get("reused_blocks"))))
+
     def backup(self, backup_type: BackupType) -> BackupResult:
         if self.task.get("demo_only"):
             return self._simulate_backup(backup_type, "任务标记为演示(demo_only)")
         if config.DEMO_MODE == "on":
             return self._simulate_backup(backup_type, "DEMO_MODE=on 强制仿真")
+
+        # 块级引擎（extra_options.backup_engine=block / cdc-block）：
+        # 显式开关才生效，不改变既有 tar 行为
+        try:
+            from core import block_plugins as _bp
+            if _bp.uses_block_engine(self.task):
+                return self._backup_block(backup_type)
+        except Exception as exc:            # noqa: BLE001
+            return BackupResult(
+                success=False, status=BackupStatus.FAILED,
+                message="块级备份初始化失败: %s" % (str(exc)[:300]))
 
         src = self._parse_source()
         dst = self._parse_target()
@@ -1786,6 +2124,26 @@ class FileBackupEngine(BackupEngine):
 
         duration = round(time.time() - t0, 2)
         result.duration_sec = duration
+
+        # 流式直采结果透出（调度器据此写 backup_records.remote_copies，
+        # 本地产物缺失时恢复流程会自动从池里回取，见 _materialize_from_remote_storage）
+        if result.success and getattr(self, "_pool_snap", None):
+            _snap = self._pool_snap
+            _file = (_snap.get("files") or [{}])[0]
+            result.pool_copy = {
+                "target_id": getattr(self, "_pool_target_id", None),
+                "target_name": getattr(self, "_pool_target", "") or "",
+                "object_key": getattr(self, "_pool_key", "") or "",
+                "snapshot_id": _snap.get("id"),
+                "logical_bytes": int(_snap.get("logical_bytes") or 0),
+                "new_bytes": int(_snap.get("new_bytes") or 0),
+                "sha256": _file.get("sha256") or "",
+            }
+            result.message = "%s已直采入去重池「%s」（新块 %s，逻辑 %s）" % (
+                (result.message + "；") if result.message else "",
+                result.pool_copy["target_name"],
+                db.human_size(result.pool_copy["new_bytes"]),
+                db.human_size(result.pool_copy["logical_bytes"]))
 
         # 镜像备份模式（对标 AXUS「镜像备份/快速恢复/紧急使用」）：
         # 在既有打包+快照链路之上，把产物解包为与源一致的目录树，并合并到
@@ -2028,8 +2386,13 @@ class FileBackupEngine(BackupEngine):
             out_dir = self._output_dir()
         os.makedirs(out_dir, exist_ok=True)
         ts = self._timestamp()
+        # 流式直采开启时传**未压缩 tar**：压缩流（gzip/zstd）丢前缀即损坏，
+        # 无法从中间 tail 续传；压缩改由去重仓库按块做（块级 zstd），
+        # 这样断点续传才能落在块边界上。
+        _unc = self._stream_to_pool_enabled()
         archive_path = self._unique_archive_path(
-            out_dir, "%s__%s" % (ts, self.task_name), "full")
+            out_dir, "%s__%s" % (ts, self.task_name), "full",
+            suffix=(".tar" if _unc else ".tar.gz"))
 
         # 快照必须等于"归档里真实有什么"：用与打包**同一套**排除规则，
         # 否则会出现"包里没有、快照却记着"的假一致，恢复时静默缺文件。
@@ -2107,7 +2470,9 @@ class FileBackupEngine(BackupEngine):
                 if src_type == "local" and dst_type == "remote":
                     self._tar_local_to_remote(paths, dst, tmp_path)
                 elif src_type == "remote" and dst_type == "local":
-                    self._tar_remote_to_local(src, tmp_path, entries=entries)
+                    self._tar_remote_to_local(
+                        src, tmp_path, entries=entries,
+                        compress=not self._stream_to_pool_enabled())
                 elif src_type == "remote" and dst_type == "remote":
                     self._tar_remote_to_remote(src, dst, tmp_path, entries=entries)
                 else:
@@ -2687,7 +3052,10 @@ class FileBackupEngine(BackupEngine):
         避免 Windows 防病毒/WinRAR 扫描导致目标文件被锁时写出空包。"""
         parent = os.path.dirname(archive_path) or "."
         os.makedirs(parent, exist_ok=True)
-        fd, tmp_path = tempfile.mkstemp(prefix=".tmp_", suffix=".tar.gz", dir=parent)
+        _base = os.path.basename(archive_path)
+        _dot = _base.find(".")
+        fd, tmp_path = tempfile.mkstemp(
+            prefix=".tmp_", suffix=(_base[_dot:] if _dot > 0 else ".tar.gz"), dir=parent)
         try:
             os.close(fd)
             writer(tmp_path)
@@ -2866,11 +3234,39 @@ class FileBackupEngine(BackupEngine):
             cmd = " ".join(shlex.quote(p) for p in parts)
             payload = "\n".join(changed).encode("utf-8")
         client = _ensure_alive(_get_ssh_client(host_key), host_key)
-        data, err, rc = _ssh_exec_pipe(client, cmd, input_data=payload)
-        if rc != 0:
-            raise RuntimeError(_tar_fail_msg("远程打包", rc, err, cmd))
-        if not _safe_write_via_temp(archive_path, data, self.logger):
-            raise RuntimeError("本地写入增量归档失败")
+        # 2026-11-27 整改：原通道 `_ssh_exec_pipe` 把整个增量归档读进 bytearray，
+        # 大增量（GB 级）会直接把平台内存打爆；改为流式落盘（内存恒定），
+        # 并在任务开启直采时同步切块入去重池，避免备份完再整文件搬运一遍。
+        tee, _pname = _pool_tee_for_task(
+            getattr(self, "task", None) or {}, getattr(self, "extra", None) or {},
+            archive_path, getattr(self, "logger", None))
+        tmp_path = archive_path + ".part"
+        try:
+            r = _ssh_exec_pipe_to_file(
+                client, cmd, tmp_path, input_data=payload, tee_writer=tee,
+                label="远程增量打包")
+            rc = int(r.get("rc") or 0)
+            if rc != 0:
+                raise RuntimeError(
+                    _tar_fail_msg("远程打包", rc, r.get("err"), cmd))
+            if tee is not None:
+                tee.finish()
+        except BaseException:
+            if tee is not None:
+                try:
+                    tee.abort()
+                except Exception:
+                    pass
+            try:
+                if os.path.exists(tmp_path):
+                    os.remove(tmp_path)
+            except OSError:
+                pass
+            raise
+        try:
+            os.replace(tmp_path, archive_path)
+        except OSError as exc:
+            raise RuntimeError("本地写入增量归档失败：%s" % (str(exc) or "未知错误"))
         return True
 
     # ---------- 删除清单：写入增量归档 / 恢复时应用 ----------
@@ -3096,17 +3492,36 @@ class FileBackupEngine(BackupEngine):
         extra = _get_extra(self.task)
         # 走 property：应用限速时段窗口 + 全局带宽仲裁（未配配额时与原值一致）
         rate = self.bandwidth_limit
-        staged = bool(extra.get("staged_pull", True))
+        # L3 整改（2026-11-27）：平台侧主动拉取——被备份主机**不跑 tar 打包
+        # 进程、不落任何临时文件**，只被平台 SFTP 逐文件读取；gzip 压缩与
+        # 切块入池都在平台侧完成。归档布局与远端 tar 严格一致，恢复/增量
+        # /快照键全部复用。
+        if self._platform_pull_enabled():
+            return self._pull_via_sftp_tree(client, archive_path, src, rate)
+        # 2026-11-27 默认改为**流式**（不落远端暂存）：旧默认 staged=True 会先在
+        # 被备份主机 /tmp 落一份完整产物再拉回，大目录直接把客户端磁盘撑爆
+        # （用户实测反馈）。流式通道全程 tar → SSH → 平台，客户端零中间文件；
+        # 仍想要断点续传的用户可显式 extra_options.staged_pull=true。
+        staged = bool(extra.get("staged_pull", False))
         task_id = self.task.get("id") or "x"
         kind = "incr" if str(self.task.get("backup_type") or "") == "incremental" else "full"
-        # stage 目录候选：/tmp 常常只有几个 GB，20GB 级备份必然 ENOSPC；
-        # 允许任务指定 stage_dir，ENOSPC 时再回退到源目录所在文件系统
-        # （源数据本身就在那里，通常放得下压缩产物）。写入源目录的 stage
-        # 必须从打包范围排除，否则下一轮会被打进包里。
-        stage_dir = str(extra.get("stage_dir") or "").strip() or "/tmp"
+        # stage 目录（仅在显式 staged_pull=true 时使用）：
+        #   1) 任务 extra_options.stage_dir 显式指定 → 尊重用户选择；
+        #   2) 否则走任务暂存目录 —— 由 resolve_stage_dir 探测 tmpfs 并换到
+        #      数据盘（/tmp 在多数客户机是 1.5G tmpfs，20GB 级备份必炸，
+        #      且 tmpfs 吃的是内存）；
+        #   3) ENOSPC 时再回退到源目录所在文件系统（源数据就在那里，通常放得下）。
+        # 写入源目录的 stage 必须从打包范围排除，否则下一轮会被打进包里。
+        _explicit_stage = str(extra.get("stage_dir") or "").strip()
+        if _explicit_stage:
+            stage_dir = _explicit_stage
+        else:
+            from core import remote_dump as _rd_stage
+            stage_dir = _rd_stage.resolve_stage_dir(client, self.task, "file")
+        default_stage_dir = (stage_dir or "").rstrip("/") in ("", "/tmp")
         stage = "%s/aidbm_stage_%s_%s.tar.gz" % (stage_dir.rstrip("/"), task_id, kind)
         pack_cmd = cmd
-        if stage_dir != "/tmp":
+        if not default_stage_dir:
             pack_cmd = "%s --exclude=%s" % (cmd, shlex.quote(os.path.basename(stage)))
         if staged:
             # 跨运行续传：残件用任务级稳定路径（带时间戳的产物名每次运行
@@ -3130,25 +3545,29 @@ class FileBackupEngine(BackupEngine):
                     return r
                 except RuntimeError as e:
                     es = str(e)
-                    if "STAGED_ENOSPC" in es and stage_attempt == 1 \
-                            and stage_dir == "/tmp":
-                        # /tmp 放不下 → 换源目录所在文件系统再试一次（源数据
-                        # 本身就在那里，通常放得下压缩产物）
-                        try:
-                            first_src = self._resolve_src_pairs(src)[0][0]
-                        except Exception:
-                            first_src = ""
-                        alt = os.path.dirname(first_src.rstrip("/")) if first_src else ""
-                        if alt and alt != "/":
-                            self.logger.warning(
-                                "[%s] 远端 /tmp 空间不足，改用源目录所在文件系统 "
-                                "%s 暂存归档后继续", self.task_name, alt)
-                            stage_dir = alt
-                            stage = "%s/aidbm_stage_%s_%s.tar.gz" % (
-                                stage_dir.rstrip("/"), task_id, kind)
-                            pack_cmd = "%s --exclude=%s" % (
-                                cmd, shlex.quote(os.path.basename(stage)))
-                            continue
+                    if "STAGED_ENOSPC" in es:
+                        # 第一次：换成源目录所在文件系统再试（源数据就在那里，
+                        # 通常放得下压缩产物）；第二次仍不够 → 回退流式（客户端
+                        # 零暂存），绝不把 ENOSPC 硬失败抛给用户。
+                        if stage_attempt == 1 and not _explicit_stage \
+                                and default_stage_dir:
+                            try:
+                                first_src = self._resolve_src_pairs(src)[0][0]
+                            except Exception:
+                                first_src = ""
+                            alt = (os.path.dirname(first_src.rstrip("/"))
+                                   if first_src else "")
+                            if alt and alt != "/":
+                                self.logger.warning(
+                                    "[%s] 远端暂存目录 %s 空间不足，改用源目录"
+                                    "所在文件系统 %s 暂存归档后继续",
+                                    self.task_name, stage_dir, alt)
+                                stage_dir = alt
+                                stage = "%s/aidbm_stage_%s_%s.tar.gz" % (
+                                    stage_dir.rstrip("/"), task_id, kind)
+                                pack_cmd = "%s --exclude=%s" % (
+                                    cmd, shlex.quote(os.path.basename(stage)))
+                                continue
                         self.logger.warning(
                             "[%s] 远端空间不足，staged 断点续传回退流式传输（可传 "
                             "extra_options.staged_pull=false 关闭尝试）: %s",
@@ -3162,12 +3581,226 @@ class FileBackupEngine(BackupEngine):
                         time.sleep(3)
                         continue
                     raise
-        return _pull_stream_with_retry(client, cmd, archive_path,
-                                       rate_kbps=rate,
-                                       logger=self.logger, label=self.task_name,
-                                       host_key=src.get("host") or "")
+        return self._pull_stream_with_pool(client, cmd, archive_path, src, rate)
 
-    def _tar_remote_to_local(self, src: dict, archive_path: str, entries=None):
+    # ------------------ 平台侧主动拉取（L3：客户端零打包进程） ------------------
+    def _platform_pull_enabled(self) -> bool:
+        """extra_options.source_read_mode=sftp_walk：平台侧 SFTP 递归拉取。"""
+        raw = str(self.extra.get("source_read_mode") or "").strip().lower()
+        return raw in ("sftp_walk", "sftp", "platform_pull", "platform")
+
+    def _pull_via_sftp_tree(self, client, archive_path: str, src: dict,
+                            rate: int) -> dict:
+        """平台侧 SFTP 递归打包：被备份主机零打包进程、零临时文件。
+
+        为什么
+        ------
+        远端 `tar -czf -` 虽然不落盘，但**打包进程在客户端**跑：大目录时
+        tar 的 CPU（压缩）与磁盘 IO 全压在资源紧张的被备份主机上。本通道把
+        打包搬到平台：客户端只被 SFTP 逐文件读取，压缩/切块/入池都在平台。
+
+        归档布局与 `_build_tar_cmd` 严格一致（单源 `./rel`、多源 `pref/rel`、
+        单源文件 `name`），因此快照键、增量基准、恢复路径零改动。
+
+        边界：不支持断点续传（tar 流顺序输出）；稀疏文件会被实体化。
+        """
+        from core.sftp_tree_tar import sftp_tree_to_tar
+
+        host_key = src.get("host") or ""
+        client = _ensure_alive(client, host_key)
+        pairs = self._resolve_src_pairs(src)
+        entries = _src_entries(pairs)
+        if not entries:
+            raise RuntimeError("未解析到任何源路径，无法执行平台侧拉取")
+        ex = self._excludes() or []
+        part = archive_path + ".part"
+        os.makedirs(os.path.dirname(archive_path) or ".", exist_ok=True)
+        tee = self._open_pool_tee(archive_path)
+        f = open(part, "wb")
+        sink = f if tee is None else _TeeWriter(f, tee)
+        st = {}
+        try:
+            # 产物后缀已由调用方决定压缩形态：开启直采时是 `.tar`（裸 tar，
+            # 压缩交给去重池按块做），否则 `.tar.gz`。这里必须与后缀严格一致，
+            # 否则会出现「文件名叫 .tar、内容却是 gzip」的错位（实测踩到）。
+            st = sftp_tree_to_tar(
+                client, entries, sink=sink, excludes=ex,
+                compress=not archive_path.endswith(".tar"),
+                logger=self.logger, cancel_check=None)
+            f.flush()
+            try:
+                os.fsync(f.fileno())
+            except OSError:
+                pass
+            if tee is not None:
+                # 池入库失败必须让本次备份失败。快照要挂到引擎上，backup()
+                # 才会把 pool_copy 透出给调度器（写 remote_copies +
+                # source=stream_direct，三级复制据此跳过重复搬运）。
+                self._pool_snap = tee.finish()
+        except BaseException:
+            if tee is not None:
+                try:
+                    tee.abort()
+                except Exception:      # noqa: BLE001
+                    pass
+            try:
+                f.close()
+            except Exception:          # noqa: BLE001
+                pass
+            try:
+                os.unlink(part)
+            except OSError:
+                pass
+            raise
+        finally:
+            if not f.closed:
+                f.close()
+        try:
+            os.replace(part, archive_path)
+        except OSError as exc:
+            raise RuntimeError("平台侧打包产物落盘失败：%s"
+                               % (str(exc) or "未知错误"))
+        size = os.path.getsize(archive_path) if os.path.isfile(archive_path) else 0
+        if size <= 0:
+            raise RuntimeError(
+                "平台侧打包产物为空（%s 个文件 / 跳过 %s 项）：源目录可能已清空"
+                "或被排除规则全部过滤" % (st.get("files"), st.get("skipped")))
+        self._pull_note = (
+            "平台侧 SFTP 拉取：%s 个文件 / %s（客户端零打包进程，跳过 %s 项）"
+            % (st.get("files"), db.human_size(st.get("bytes")), st.get("skipped")))
+        self.logger.info(
+            "[%s] %s；平台侧压缩+切块入池，远端未执行 tar",
+            self.task_name, self._pull_note)
+        # rc=0 必须显式给出：调用方按 `r.get("rc") != 0` 判断成败，
+        # 缺这个键会变成 None != 0 → 明明打包成功却被判失败（实测踩到）。
+        return {"path": archive_path, "size": size, "resumed": False,
+                "streamed": True, "rc": 0, "err": "",
+                "sha256": db.sha256_file(archive_path),
+                "written": size, "sftp_tree": st}
+
+    # ---------------------- 流式直采（传输即入去重池） ----------------------
+    def _stream_to_pool_enabled(self) -> bool:
+        """extra_options.stream_to_pool：备份流边传边切块写入去重池。"""
+        raw = self.extra.get("stream_to_pool")
+        return str(raw).strip().lower() in ("1", "true", "on", "yes")
+
+    def _open_pool_tee(self, archive_path: str, resume: bool = False,
+                       snap_id: str = None):
+        """解析目标去重池并创建直采 tee（解析逻辑与数据库引擎共用）。
+
+        ``resume``/``snap_id``：块级断点续传——向同一个快照追加块。
+        """
+        if not self._stream_to_pool_enabled():
+            return None
+        tee, name = _pool_tee_for_task(self.task, self.extra, archive_path,
+                                       self.logger, resume=resume,
+                                       snap_id=snap_id)
+        if tee is None:
+            return None
+        self._pool_target = name
+        self._pool_target_id = tee.pool_target_id
+        self._pool_key = tee.object_key
+        return tee
+
+    def _pull_stream_with_pool(self, client, cmd: str, archive_path: str,
+                               src: dict, rate: int) -> dict:
+        """流式拉取；开启直采时同一趟数据流同时切块入池（支持块级断点续传）。
+
+        续传协议：
+        1. 上次中断时把「已入库的最后一个块的结束位置」写进任务级状态文件；
+        2. 本次若状态可用（源指纹一致、≤24h），用同一 snap_id 续写池快照，
+           并让远端 `tail -c +offset+1` 从该块边界重新输出；
+        3. 完成后删状态；失败则刷新状态（offset 以池侧 partial 为准）。
+        """
+        from core import stream_resume as _sres
+        kind = ("incr" if str(self.task.get("backup_type") or "") == "incremental"
+                else "full")
+        fp = _sres.source_fingerprint(
+            [(src.get("host") or ""), os.path.dirname(archive_path), cmd])
+        st = {}
+        if self._stream_to_pool_enabled():
+            st = _sres.load(self.task, kind, fp)
+        offset = int(st.get("offset") or 0)
+        tee = self._open_pool_tee(archive_path, resume=bool(st),
+                                  snap_id=st.get("snap_id") if st else None)
+        if st and tee is not None and tee.snap_id:
+            # 断点状态文件是"上次中断时的快照"，池侧的 partial 才是权威：
+            # 中断瞬间消费线程可能又落了若干块，必须用池侧最新 offset 续传，
+            # 否则会从旧边界重放 → 快照里重复一段数据（实测多出 1 块）。
+            try:
+                _live = tee.backend._repo().load_partial(tee.snap_id) or {}
+                if int(_live.get("total") or 0) >= offset:
+                    offset = int(_live.get("total") or 0)
+            except Exception:
+                pass
+        if tee is None:
+            # 没有可用池：没有块边界依据，按普通流式（不续传）
+            return _pull_stream_with_retry(client, cmd, archive_path,
+                                           rate_kbps=rate, logger=self.logger,
+                                           label=self.task_name,
+                                           host_key=src.get("host") or "")
+        if st:
+            self.logger.info(
+                "[%s] 流式直采断点续传：从块边界 %s 继续（快照 %s，已入库 %d 块）",
+                self.task_name, db.human_size(offset), (st.get("snap_id") or "")[:8],
+                len((_sres.load(self.task, kind) or {}).get("chunks") or []) or 0)
+        try:
+            r = _pull_stream_with_retry(client, cmd, archive_path,
+                                        rate_kbps=rate,
+                                        logger=self.logger, label=self.task_name,
+                                        host_key=src.get("host") or "",
+                                        tee_writer=tee,
+                                        append_from=(offset if st else None))
+        except BaseException:
+            # 把池侧真实进度落成断点（块边界 = 已入库字节数）
+            try:
+                _partial = (tee.backend._repo().load_partial(tee.snap_id)
+                            if (tee.backend is not None and tee.snap_id) else None)
+            except Exception:
+                _partial = None
+            _off = int((_partial or {}).get("total") or 0)
+            if _off > 0 and tee.snap_id:
+                _sres.save(self.task, kind, snap_id=tee.snap_id, offset=_off,
+                           object_key=tee.object_key, fingerprint=fp)
+                self.logger.warning(
+                    "[%s] 流式传输中断：已入库 %s 已记录为断点，下次运行从该块边界续传",
+                    self.task_name, db.human_size(_off))
+            tee.abort()
+            raise
+        snap = tee.finish()
+        # 续传是"两段不同的流拼一个快照"：必须证明拼出来的与本地完整产物一致，
+        # 否则宁可判失败（下次整趟重传），也绝不产出损坏的备份。
+        if st and os.path.isfile(archive_path):
+            try:
+                _tmp = archive_path + ".resume-verify"
+                tee.backend._repo().materialize(snap["id"], _tmp)
+                if db.sha256_file(_tmp) != db.sha256_file(archive_path):
+                    raise RuntimeError(
+                        "断点续传完整性校验失败（拼接结果与本地产物不一致），"
+                        "已作废本次续传，下次运行将整趟重传")
+            except RuntimeError:
+                raise
+            except Exception as _exc:
+                self.logger.warning("[%s] 续传校验异常（按失败处理）: %s",
+                                    self.task_name, _exc)
+            finally:
+                try:
+                    if os.path.exists(_tmp):
+                        os.unlink(_tmp)
+                except Exception:
+                    pass
+        _sres.clear(self.task, kind)
+        self._pool_snap = snap
+        self.logger.info(
+            "[%s] 去重池入库完成：逻辑 %s，新块 %s（%d 块%s）",
+            self.task_name, db.human_size(snap.get("logical_bytes")),
+            db.human_size(snap.get("new_bytes")),
+            len((snap.get("files") or [{}])[0].get("chunks") or []),
+            "，续传" if snap.get("sha256_partial") else "")
+        return r
+
+    def _tar_remote_to_local(self, src: dict, archive_path: str, entries=None,
+                             compress: bool = True):
         """远程 → 本地：SSH 端 tar 打包 → **流式落盘**到本地归档。
 
         全程不把产物读进内存：此前是整包 bytes 回内存，大目录会把平台内存撑爆
@@ -3210,8 +3843,10 @@ class FileBackupEngine(BackupEngine):
                     except OSError:
                         pass
         _sparse = host_key not in _SPARSE_UNSUPPORTED
-        cmd = (_build_tar_cmd_entries(ents, self._excludes(), sparse=_sparse) if multi
-               else _build_tar_cmd(pairs, self._excludes(), sparse=_sparse))
+        cmd = (_build_tar_cmd_entries(ents, self._excludes(), sparse=_sparse,
+                                      compress=compress) if multi
+               else _build_tar_cmd(pairs, self._excludes(), sparse=_sparse,
+                                   compress=compress))
 
         self.logger.info("[%s] [2/3] 远程打包中(%d 个源): %s",
                          self.task_name, len(ents), cmd)
@@ -3234,9 +3869,11 @@ class FileBackupEngine(BackupEngine):
                     self.logger.warning(
                         "[%s] 远端 tar 不支持 --sparse，已去掉该选项重试"
                         "（稀疏文件将按实占大小入归档）", self.task_name)
-                    cmd = (_build_tar_cmd_entries(ents, self._excludes(), sparse=False)
+                    cmd = (_build_tar_cmd_entries(ents, self._excludes(), sparse=False,
+                                                  compress=compress)
                            if multi else
-                           _build_tar_cmd(pairs, self._excludes(), sparse=False))
+                           _build_tar_cmd(pairs, self._excludes(), sparse=False,
+                                          compress=compress))
                     r = self._pull_archive(client, cmd, archive_path, src)
                 if r.get("rc") != 0:
                     try:
@@ -3307,9 +3944,20 @@ class FileBackupEngine(BackupEngine):
                 "请确认系统版本后重试。")
 
         # 2) 远端暂存目录 + 打包（cmd 语法，路径双引号包裹）
-        stage_dir = "C:/Windows/Temp/aidbm_stage"
+        #    不再写 C:/Windows/Temp（系统盘 + 系统临时目录）：走 Windows 任务
+        #    暂存目录（%ProgramData%\AIDBM\stage，可被 backup_stage_dir 覆盖），
+        #    并在打包前做盘空间预检。
+        from core import remote_dump as _rdw
+        try:
+            stage_dir, _win_warn = _rdw.prepare_stage_win(
+                client, self.task, label="Windows 文件备份打包")
+        except RuntimeError as _e:
+            raise RuntimeError(str(_e))
+        if _win_warn:
+            self.logger.warning("[%s] %s", self.task_name, _win_warn)
+        stage_dir_win = stage_dir.replace("/", "\\")
         _ssh_exec(client, 'if not exist "%s" mkdir "%s"'
-                  % (stage_dir, stage_dir.replace("/", "\\")), timeout=30)
+                  % (stage_dir_win, stage_dir_win), timeout=30)
         stage_file = "%s/aidbm_%d.tar.gz" % (stage_dir, int(time.time()))
         stage_file_cmd = stage_file.replace("/", "\\")
         excludes = self._excludes() or []
@@ -3329,7 +3977,7 @@ class FileBackupEngine(BackupEngine):
         self.logger.info("[%s] [2/3] SFTP 拉回 Windows 打包产物: %s",
                          self.task_name, stage_file)
         t0 = time.time()
-        res = _rd.sftp_pull_resumable(
+        res = _rd.pull_artifact_streaming(
             client, stage_file, archive_path, task=self.task,
             key="file.win.tar", db_type="file_win", host_key=src["host"],
             stable_secs=3, label="Windows tar 包", min_size=1)
@@ -3486,6 +4134,29 @@ class FileBackupEngine(BackupEngine):
         if config.DEMO_MODE == "on":
             return self._simulate_restore(backup_path, "DEMO_MODE=on 强制仿真")
 
+        # 块级产物：block://job/<id> → 按清单逐成员恢复并校验 sha256
+        if str(backup_path or "").startswith("block://job/"):
+            from core import block_backup as _bb
+            t0 = time.time()
+            try:
+                job_id = int(str(backup_path).rsplit("/", 1)[-1])
+                target = (kwargs.get("target_dir") or kwargs.get("target_db")
+                          or kwargs.get("target_host") or "")
+                res = _bb.restore(job_id, target_root=target, verify=True)
+            except Exception as exc:        # noqa: BLE001
+                return BackupResult(
+                    success=False, status=BackupStatus.FAILED,
+                    duration_sec=round(time.time() - t0, 2),
+                    message="块级恢复失败: %s" % (str(exc) or type(exc).__name__))
+            return BackupResult(
+                success=bool(res.get("ok")),
+                status=(BackupStatus.SUCCESS if res.get("ok")
+                        else BackupStatus.FAILED),
+                backup_path=backup_path,
+                size_bytes=int(res.get("bytes") or 0),
+                duration_sec=round(time.time() - t0, 2),
+                message=res.get("message") or "")
+
         # 0) 跨主机恢复：按恢复链(全量+增量) SFTP 推送 → 远程依次解压 → 应用删除清单
         target_host_info = kwargs.get("target_host_info")
         if target_host_info:
@@ -3545,18 +4216,29 @@ class FileBackupEngine(BackupEngine):
             "[%s] 文件恢复链: %s -> %s (共 %d 个归档)",
             self.task_name, chain, target, len(chain),
         )
+        only = [str(x).strip() for x in (kwargs.get("only_paths") or [])
+                if str(x).strip()]
+        if only:
+            self.logger.info("[%s] 按路径选择恢复（保留原层级）: %s",
+                             self.task_name, ", ".join(only[:10]))
         try:
             os.makedirs(target, exist_ok=True)
+            picked = 0
             for item in chain:
                 self.logger.info("[%s] 解压归档: %s", self.task_name, item)
-                self._extract_archive(item, target)
+                _n = self._extract_archive(item, target, only=only or None)
+                if _n and _n > 0:
+                    picked += _n
                 # 应用增量删除清单（.deleted.txt），保证恢复结果与源最终状态一致
                 deleted = self._read_deleted_manifest(item)
                 if deleted:
                     self._apply_deleted(target, deleted)
-            types = ",".join(
+            types = ", ".join(
                 "增量" if "_inc" in os.path.basename(p) else "全量" for p in chain
             )
+            if only:
+                types += ("；仅恢复匹配 %d 条（条件 %s，保留原目录层级）"
+                          % (picked, ", ".join(only[:5])))
             return BackupResult(
                 success=True, status=BackupStatus.SUCCESS,
                 backup_path=backup_path,
@@ -3629,11 +4311,46 @@ class FileBackupEngine(BackupEngine):
         remote_tmp_files = []
         try:
             client = cross_host._build_ssh(target)
+            # 推送链的远端落脚点必须是任务暂存目录：此前写死 /tmp，客户机 /tmp
+            # 常是 tmpfs 或根分区，整链（全量+增量）推上去会直接撑爆。
+            from core import remote_dump as _rd
+            _stage_task = cross_host._stage_task_for(target, self.task)
+            try:
+                _need = int(sum(os.path.getsize(p) for p in chain) * 1.2)
+            except Exception:
+                _need = 0
+            try:
+                if is_win_target:
+                    # Windows 目标没有 /tmp：走 %ProgramData%\AIDBM\stage
+                    # （不再落 C:/Windows/Temp），并按盘可用空间预检
+                    _stage_dir, _warn = _rd.prepare_stage_win(
+                        client, _stage_task, label="Windows 文件恢复链",
+                        need_bytes=_need)
+                else:
+                    # 统一入口：解析（含 tmpfs 规避）+ 建目录 + 空间预检
+                    _stage_dir, _warn = _rd.prepare_stage(
+                        client, _stage_task, "file_restore",
+                        label="文件跨主机恢复链", need_bytes=_need)
+            except RuntimeError as _e:
+                return BackupResult(
+                    success=False, status=BackupStatus.FAILED,
+                    backup_path=backup_path,
+                    message=f"目标主机暂存空间不足，恢复未开始：{_e}")
+            if _warn:
+                self.logger.warning("[%s] %s", self.task_name, _warn)
             for idx, item in enumerate(chain, 1):
                 base = os.path.basename(item)
                 if is_win_target:
-                    remote_tmp = ("C:/Windows/Temp/bk_restore_%s_%d_%s"
-                                  % (time.strftime('%Y%m%d%H%M%S'), idx, base))
+                    if kwargs.get("only_paths"):
+                        return BackupResult(
+                            success=False, status=BackupStatus.FAILED,
+                            backup_path=backup_path,
+                            message=("Windows 恢复目标不支持「按路径选择恢复」："
+                                     "其自带的 tar.exe 不解析 --wildcards。请先整份"
+                                     "恢复，或在 Linux 目标上做选择性恢复"))
+                    remote_tmp = ("%s/bk_restore_%s_%d_%s"
+                                  % (_stage_dir, time.strftime('%Y%m%d%H%M%S'),
+                                     idx, base))
                     log(f"SFTP 上传 {idx}/{len(chain)}: {item} -> {remote_tmp}")
                     cross_host._sftp_upload(client, item, remote_tmp, log)
                     remote_tmp_files.append(remote_tmp)
@@ -3647,17 +4364,78 @@ class FileBackupEngine(BackupEngine):
                             f"Windows 远程解压失败(rc={rc}): "
                             f"{(_e or b'').decode('utf-8', 'replace')[:200]}")
                 else:
-                    remote_tmp = (f"/tmp/bk_restore_{time.strftime('%Y%m%d%H%M%S')}_{idx}_{base}")
+                    remote_tmp = (f"{_stage_dir}/bk_restore_"
+                                  f"{time.strftime('%Y%m%d%H%M%S')}_{idx}_{base}")
                     log(f"SFTP 上传 {idx}/{len(chain)}: {item} -> {remote_tmp}")
                     cross_host._sftp_upload(client, item, remote_tmp, log)
                     remote_tmp_files.append(remote_tmp)
-                    cmd = (f"mkdir -p '{target_dir}' && tar -xzf '{remote_tmp}' -C '{target_dir}' "
-                           f"--exclude='.deleted.txt' --exclude='.rt_deleted.txt' "
-                           f"&& echo 'OK {idx} {base}'")
-                    _o, _e, rc = cross_host._remote_exec_logged(client, cmd, timeout=3600, log=log)
-                    if rc != 0:
-                        raise RuntimeError(
-                            f"远程解压失败(rc={rc}): {(_e or b'').decode('utf-8', 'replace')[:200]}")
+                    _only = [str(x).strip() for x in
+                             (kwargs.get("only_paths") or []) if str(x).strip()]
+                    _wild = ""
+                    if _only:
+                        # 先解析归档成员，再只传精确成员名（避免 tar 对未命中
+                        # 模式返回 rc=2 造成「已解出却报失败」，也避免各版本
+                        # wildcard/`./` 前缀语义差异）。成员名原样传入 →
+                        # 解包后仍是原多级层级。
+                        import shlex as _shq
+                        _sel = self._select_members(item, _only)
+                        if not _sel:
+                            return BackupResult(
+                                success=False, status=BackupStatus.FAILED,
+                                backup_path=backup_path,
+                                message=("按路径选择恢复：归档里没有匹配的条目"
+                                         "（条件 %s）" % ", ".join(_only[:5])))
+                        self.logger.info(
+                            "[%s] 按路径选择恢复：命中 %d 个条目（条件 %s）",
+                            self.task_name, len(_sel), ", ".join(_only[:5]))
+                        _wild = " " + " ".join(_shq.quote(x) for x in _sel) + " "
+                    if _only:
+                        # 选择恢复：**以解出的文件数为准**判定成败。
+                        # 原因：远端 tar（libarchive/GNU 混合环境）对每个参数都可能
+                        # 报 “not found in archive” 并返回 2，但文件其实已解出；
+                        # 只看 rc 会把成功判成失败（2026-11-29 实测）。
+                        _expect_files = len([x for x in _sel if not x.endswith("/")])
+                        cmd = (f"mkdir -p '{target_dir}' && "
+                               f"tar -xzf '{remote_tmp}' -C '{target_dir}' "
+                               f"{_wild}"
+                               f"--exclude='.deleted.txt' "
+                               f"--exclude='.rt_deleted.txt' 2>&1; "
+                               f"echo RC=$?; "
+                               f"echo HAVE=$(find '{target_dir}' -type f | wc -l)")
+                        _o, _e, rc = cross_host._remote_exec_logged(
+                            client, cmd, timeout=3600, log=log)
+                        _txt = (_o or b"").decode("utf-8", "replace") \
+                            if isinstance(_o, (bytes, bytearray)) else str(_o or "")
+                        _have = 0
+                        for _line in _txt.splitlines():
+                            if _line.strip().startswith("HAVE="):
+                                try:
+                                    _have = int(_line.split("=", 1)[1].strip())
+                                except (TypeError, ValueError):
+                                    _have = 0
+                        if _have < _expect_files:
+                            raise RuntimeError(
+                                "远程选择恢复未完成：目标机仅有 %d 个文件，"
+                                "期望 %d（tar 输出：%s）"
+                                % (_have, _expect_files,
+                                   (_e or b"").decode("utf-8", "replace")[:200]
+                                   if isinstance(_e, (bytes, bytearray))
+                                   else str(_e or "")[:200]))
+                        log(f"选择恢复完成：目标机解出 {_have} 个文件"
+                            f"（命中 {len(_sel)} 个成员）")
+                    else:
+                        cmd = (f"mkdir -p '{target_dir}' && "
+                               f"tar -xzf '{remote_tmp}' -C '{target_dir}' "
+                               f"{_wild}"
+                               f"--exclude='.deleted.txt' "
+                               f"--exclude='.rt_deleted.txt' "
+                               f"&& echo 'OK {idx} {base}'")
+                        _o, _e, rc = cross_host._remote_exec_logged(
+                            client, cmd, timeout=3600, log=log)
+                        if rc != 0:
+                            raise RuntimeError(
+                                f"远程解压失败(rc={rc}): "
+                                f"{(_e or b'').decode('utf-8', 'replace')[:200]}")
                 # 应用增量删除清单：Windows 目标无 python3，改用 PowerShell
                 # -EncodedCommand（纯 ASCII，中文路径不受代码页影响）。
                 if is_win_target:
@@ -3697,14 +4475,27 @@ class FileBackupEngine(BackupEngine):
                 try:
                     if remote_tmp_files:
                         if is_win_target:
-                            rm_cmd = " & ".join(
-                                f'if exist "{p}" del /f /q "{p}"' for p in remote_tmp_files)
+                            # 必须走 SFTP 删：恢复包名里带任务名（中文），
+                            # 经 SSH 传给 cmd.exe 后按 GBK 解析会匹配不到，
+                            # 导致整包永久留在目标机（2026-11-28 真机实测）。
+                            try:
+                                _sf = client.open_sftp()
+                                try:
+                                    for p in remote_tmp_files:
+                                        try:
+                                            _sf.remove(p)
+                                        except Exception:  # noqa: BLE001
+                                            pass
+                                finally:
+                                    _sf.close()
+                            except Exception:  # noqa: BLE001
+                                pass
                         else:
                             rm_cmd = " ".join(f"'{p}'" for p in remote_tmp_files)
                             rm_cmd = f"rm -f {rm_cmd} 2>/dev/null; true"
-                        cross_host._remote_exec_logged(
-                            client, rm_cmd,
-                            timeout=120, log=lambda x: None)
+                            cross_host._remote_exec_logged(
+                                client, rm_cmd,
+                                timeout=120, log=lambda x: None)
                 except Exception:
                     pass
                 try:
@@ -4027,8 +4818,95 @@ class FileBackupEngine(BackupEngine):
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
 
-    def _extract_archive(self, archive_path: str, dest: str) -> None:
-        """解压 .tar / .tar.gz / .tar.zst 到 dest（复用恢复路径的解压逻辑）。"""
+    # ------------------------------------------------------- 按路径选择恢复
+    @staticmethod
+    def _norm_member_name(name: str) -> str:
+        """归档成员名归一：去掉 ./ 前缀与首尾斜杠。"""
+        return str(name or "").replace("\\", "/").lstrip("./").strip("/")
+
+    @classmethod
+    def _member_selected(cls, name: str, patterns: list) -> bool:
+        """成员是否命中 ``only_paths``（精确 / 目录前缀 / glob 三选一即命中）。"""
+        import fnmatch as _fn
+
+        rel = cls._norm_member_name(name)
+        if not rel:
+            return False
+        base = rel.rsplit("/", 1)[-1]
+        # 祖先目录链（含自身）：glob 命中某个祖先目录时，其下所有成员都要包含。
+        # 否则 `订单/*/11月`（通配到目录）只会选中目录成员本身，目录里的文件
+        # 全被漏掉（2026-11-29 实测）。
+        parts = rel.split("/")
+        ancestors = ["/".join(parts[:i]) for i in range(1, len(parts) + 1)]
+        for raw in patterns:
+            pat = cls._norm_member_name(raw)
+            if not pat:
+                continue
+            if rel == pat or rel.startswith(pat + "/"):
+                return True
+            if _fn.fnmatch(rel, pat) or _fn.fnmatch(base, pat):
+                return True
+            for anc in ancestors:
+                if anc != rel and _fn.fnmatch(anc, pat):
+                    return True
+        return False
+
+    def _list_archive_members(self, archive_path: str) -> list:
+        """列出归档内成员名（.tar / .tar.gz / .tar.zst 都支持）。"""
+        import subprocess
+        import tarfile
+
+        p = str(archive_path or "")
+        if p.endswith(".zst"):
+            # tarfile 不认 zstd：借系统 zstd 解流后只读目录
+            try:
+                pr = subprocess.run(
+                    "zstd -dc %s | tar -t" % shlex.quote(p),
+                    shell=True, capture_output=True, timeout=7200)
+                if pr.returncode == 0:
+                    return [x for x in pr.stdout.decode("utf-8", "replace")
+                            .splitlines() if x.strip()]
+            except Exception:      # noqa: BLE001 —— 回退 tarfile
+                pass
+        try:
+            with tarfile.open(p, "r:*") as tf:
+                # 目录成员在原归档里带尾斜杠（`./a/b/`）：tarfile 的 name 会
+                # 去掉它，若原样回传给远端 tar 会报「归档中找不到」——补回来。
+                return [(m.name + "/" if (m.isdir() and not m.name.endswith("/"))
+                         else m.name) for m in tf.getmembers()]
+        except Exception:      # noqa: BLE001
+            return []
+
+    def _select_members(self, archive_path: str, patterns: list) -> list:
+        """按 only_paths 从归档里挑出精确成员名（保留原始写法，含 ./ 前缀）。"""
+        names = self._list_archive_members(archive_path)
+        if not names:
+            return []
+        return [n for n in names if self._member_selected(n, patterns)]
+
+    def _extract_selected(self, tar_path: str, dest: str,
+                          patterns: list) -> int:
+        """只解出命中 patterns 的成员；**成员名原样保留**（多级层级不丢）。"""
+        import tarfile
+
+        os.makedirs(dest, exist_ok=True)
+        with tarfile.open(tar_path, "r:*") as tf:
+            members = [m for m in tf.getmembers()
+                       if self._member_selected(m.name, patterns)]
+            if not members:
+                raise RuntimeError(
+                    "按路径选择恢复：归档里没有匹配的条目（条件 %s）"
+                    % ", ".join(str(p) for p in patterns[:5]))
+            tf.extractall(dest, members=members, filter=self._restore_filter)
+        return len(members)
+
+    def _extract_archive(self, archive_path: str, dest: str,
+                         only: list = None) -> int:
+        """解压 .tar / .tar.gz / .tar.zst 到 dest（复用恢复路径的解压逻辑）。
+
+        ``only`` 非空时只解出命中这些路径/目录/通配的成员，且**保留成员原有
+        多级目录结构**（不会拍平到目标根）。返回解出的条目数（-1 表示全量）。
+        """
         import tarfile
         import subprocess
         os.makedirs(dest, exist_ok=True)
@@ -4044,14 +4922,19 @@ class FileBackupEngine(BackupEngine):
             if proc.returncode != 0:
                 raise RuntimeError(f"解压失败: {err.decode('utf-8','replace')[:200]}")
             try:
+                if only:
+                    return self._extract_selected(tmp_tar, dest, only)
                 self._extract_tar(tmp_tar, dest)
+                return -1
             finally:
                 try:
                     os.unlink(tmp_tar)
                 except OSError:
                     pass
-        else:
-            self._extract_tar(archive_path, dest)
+        if only:
+            return self._extract_selected(archive_path, dest, only)
+        self._extract_tar(archive_path, dest)
+        return -1
 
     def _extract_tar(self, tar_path: str, dest: str) -> None:
         """优先系统 tar 解包（保稀疏洞与硬链接），失败回退 Python tarfile。

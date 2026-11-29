@@ -1,0 +1,162 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="toolbar">
+  <div>
+    <div class="page-title">卷级持续保护</div>
+    <div class="page-sub">整卷（块设备 / 磁盘镜像）按周期持续捕获，恢复到任意时间点；只存变化块</div>
+  </div>
+  <button class="btn btn-primary" onclick="openVcdpModal()"><i class="bi bi-plus-lg"></i> 添加保护卷</button>
+  <button class="btn btn-outline-secondary btn-sm" onclick="loadVcdpVolumes()" title="刷新"><i class="bi bi-arrow-clockwise"></i> 刷新</button>
+</div>
+
+<div class="page-card" style="flex:0 0 auto; border-left:4px solid var(--warning,#f59e0b)">
+  <div class="card-section-title"><i class="bi bi-info-circle"></i> <span data-i18n="两种捕获模式（按被保护卷的环境选择）">两种捕获模式（按被保护卷的环境选择）</span></div>
+  <div class="small text-muted" id="vcdpBoundary">
+    <div data-i18n="周期快照（CDC 差分）：每周期读一遍整卷，按内容分块只存变化块（跨恢复点天然去重），RPO = 周期（最小 5 秒，默认 60 秒）。任何块设备/镜像文件可用，无内核依赖。">周期快照（CDC 差分）：每周期读一遍整卷，按内容分块只存变化块（跨恢复点天然去重），RPO = 周期（最小 5 秒，默认 60 秒）。任何块设备/镜像文件可用，无内核依赖。</div>
+    <div data-i18n="IO 级（dm-thin 快照 + 块差异）：每周期只建一个 thin 快照（毫秒级元数据操作），用 thin_delta 精确取出两个快照之间变化的块并只传这些块，RPO 可到 1 秒。依赖被保护主机已装 Agent（或纳管 SSH，root 执行 lvm2）、被保护卷为 thin LV、主机装有 thin-provisioning-tools；它复用内核自带的 device-mapper target，不需要安装自研过滤驱动。">IO 级（dm-thin 快照 + 块差异）：每周期只建一个 thin 快照（毫秒级元数据操作），用 thin_delta 精确取出两个快照之间变化的块并只传这些块，RPO 可到 1 秒。依赖被保护主机已装 Agent（或纳管 SSH，root 执行 lvm2）、被保护卷为 thin LV、主机装有 thin-provisioning-tools；它复用内核自带的 device-mapper target，不需要安装自研过滤驱动。</div>
+    <div data-i18n="两种模式都不捕获「周期内被覆盖的历史」（要回放到单次写需要写路径拦截，本平台的 IO 级模式粒度是 dm-thin chunk，默认 64KiB）。">两种模式都不捕获「周期内被覆盖的历史」（要回放到单次写需要写路径拦截，本平台的 IO 级模式粒度是 dm-thin chunk，默认 64KiB）。</div>
+    <div data-i18n="恢复统一输出到新文件，不会就地覆盖正在使用的卷，恢复后自动校验 SHA-256。">恢复统一输出到新文件，不会就地覆盖正在使用的卷，恢复后自动校验 SHA-256。</div>
+  </div>
+</div>
+
+<div class="page-card mt-3" id="vcdpVolCard">
+  <div class="card-section-title"><i class="bi bi-layers-half"></i> 受保护卷</div>
+  <div class="table-responsive" style="flex:1">
+    <table class="table table-hover align-middle mb-0">
+      <thead><tr>
+        <th>#</th><th>名称</th><th>卷 / 镜像</th><th>周期</th><th>保留点</th>
+        <th>恢复点</th><th>最近恢复点</th><th>状态</th><th class="text-end">操作</th>
+      </tr></thead>
+      <tbody id="vcdpVolTable"><tr><td colspan="9" class="text-muted text-center py-3">加载中…</td></tr></tbody>
+    </table>
+  </div>
+</div>
+
+<div class="page-card mt-3" id="vcdpPointCard" style="display:none">
+  <div class="card-section-title d-flex justify-content-between align-items-center">
+    <span><i class="bi bi-clock-history"></i> 恢复点时间轴 <span class="text-muted small ms-2" id="vcdpPointTitle"></span></span>
+    <div class="d-flex gap-2">
+      <button class="btn btn-sm btn-outline-secondary" onclick="loadVcdpPoints(window.__vcdpVid)"><i class="bi bi-arrow-clockwise"></i> 刷新</button>
+      <button class="btn btn-sm btn-primary" onclick="openVcdpRestore(window.__vcdpVid, 0, '')"><i class="bi bi-arrow-counterclockwise"></i> 恢复到任意时间点</button>
+    </div>
+  </div>
+  <div class="table-responsive" style="flex:1">
+    <table class="table table-hover align-middle mb-0">
+      <thead><tr>
+        <th>恢复点</th><th>捕获时间</th><th>卷大小</th><th>变化块</th><th>新增块</th><th>耗时</th><th class="text-end">操作</th>
+      </tr></thead>
+      <tbody id="vcdpPointTable"></tbody>
+    </table>
+  </div>
+</div>
+
+<!-- 添加保护卷 -->
+<div class="modal fade" id="vcdpModal" tabindex="-1">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <div class="modal-header"><h5 class="modal-title">添加保护卷</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+      <div class="modal-body">
+        <div class="mb-3">
+          <label class="form-label">名称</label>
+          <input class="form-control" id="vcdpName" placeholder="如：数据盘 /data 卷">
+        </div>
+        <div class="mb-3">
+          <label class="form-label">被保护主机 <span class="text-danger">*</span></label>
+          <select class="form-select" id="vcdpHost">
+            <option value="">平台本机（仅保护平台自己的卷）</option>
+          </select>
+          <div class="form-text">选择纳管主机即可保护<strong>其他机器</strong>的卷：平台经 SSH 读取（零客户端安装），LVM 逻辑卷会先建只读快照再读，保证一致性。</div>
+        </div>
+        <div class="mb-3">
+          <label class="form-label">卷路径 <span class="text-danger">*</span></label>
+          <input class="form-control" id="vcdpSource" placeholder="/dev/loop0 或 /data/disk.img">
+          <div class="form-text">块设备（/dev/sdX、/dev/loopN、LVM 逻辑卷）或磁盘镜像文件；路径按<strong>被保护主机</strong>的视角填写。</div>
+        </div>
+        <div class="mb-3">
+          <label class="form-label" data-i18n="捕获模式">捕获模式</label>
+          <select class="form-select" id="vcdpCaptureMode" onchange="vcdpOnModeChange()">
+            <option value="cdc" data-i18n="周期快照（CDC 差分）—— RPO = 周期，最小 5 秒">周期快照（CDC 差分）—— RPO = 周期，最小 5 秒</option>
+            <option value="io_thin" data-i18n="IO 级（dm-thin 快照 + 块差异）—— RPO 最小 1 秒">IO 级（dm-thin 快照 + 块差异）—— RPO 最小 1 秒</option>
+          </select>
+          <div class="form-text" id="vcdpCaptureHint" data-i18n="IO 级要求：被保护卷为 thin LV、主机已装 Agent/SSH（root）与 thin-provisioning-tools。">IO 级要求：被保护卷为 thin LV、主机已装 Agent/SSH（root）与 thin-provisioning-tools。</div>
+        </div>
+        <div class="mb-3">
+          <label class="form-label" data-i18n="快照方式（仅周期快照模式生效）">快照方式（仅周期快照模式生效）</label>
+          <select class="form-select" id="vcdpSnapshot">
+            <option value="auto">自动（LVM 逻辑卷先建只读快照，其它直读）</option>
+            <option value="none">不建快照（直读原设备，写入期间可能非原子）</option>
+          </select>
+        </div>
+        <div class="row g-3">
+          <div class="col-6">
+            <label class="form-label">捕获周期（秒）</label>
+            <input type="number" class="form-control" id="vcdpInterval" value="60" min="5">
+            <div class="form-text" id="vcdpIntervalHint" data-i18n="最小值 5（IO 级模式为 1），RPO 即该周期。">最小值 5（IO 级模式为 1），RPO 即该周期。</div>
+          </div>
+          <div class="col-6">
+            <label class="form-label">保留恢复点数</label>
+            <input type="number" class="form-control" id="vcdpKeep" value="48" min="2">
+            <div class="form-text">超出后自动丢弃最旧恢复点。</div>
+          </div>
+        </div>
+        <div class="mb-3 mt-3">
+          <label class="form-label">存储根目录（可选）</label>
+          <input class="form-control" id="vcdpStore" placeholder="留空 = 备份根目录/cdpstore">
+        </div>
+        <div class="mb-3">
+          <div class="d-flex align-items-center gap-2 mb-2">
+            <button type="button" class="btn btn-sm btn-outline-primary" id="vcdpPreflightBtn" onclick="vcdpPreflight()">
+              <i class="bi bi-clipboard-check"></i> 预检
+            </button>
+            <span class="form-text mb-0">注册前先确认：卷多大、快照能不能建、首轮要传多少。</span>
+          </div>
+          <div id="vcdpPreflightResult" class="small"></div>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-outline-secondary" data-bs-dismiss="modal">取消</button>
+        <button class="btn btn-primary" onclick="submitVcdpVolume()">添加并开始保护</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 恢复到任意时间点 -->
+<div class="modal fade" id="vcdpRestoreModal" tabindex="-1">
+  <div class="modal-dialog">
+    <div class="modal-content">
+      <div class="modal-header"><h5 class="modal-title">恢复到任意时间点</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+      <div class="modal-body">
+        <div class="alert alert-info py-2 small mb-3">恢复会把该时间点（或之前最近一个）恢复点重组为新文件，不会覆盖正在使用的卷；恢复后自动校验 SHA-256。</div>
+        <div class="mb-3">
+          <label class="form-label">恢复到时间点</label>
+          <input type="datetime-local" class="form-control" id="vcdpAt" step="1">
+          <div class="form-text">留空则取最新恢复点；早于所有恢复点则取最早一个。</div>
+        </div>
+        <div class="mb-3">
+          <label class="form-label">指定恢复点（可选，优先于时间点）</label>
+          <input class="form-control" id="vcdpPointId" placeholder="恢复点编号，如 12">
+        </div>
+        <div class="mb-3">
+          <label class="form-label">输出文件路径（可选）</label>
+          <input class="form-control" id="vcdpTarget" placeholder="留空 = 备份根目录/cdp_restore/源名_编号.img">
+        </div>
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" id="vcdpVerify" checked>
+          <label class="form-check-label" for="vcdpVerify">恢复后校验 SHA-256（推荐）</label>
+        </div>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-outline-secondary" data-bs-dismiss="modal">取消</button>
+        <button class="btn btn-primary" onclick="submitVcdpRestore()">开始恢复</button>
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}
+
+{% block scripts %}
+<script src="/static/js/volume_cdp.js?v=2026112906"></script>
+{% endblock %}

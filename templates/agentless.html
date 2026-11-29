@@ -1,12 +1,12 @@
 {% extends "base.html" %}
-{% block title %}Agent 管理{% endblock %}
+{% block title %}Agent管理{% endblock %}
 
 {% block content %}
 <div class="toolbar">
   <div>
     <div class="page-title">
       <i class="bi bi-shield-check text-success me-2"></i>
-      Agent 管理（无 Agent / 有 Agent 双模式）
+      Agent管理（无Agent/有Agent双模式）
     </div>
     <div class="page-sub">
       两种备份执行方式：<b>无 Agent</b>（SSH 通道，目标端零安装零残留）与<b>有 Agent</b>（执行器插件装在目标主机本地执行备份/恢复）。
@@ -139,6 +139,84 @@
   </div>
 </div>
 
+<!-- Agent 版本与自动升级（2026-11-29） -->
+<div class="card mb-3" id="agentUpgradeCard">
+  <div class="card-body">
+    <div class="d-flex flex-wrap justify-content-between align-items-center mb-2">
+      <div class="card-section-title mb-0">
+        <i class="bi bi-arrow-up-circle"></i> <span data-i18n="Agent 版本与自动升级">Agent 版本与自动升级</span>
+      </div>
+      <div class="d-flex flex-wrap gap-2">
+        <button class="btn btn-sm btn-outline-secondary" onclick="AU.load()">
+          <i class="bi bi-arrow-repeat"></i> <span data-i18n="检查版本">检查版本</span>
+        </button>
+        <button class="btn btn-sm btn-primary" onclick="AU.upgradeAll()" id="auUpgradeAllBtn">
+          <i class="bi bi-cloud-arrow-up"></i> <span data-i18n="升级全部待升级">升级全部待升级</span>
+        </button>
+      </div>
+    </div>
+
+    <div class="row g-2 align-items-end mb-3">
+      <div class="col-md-2">
+        <label class="form-label mb-1" data-i18n="自动升级">自动升级</label>
+        <select class="form-select form-select-sm" id="auMode">
+          <option value="off" data-i18n="关闭（只手动）">关闭（只手动）</option>
+          <option value="manual" data-i18n="只检查不升级">只检查不升级</option>
+          <option value="auto" data-i18n="窗口内自动升级">窗口内自动升级</option>
+        </select>
+      </div>
+      <div class="col-md-2">
+        <label class="form-label mb-1" data-i18n="维护窗口">维护窗口</label>
+        <input class="form-control form-control-sm font-monospace" id="auWindow"
+               placeholder="02:00-05:00">
+      </div>
+      <div class="col-md-2">
+        <label class="form-label mb-1" data-i18n="每批台数">每批台数</label>
+        <input class="form-control form-control-sm" id="auBatch" type="number" min="1" max="20">
+      </div>
+      <div class="col-md-2">
+        <button class="btn btn-sm btn-outline-primary" onclick="AU.saveCfg()">
+          <i class="bi bi-save"></i> <span data-i18n="保存策略">保存策略</span>
+        </button>
+      </div>
+      <div class="col-md-2 d-flex align-items-end">
+        <div class="form-check">
+          <input class="form-check-input" type="checkbox" id="auWithPlugins" checked>
+          <label class="form-check-label small" for="auWithPlugins"
+                 data-i18n="同时升级依赖插件">同时升级依赖插件</label>
+        </div>
+      </div>
+      <div class="col-md-2 small text-muted" id="auCfgHint"></div>
+    </div>
+
+    <div class="small text-muted mb-2" id="auPluginHint"></div>
+    <div class="table-responsive">
+      <table class="table table-sm align-middle mb-2">
+        <thead class="table-light"><tr>
+          <th data-i18n="Agent">Agent</th><th data-i18n="主机">主机</th>
+          <th data-i18n="当前版本">当前版本</th><th data-i18n="最新版本">最新版本</th>
+          <th data-i18n="状态">状态</th><th class="text-end" data-i18n="操作">操作</th>
+        </tr></thead>
+        <tbody id="auRows"><tr><td colspan="6" class="text-muted small">加载中…</td></tr></tbody>
+      </table>
+    </div>
+
+    <details class="small">
+      <summary class="text-muted" data-i18n="升级历史（最近 20 条）">升级历史（最近 20 条）</summary>
+      <div class="table-responsive mt-2">
+        <table class="table table-sm mb-0">
+          <thead class="table-light"><tr>
+            <th data-i18n="时间">时间</th><th data-i18n="Agent">Agent</th>
+            <th data-i18n="版本变化">版本变化</th><th data-i18n="结果">结果</th>
+            <th data-i18n="操作人">操作人</th><th data-i18n="说明">说明</th>
+          </tr></thead>
+          <tbody id="auHistRows"></tbody>
+        </table>
+      </div>
+    </details>
+  </div>
+</div>
+
 <!-- 备份插件能力自报与传输协商 -->
 <div class="card mb-3">
   <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
@@ -205,6 +283,7 @@
 {% endblock %}
 
 {% block scripts %}
+<script src="/static/js/agent-upgrade.js?v=2026112913"></script>
 <script>
 (function () {
   "use strict";
@@ -256,7 +335,7 @@
       agents = d.agents || d.items || (Array.isArray(d) ? d : []);
     } catch (e) { toast("读取 Agent 列表失败: " + e.message, "danger"); return; }
     if (!agents.length) {
-      toast("尚未注册 Agent：请先在「Agent 管理」新增一条记录，再生成安装命令", "warning");
+      toast("尚未注册 Agent：请先在「Agent管理」新增一条记录，再生成安装命令", "warning");
       return;
     }
     const opts = agents.map((a) =>

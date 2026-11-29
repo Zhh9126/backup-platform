@@ -305,6 +305,10 @@ class BackupResult:
     # 派生对象引用（虚拟机克隆 / 恢复验证拉起的目标 VM，用于后续回收）
     target_ref: str = ""
     target_name: str = ""
+    # 流式直采的去重池副本（2026-11-27）：{"target_id","target_name","object_key",
+    # "snapshot_id","logical_bytes","new_bytes","sha256"}。由调度器写入
+    # backup_records.remote_copies，恢复时本地产物缺失即自动从池里回取。
+    pool_copy: Optional[dict] = None
 
 
 class BackupEngine:
@@ -1075,13 +1079,63 @@ class BackupEngine:
 
     @staticmethod
     def _untar_to_dir(tar_path: str, dest_dir: str) -> str:
-        """解开 tar(.gz) 到 dest_dir，返回实际目录路径。"""
+        """解开 tar(.gz/.bz2/.xz/**zstd**) 到 dest_dir，返回实际目录路径。
+
+        压缩格式按**魔数**判断而不是后缀（2026-11-28 移植 rawfmt）：
+        `tarfile` 不认识 zstd，产物是 `.tar.gz.zst` 时会直接抛
+        "不是 gzip 文件"；按后缀判断又容易被改名/丢后缀带偏。
+        """
         import tarfile
+
+        from core import archive_guard, rawfmt
+
         os.makedirs(dest_dir, exist_ok=True)
-        from core import archive_guard
-        with tarfile.open(tar_path, "r:*") as tar:
-            archive_guard.safe_extract_tar(tar, dest_dir)
+        fmt = rawfmt.detect(tar_path)
+        if fmt == "zstd":
+            raw = rawfmt.ensure_raw(tar_path)
+            try:
+                with tarfile.open(raw, "r:*") as tar:
+                    archive_guard.safe_extract_tar(tar, dest_dir)
+            finally:
+                rawfmt.cleanup_raw(tar_path, raw)
+        else:
+            with tarfile.open(tar_path, "r:*") as tar:
+                archive_guard.safe_extract_tar(tar, dest_dir)
         return dest_dir
+
+    def _stream_to_pool_enabled(self) -> bool:
+        """任务是否开启「流式直采」（extra_options.stream_to_pool）。
+
+        各引擎（物理备份/对象存储等）用它决定走 stdout 直出 + 边传边入池。
+        """
+        try:
+            from core import stream_pool as _sp
+            extra = (self._parse_extra_options()
+                     if hasattr(self, "_parse_extra_options") else
+                     (getattr(self, "extra", None) or {}))
+            return _sp.stream_enabled(extra)
+        except Exception:
+            return False
+
+    def _attach_pool_copy(self, result, dump_res):
+        """把远端 dump/拉取通道的「流式直采」结果挂到备份结果上。
+
+        2026-11-27：所有库型的备份产物都会在传输过程中边收边切块写进去重池，
+        这里把副本信息（池 id / 对象 key / 快照 id / 新块字节）搬到
+        ``BackupResult.pool_copy``，调度器据此写 backup_records.remote_copies，
+        三级复制随之跳过该池、恢复时本地产物缺失可自动回取。
+        """
+        try:
+            pc = (dump_res or {}).get("pool_copy")
+            if pc and getattr(result, "pool_copy", None) is None:
+                result.pool_copy = pc
+                result.message = (result.message or "") + \
+                    "；已直采入去重池「%s」（新块 %s）" % (
+                        pc.get("target_name") or "",
+                        db.human_size(pc.get("new_bytes") or 0))
+        except Exception:
+            pass
+        return result
 
     def _new_dump_path(self, backup_type: BackupType, ext: str) -> str:
         """生成产物落盘路径（与 _write_dump_file 命名规则一致，供流式落盘复用）。
@@ -1172,8 +1226,44 @@ class BackupEngine:
                 ext = ".dir.tar.gz"
             fmt, calgo = "single", ("zlib" if comp else "none")
         out_path = self._new_dump_path(backup_type, ext)
-        res_d = remote_dump.remote_db_dump_to_file(
-            task_for_dump, ssh_host, db_type, out_path, comp)
+        # 2026-11-27 流式直采：远端 dump 直接流到平台，同时切块入去重池。
+        # 被备份主机零暂存（旧通道先在客户机落完整产物再增量拉回）。
+        from core import stream_pool as _sp
+        _tee = None
+        if _sp.stream_enabled(extra0) and fmt == "single":
+            _tee, _pname = _sp.pool_tee_for_task(
+                self.task, extra0, os.path.basename(out_path), self.logger)
+        # 默认走「流式直采」：远端 dump 的 stdout 直接流到平台，**被备份主机
+        # 不产生中间文件**。客户现场「客户端磁盘小 + 数据量大」的主因就是旧
+        # 默认先在客户机 /tmp 落一份完整产物。代价是丢失断点续传，需要续传时
+        # 设 extra_options.stream_direct=false 回退「落盘 + 增量拉回」。
+        _sd = extra0.get("stream_direct")
+        _sd_explicit = _sd is not None and str(_sd).strip() != ""
+        _direct = fmt == "single" and (
+            True if not _sd_explicit
+            else str(_sd).strip().lower() not in ("0", "false", "no", "off"))
+        res_d = None
+        if _tee is not None or _direct:
+            try:
+                res_d = remote_dump.remote_db_dump_stream_to_file(
+                    task_for_dump, ssh_host, db_type, out_path, comp,
+                    tee_writer=_tee)
+            except remote_dump.StreamDumpUnsupported as _exc:
+                if _tee is not None:
+                    try:
+                        _tee.abort(_exc)
+                    except Exception:                # noqa: BLE001
+                        pass
+                _tee = None
+                if _sd_explicit:
+                    self.logger.warning("[%s] %s → 本次回退普通通道",
+                                        self.task_name, _exc)
+                else:
+                    self.logger.debug("[%s] %s → 回退普通通道",
+                                      self.task_name, _exc)
+        if res_d is None:
+            res_d = remote_dump.remote_db_dump_to_file(
+                task_for_dump, ssh_host, db_type, out_path, comp)
         size = int(res_d.get("size") or 0)
         notes = []
         if res_d.get("resumed"):
@@ -1185,7 +1275,7 @@ class BackupEngine:
         note = ("（" + "，".join(notes) + "）") if notes else ""
         hk = (ssh_host or {}).get("host_key", "remote")
         label = dumpall_label if fmt == "dumpall" and dumpall_label else single_label
-        return BackupResult(
+        _res = BackupResult(
             success=True, status=BackupStatus.SUCCESS,
             backup_path=out_path, size_bytes=size, duration_sec=0.0,
             checksum=res_d.get("sha256") or "",
@@ -1193,6 +1283,16 @@ class BackupEngine:
             message=(f"通过 SSH 在数据库服务器({hk})执行 {label} 成功 | "
                      f"{db.human_size(size)}{note}{par_note}"),
         )
+        if _tee is not None:
+            try:
+                _res.pool_copy = _sp.snapshot_pool_copy(_tee, res_d.get("sha256") or "")
+                _res.message = (_res.message or "") + "；已直采入去重池「%s」（新块 %s）" % (
+                    _res.pool_copy.get("target_name") or "",
+                    db.human_size(_res.pool_copy.get("new_bytes") or 0))
+            except Exception as _exc2:      # noqa: BLE001
+                self.logger.warning("[%s] 直采副本信息整理失败: %s",
+                                    self.task_name, _exc2)
+        return _res
 
     # ---------------- 远程优先回退策略 ----------------
     def _try_remote_then_local(self, remote_fn, local_fn, label: str) -> BackupResult:
@@ -1276,9 +1376,20 @@ class BackupEngine:
             local_error = _err_text(e)
 
         if remote_tried:
-            msg = (f"{label} 失败。远程: {remote_error or '未尝试'}；"
-                   f"本机: {local_error or '未尝试'}。"
-                   f"请在数据库服务器上纳管 SSH 主机，或在备份平台安装对应客户端。")
+            # 远端已给出实质性原因、本机只是「没装客户端」时，以远端原因为主：
+            # 否则用户看到的是「本机: 命令不存在: 'dmrman'」，真正的
+            # [-10002] not enough space on disk 被挤到前面淹没（2026-11-29 实测）。
+            _le = local_error or ""
+            _local_missing = any(k in _le for k in
+                                 ("命令不存在", "No such file", "未安装",
+                                  "not found"))
+            if _local_missing and (remote_error or "").strip():
+                msg = (f"{label} 失败: {remote_error}。"
+                       f"（本机通道不可用：{_le[:120]}）")
+            else:
+                msg = (f"{label} 失败。远程: {remote_error or '未尝试'}；"
+                       f"本机: {_le or '未尝试'}。"
+                       f"请在数据库服务器上纳管 SSH 主机，或在备份平台安装对应客户端。")
         else:
             # 本机是唯一通道，此时提示"去纳管 SSH"是误导：同机场景本机客户端才是正解
             msg = (f"{label} 失败，本机执行未成功: {local_error or '原因未知'}。"
@@ -1793,7 +1904,7 @@ class BackupEngine:
                 local_path = os.path.join(out_dir, fname)
                 # 断点续传拉回：网络/隧道断开后重试从已传字节继续，脚本无需重跑
                 try:
-                    _r = remote_dump.sftp_pull_resumable(
+                    _r = remote_dump.pull_artifact_streaming(
                         client, f"{artifact_dir}/{fname}", local_path,
                         task=self.task, key=fname,
                         db_type=f"{self.db_type}_custom",
@@ -1892,13 +2003,42 @@ class BackupEngine:
         timeout_sec = int(extra.get("custom_timeout") or 7200)
         client = remote_dump._connect(ssh_host)
         sftp = client.open_sftp()
+        remote_file = ""
+        remote_script = ""
         try:
-            remote_file = f"/tmp/platform_restore_{ts}_{os.path.basename(backup_path)}"
+            # 恢复包与脚本落「任务暂存目录」：不再写死 /tmp（客户机 /tmp 常是
+            # tmpfs=内存盘或根分区，整库产物会把它撑满），并在推送前做空间预检。
+            try:
+                _need = int(os.path.getsize(backup_path) * 1.2) + 1024 * 1024
+            except Exception:
+                _need = 0
+            try:
+                # 统一入口：解析（含 tmpfs 规避）+ 建目录 + 空间预检
+                stage_dir, _warn = remote_dump.prepare_stage(
+                    client, self.task, "custom_restore",
+                    label="自定义脚本恢复包", need_bytes=_need)
+            except RuntimeError as _e:
+                _et = str(_e)
+                # 归因必须分开：超时/连不上 ≠ 空间不足。
+                # 此前两者共用「暂存空间不足」，用户被引向扩容而不是排查负载/连通性。
+                if any(k in _et.lower() for k in
+                       ("timeout", "timed out", "超时", "connection",
+                        "unreachable", "socket")):
+                    _msg = f"目标主机响应超时，恢复未开始：{_et[:300]}"
+                else:
+                    _msg = f"目标主机暂存空间不足，恢复未开始：{_et[:300]}"
+                return BackupResult(
+                    success=False, status=BackupStatus.FAILED,
+                    backup_path=backup_path, message=_msg)
+            if _warn:
+                self.logger.warning("[%s] %s", self.task_name, _warn)
+            remote_file = (f"{stage_dir}/platform_restore_{ts}_"
+                           f"{os.path.basename(backup_path)}")
             remote_dump.sftp_put_resumable(
                 client, backup_path, remote_file,
                 rate_kbps=self.bandwidth_limit,
                 label="自定义恢复备份包推送")
-            remote_script = f"/tmp/platform_custom_restore_{ts}.sh"
+            remote_script = f"{stage_dir}/platform_custom_restore_{ts}.sh"
             with sftp.open(remote_script, "w") as f:
                 f.write(script if script.endswith("\n") else script + "\n")
             try:
@@ -1947,6 +2087,15 @@ class BackupEngine:
                 backup_path=backup_path, duration_sec=duration,
                 stdout=out_text, simulated=False, message=msg)
         finally:
+            # 清理目标机侧恢复包与脚本（此前永久留在 /tmp，反复恢复会累积）
+            if client and (remote_file or remote_script):
+                try:
+                    _targets = [p for p in (remote_file, remote_script) if p]
+                    _ssh_exec_pipe(
+                        client, "rm -f " + " ".join(
+                            shlex_quote(p) for p in _targets), timeout=60)
+                except Exception:
+                    pass
             try:
                 sftp.close()
             except Exception:
@@ -2020,7 +2169,8 @@ class BackupEngine:
             self.logger.info("[%s] %s", self.task_name, msg)
         res = cross_host.cross_host_restore(
             db_type=self.db_type, backup_path=backup_path,
-            target_host_info=target, target_db=target_db, extra=extra, log=log)
+            target_host_info=target, target_db=target_db, extra=extra, log=log,
+            task=self.task)
         # 把远端真实输出带回给用户：此前只返回"恢复失败(rc=1)"，看不到原因
         detail = ""
         if not res.get("ok"):

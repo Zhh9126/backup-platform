@@ -799,7 +799,15 @@ class MySQLEngine(BackupEngine):
                     # 最高压缩：zstd 级别取任务 compress_level（上限 19，xtrabackup 支持范围）
                     zl = int(self.task.get("compress_level") or 0)
                     zl = max(1, min(zl, 19)) if zl else 19
-                    cmd += ["--compress=zstd", f"--compress-zstd-level={zl}", "--compress-threads=4"]
+                    # 压缩是最吃客户端 CPU 的环节：线程数由客户端资源上限
+                    # 控制（默认 2，原实现写死 4），避免小规格机器被压满。
+                    try:
+                        from core import client_guard as _cgz
+                        _cth = int(_cgz.current().get("compress_threads") or 2)
+                    except Exception:  # noqa: BLE001
+                        _cth = 2
+                    cmd += ["--compress=zstd", f"--compress-zstd-level={zl}",
+                            f"--compress-threads={max(1, min(_cth, 16))}"]
 
         note = ""
         if backup_type == BackupType.INCREMENTAL:
@@ -926,15 +934,23 @@ class MySQLEngine(BackupEngine):
         # 备份成功后写完成标记；拉回中断时重试可复用远端产物并续传拉回，
         # 不需要重跑一趟可能长达数小时的物理备份。
         kind = "inc" if inc_lsn else "full"
+        # 必须传 client：否则 fixed_remote_path 退回 task_stage_dir（不做 tmpfs
+        # 规避），xtrabackup 的 target-dir 就成了整条链路里唯一落在 /tmp 的
+        # 大产物，而它恰恰是占用最大的一份。
         remote_tmp = remote_dump.fixed_remote_path(
-            self.task, f"{self.db_type}_phys", f"{kind}.d")
+            self.task, f"{self.db_type}_phys", f"{kind}.d", client=client)
         # 远端产物为**裸 tar**（不压缩）：rsync 增量拉取对 gzip 流无效
         # （重压缩字节全变，实测命中仅 6%），对裸 tar 未变文件字节相同、
         # 命中率极高；传输压缩交给 rsync -z，落盘压缩在平台侧 gzip 完成
         # （产物仍为 .tar.gz，恢复/增量链语义零改动）。
         remote_tar = remote_dump.fixed_remote_path(
             self.task, f"{self.db_type}_phys", f"{kind}.tar", client=client)
-        remote_cnf = "/tmp/bk_xtrabackup.cnf"
+        # 凭据文件曾写死 /tmp/bk_xtrabackup.cnf：同一台数据库服务器并发跑两个
+        # 物理备份时会互相覆盖（后写者用自己的账号跑别人的任务）。改为任务级
+        # 唯一路径，并与产物同目录（同盘，避免跨分区写）。
+        remote_cnf = "%s/bk_xtrabackup_t%s_%d.cnf" % (
+            os.path.dirname(remote_tar).rstrip("/"),
+            int(self.task.get("id") or 0), os.getpid())
         pushed_bin = None
         pushed_libs_dir = None
         env_pre = ""
@@ -1056,17 +1072,16 @@ class MySQLEngine(BackupEngine):
                     push_note = f"（远端零安装：平台推送 {bin_label}"
                 push_note += f"，服务器版本 {server_ver or '未知'}）"
                 tool = pushed_bin
-            # 1) 写临时 my.cnf（承载明文密码，0600，避免 ps 泄露）
+            # 1) 创建远端备份目录（cnf 与产物同目录，必须先建父目录）
+            prep = f"mkdir -p {remote_tmp} $(dirname {remote_tar})"
+            _ssh_exec_pipe(client, remote_dump._wrap_login(prep), timeout=60)
+            # 2) 写临时 my.cnf（承载明文密码，0600，避免 ps 泄露）
             with sftp.open(remote_cnf, "w") as f:
                 f.write(f"[client]\nuser={user}\npassword={pw}\n")
             try:
                 sftp.chmod(remote_cnf, 0o600)
             except Exception:
                 pass
-
-            # 2) 创建远端备份目录（/tmp 世界可写，无需 chown）
-            prep = f"mkdir -p {remote_tmp} $(dirname {remote_tar})"
-            _ssh_exec_pipe(client, remote_dump._wrap_login(prep), timeout=60)
 
             # 3) 远端执行：xtrabackup --backup -> tar czf（密码不在命令行）
             # 注意：--defaults-file 必须是第一个参数（xtrabackup 硬性要求）
@@ -1092,6 +1107,76 @@ class MySQLEngine(BackupEngine):
                     f"{inc_flag}{par_flag}"
                     f"&& tar cf {remote_tar} -C {remote_tmp} ."
                 )
+            # ---------------- 流式直采（2026-11-27） ----------------
+            # 远端：xtrabackup 落 target-dir 后 `tar cf -` 直出 stdout（不再多写
+            # 一份 /tmp/*.tar）；平台：边收边写本地裸 tar + 边切块写去重池。
+            if (not reuse) and self._stream_to_pool_enabled():
+                from core import stream_pool as _sp
+                from core.engines.file import _ssh_exec_pipe_to_file
+                _inner = (
+                    f"rm -rf {remote_tmp} && {env_pre}{tool} "
+                    f"--defaults-file={remote_cnf} "
+                    f"--backup --target-dir={remote_tmp} "
+                    f"--host={shlex.quote(host)} --port={port} --no-lock "
+                    f"{inc_flag}{par_flag}"
+                    f"&& tar cf - -C {remote_tmp} ."
+                )
+                local_tar = os.path.join(out_dir, f"xtrabackup_{kind}_{ts}.tar")
+                _ex = self._parse_extra_options()
+                _tee, _pname = _sp.pool_tee_for_task(
+                    self.task, _ex, os.path.basename(local_tar), self.logger)
+                _t0 = time.time()
+                try:
+                    _r = _ssh_exec_pipe_to_file(
+                        client, remote_dump._wrap_login(_inner), local_tar,
+                        timeout=7200, resume=False, tee_writer=_tee,
+                        label=f"xtrabackup {kind} 流式")
+                except BaseException:
+                    if _tee is not None:
+                        try:
+                            _tee.abort()
+                        except Exception:
+                            pass
+                    raise
+                _dur = round(time.time() - _t0, 3)
+                if int(_r.get("rc") or 0) != 0:
+                    if _tee is not None:
+                        try:
+                            _tee.abort()
+                        except Exception:
+                            pass
+                    return BackupResult(
+                        success=False, status=BackupStatus.FAILED,
+                        duration_sec=_dur,
+                        stderr=str(_r.get("err") or ""),
+                        message=("远端 XtraBackup 流式备份失败(rc=%s): %s"
+                                 % (_r.get("rc"),
+                                    str(_r.get("err") or "").strip()[-800:])))
+                _size = os.path.getsize(local_tar) if os.path.isfile(local_tar) else 0
+                _snap = _tee.finish() if _tee is not None else None
+                # 客户端空间回收：target-dir 用完即删（流式模式下远端只需它存在过）
+                try:
+                    _ssh_exec_pipe(client, remote_dump._wrap_login(
+                        f"rm -rf {remote_tmp} {remote_tar}"), timeout=120)
+                except Exception:
+                    pass
+                _res = BackupResult(
+                    success=True, status=BackupStatus.SUCCESS,
+                    backup_path=local_tar, size_bytes=_size, duration_sec=_dur,
+                    checksum=db.sha256_file(local_tar),
+                    compress_algo="none", simulated=False,
+                    message=(f"远端 XtraBackup 流式备份成功（通道 "
+                             f"{ssh_host.get('host_key') or '远端'}，"
+                             f"{db.human_size(_size)}，远端零 tar 暂存已回收）"
+                             f"{push_note}"))
+                if _snap is not None:
+                    _res.pool_copy = _sp.snapshot_pool_copy(_tee, _res.checksum)
+                    _res.pool_copy["snapshot_id"] = _snap.get("id")
+                    _res.message += "；已直采入去重池「%s」（新块 %s）" % (
+                        _res.pool_copy.get("target_name") or "",
+                        db.human_size(_res.pool_copy.get("new_bytes") or 0))
+                return _res
+
             wrapped = remote_dump._wrap_login(inner)
             start = time.time()
             out, err, rc = _ssh_exec_pipe(client, wrapped, timeout=7200)
@@ -1155,7 +1240,7 @@ class MySQLEngine(BackupEngine):
                         "[%s] rsync 增量拉取失败，回退 sftp 整包: %s",
                         self.task_name, str(e) or type(e).__name__)
             if pulled is None:
-                pulled = remote_dump.sftp_pull_resumable(
+                pulled = remote_dump.pull_artifact_streaming(
                     client, remote_tar, pull_tar, task=self.task,
                     key=f"{kind}.tar", db_type=f"{self.db_type}_phys",
                     host_key=hk, has_rc=False, stable_secs=3,
@@ -1241,7 +1326,8 @@ class MySQLEngine(BackupEngine):
         """
         import tarfile as _tarfile
         try:
-            with _tarfile.open(path, "r:gz") as tf:
+            # 流式直采的物理产物是裸 tar（未压缩），r:* 自动识别 gz/tar
+            with _tarfile.open(path, "r:*") as tf:
                 return "manifest.json" in tf.getnames()
         except Exception:
             return False
@@ -1349,9 +1435,43 @@ class MySQLEngine(BackupEngine):
         # 产物读进内存，大库必爆），断点续传由 resume 开关控制——关闭续传只是
         # 不命中旧断点，仍然流式落盘，不再退回 bytes 整包路径。
         out_path = self._new_dump_path(backup_type, guess)
-        info = remote_dump.remote_db_dump_to_file(
-            self.task, ssh_host, "mysql", out_path, comp, extra_args,
-            resume=bool(p.get("resume")))
+        # 2026-11-27 流式直采：远端 mysqldump 直接流到平台，同时切块写入去重池。
+        # 被备份主机零暂存（旧通道先在客户机 /tmp 落完整产物，再增量拉回）。
+        from core import stream_pool as _sp
+        _tee = None
+        if _sp.stream_enabled(extra):
+            _tee, _pname = _sp.pool_tee_for_task(
+                self.task, extra, os.path.basename(out_path), self.logger)
+        # 默认流式直采：客户机零中间产物（客户现场「磁盘小 + 库大」的主因是
+        # 旧默认先在客户机落整份产物）。需要断点续传时设
+        # extra_options.stream_direct=false 回退「远端落盘 + 增量拉回」。
+        _sd = extra.get("stream_direct")
+        _sd_explicit = _sd is not None and str(_sd).strip() != ""
+        _direct = True if not _sd_explicit else (
+            str(_sd).strip().lower() not in ("0", "false", "no", "off"))
+        info = None
+        if _tee is not None or _direct:
+            try:
+                info = remote_dump.remote_db_dump_stream_to_file(
+                    self.task, ssh_host, "mysql", out_path, comp, extra_args,
+                    tee_writer=_tee)
+            except remote_dump.StreamDumpUnsupported as _exc:
+                if _tee is not None:
+                    try:
+                        _tee.abort(_exc)
+                    except Exception:            # noqa: BLE001
+                        pass
+                _tee = None
+                if _sd_explicit:
+                    self.logger.warning("[%s] %s → 本次回退普通通道",
+                                        self.task_name, _exc)
+                else:
+                    self.logger.debug("[%s] %s → 回退普通通道",
+                                      self.task_name, _exc)
+        if info is None:
+            info = remote_dump.remote_db_dump_to_file(
+                self.task, ssh_host, "mysql", out_path, comp, extra_args,
+                resume=bool(p.get("resume")))
         actual = info.get("suffix") or guess
         final_path = info["path"]
         if actual != guess and final_path.endswith(guess):
@@ -1379,6 +1499,23 @@ class MySQLEngine(BackupEngine):
             res.compress_algo = "zstd" if info.get("compressed") else "none"
             if not info.get("compressed") and enable:
                 res.message = (res.message or "") + "（远端未安装 zstd，已降级为不压缩）"
+        # 直采副本透出：调度器据此写 remote_copies，三级复制跳过该池。
+        # 注意：全实例（multi-db-tar）分支的 tee 是在 remote_dump 内部创建的，
+        # 外层的 _tee 已被置 None —— 必须优先取 info["pool_copy"]，否则调度器
+        # 认为「没有直采」→ 三级复制会再整文件搬一趟进池（纯浪费 IO/切块）。
+        _pc = info.get("pool_copy") if isinstance(info, dict) else None
+        if not _pc and _tee is not None:
+            try:
+                _pc = _sp.snapshot_pool_copy(_tee, info.get("sha256") or "")
+            except Exception as _exc2:      # noqa: BLE001
+                self.logger.warning("[%s] 直采副本信息整理失败: %s",
+                                    self.task_name, _exc2)
+                _pc = None
+        if _pc:
+            res.pool_copy = _pc
+            res.message = (res.message or "") + "；已直采入去重池「%s」（新块 %s）" % (
+                _pc.get("target_name") or "",
+                db.human_size(_pc.get("new_bytes") or 0))
         return res
 
     def _backup_logical_local(self, backup_type: BackupType) -> BackupResult:
@@ -1755,7 +1892,15 @@ class MySQLEngine(BackupEngine):
         """
         try:
             from core import parallel_plan
-            return int(parallel_plan.resolve(self.task)["workers"])
+            n = int(parallel_plan.resolve(self.task)["workers"])
+            # 客户端并发上限（client_max_parallel）：并行度越高，客户端
+            # 同时打开的读线程/文件句柄越多，必须有个天花板。
+            try:
+                from core import client_guard as _cgp
+                cap = int(_cgp.current().get("max_parallel") or 2)
+            except Exception:  # noqa: BLE001
+                cap = 2
+            return max(1, min(n, cap))
         except Exception:
             return 1
 
@@ -1986,7 +2131,10 @@ class MySQLEngine(BackupEngine):
         from core.engines.file import _ssh_exec_pipe
         client = remote_dump._connect(ssh_host)
         ts = self._timestamp()
-        rdir = f"/tmp/xb_verify_{ts}"
+        # 远端解包/临时实例目录落任务暂存目录：prepare 后的数据目录与产物同
+        # 大小（GB 级），此前写死 /tmp 会把客户机根分区/tmpfs 撑爆。
+        _vstage = remote_dump.resolve_stage_dir(client, self.task, "mysql_verify")
+        rdir = f"{_vstage}/xb_verify_{ts}"
         rtar = f"{rdir}.tar.gz"
         ltar = f"/tmp/xb_verify_{ts}.tar.gz"
         sock = f"{rdir}.sock"
@@ -2006,6 +2154,16 @@ class MySQLEngine(BackupEngine):
                     "打包 prepare 后数据目录失败：产物仅 %d 字节"
                     "（常见根因：平台磁盘空间不足，请清理后重试）"
                     % (os.path.getsize(ltar) if os.path.isfile(ltar) else -1))
+            # 上传前空间预检（包 + 解包展开 ≈ 2 份，此前没有任何预检，
+            # 客户机空间不足时要等到上传/解包中途才报 gzip 截断，难定位）
+            _vstage, _vwarn = remote_dump.prepare_stage(
+                client, self.task, "mysql_verify", label="MySQL 物理恢复校验",
+                need_bytes=int(os.path.getsize(ltar) * 2.2))
+            rdir = f"{_vstage}/xb_verify_{ts}"
+            rtar = f"{rdir}.tar.gz"
+            sock = f"{rdir}.sock"
+            if _vwarn:
+                logs.append(f"[暂存目录提示] {_vwarn}")
             logs.append(f"[物理恢复] 上传 prepare 后数据目录 "
                         f"({db.human_size(os.path.getsize(ltar))}) 到远端临时校验 ...")
             sftp = client.open_sftp()
@@ -2115,7 +2273,7 @@ class MySQLEngine(BackupEngine):
                         f"|| {{ echo LAND_COUNT_MISMATCH T0=$T0 D1=$D1; exit 49; }}; "
                         f"echo LANDED tables=$D1; rm -f {rdir}/land.sql; ")
                 return (
-                    f"pkill -f \"^{mysqld_r} .*--datadir={rdir}\" 2>/dev/null; "
+                    f"timeout 10 pkill -f \"^{mysqld_r} .*--datadir={rdir}\" 2>/dev/null; "
                     f"rm -rf {rdir}; mkdir -p {rdir} && tar xzf {rtar} -C {rdir} || exit 41; "
                     f"setsid nohup {mysqld_r} --no-defaults "
                     f"{' '.join(xb_args)} "
@@ -2165,7 +2323,7 @@ class MySQLEngine(BackupEngine):
             # best-effort 清理（异常路径兜底强杀临时实例；锚定 mysqld 路径防自杀匹配）
             try:
                 _ssh_exec_pipe(client, remote_dump._wrap_login(
-                    f"pkill -f \"^{mysqld_r} .*--datadir={rdir}\" 2>/dev/null; "
+                    f"timeout 10 pkill -f \"^{mysqld_r} .*--datadir={rdir}\" 2>/dev/null; "
                     f"rm -rf {rdir} {rtar} {sock} {sock}.pid {sock}.err; true"),
                     timeout=60)
             except Exception:

@@ -449,7 +449,7 @@
     } else {
       html += run.map((r) => `<div class="nr-row">
           <span class="rt-dot ok"></span>
-          <span class="nr-name" title="${esc((r.db_type || "") + " " + (r.host || ""))}">${esc(r.name)}</span>
+          <span class="nr-name" title="${esc(((window.__dbTypeNames || {})[r.db_type] || r.db_type || "") + " " + (r.host || ""))}">${esc(r.name)}</span>
           <span class="nr-time text-primary">${esc(_durText(r.elapsed_sec))}</span>
         </div>`).join("");
     }
@@ -473,7 +473,25 @@
     return html;
   }
 
+  // 备份落点安全横幅：容器未挂卷 / 程序目录内且已有产物 → 容器重建即丢备份
+  async function checkStorageSafetyBanner() {
+    const box = $("storageSafetyBanner");
+    if (!box) return;
+    try {
+      const r = await api("GET", "/api/system/storage-safety");
+      const sev = r.severity || "ok";
+      if (sev !== "critical" && sev !== "warning") return;
+      setTxt("storageSafetyText", r.message || "");
+      box.classList.remove("d-none");
+      if (sev === "warning") {
+        box.classList.remove("alert-danger");
+        box.classList.add("alert-warning");
+      }
+    } catch (e) { /* 评估失败不打扰用户 */ }
+  }
+
   async function initDashboard() {
+    checkStorageSafetyBanner();
     const d = await api("GET", "/api/dashboard");
 
     // 顶部 4 卡
@@ -1079,6 +1097,14 @@
             $("t_env_vars").value = ev || "";
           }
         }
+        // LAN-Free（SAN 直连磁带）字段回填
+        if ($("t_backup_transport")) {
+          $("t_backup_transport").value = task.backup_transport || eo.transport || "auto";
+        }
+        if ($("t_san_block_kb")) $("t_san_block_kb").value = eo.san_block_kb || 256;
+        if ($("t_san_verify")) {
+          $("t_san_verify").checked = eo.san_verify === undefined ? true : !!eo.san_verify;
+        }
         toggleCustomBox();
       } catch (e) {
         if ($("t_ssh_host")) $("t_ssh_host").value = "";
@@ -1109,6 +1135,8 @@
     refreshDbPickerVisibility();
     // 不支持物理备份的类型（如 Neo4j）自动禁用「物理备份」下拉项
     refreshBackupModeOptions();
+    // 容器化负载（docker/k8s）切换字段语义与提示（编辑回填时也要生效）
+    refreshContainerFields();
     // 若是编辑任务，加载 schemas/tables 复选
     if (task && task.id && ["mysql", "mariadb", "postgresql", "kingbase", "oracle", "dameng"].includes(task.db_type)) {
       loadPickerFromExtra(task.extra_options);
@@ -1145,9 +1173,36 @@
     if (div) div.style.display = visible ? "" : "none";
   }
 
+  /** 容器化负载（docker/k8s）：字段语义换成「宿主机/管理节点 + 容器名/命名空间」。 */
+  function refreshContainerFields() {
+    const t = $("t_db_type")?.value;
+    const isC = CONTAINER_TYPES.includes(t);
+    const lb = $("t_db_name_label");
+    const nm = $("t_db_name");
+    if (lb) {
+      lb.textContent = (t === "docker" ? T("容器名（逗号分隔多个）")
+        : t === "k8s" ? T("命名空间（逗号分隔多个）") : "数据库 / 实例名");
+    }
+    if (nm) {
+      nm.placeholder = (t === "docker"
+        ? T("容器名，逗号分隔多个；留空 = 该宿主机上全部运行中的容器")
+        : t === "k8s"
+          ? T("命名空间，逗号分隔多个（如 default,prod）")
+          : "留空 = 全实例备份（备份实例内全部业务库；无业务库时自动含系统库）");
+    }
+    const hint = $("t_container_hint");
+    if (hint) hint.style.display = isC ? "" : "none";
+  }
+  window.refreshContainerFields = refreshContainerFields;
+
   // 仅支持逻辑备份的类型（无数据文件级物理通道）。
   // 与后端 core/engines/__init__.py 的 _ENGINE_META_OVERRIDE.backup_modes 保持一致。
-  const LOGICAL_ONLY_TYPES = ["neo4j"];
+  // docker/k8s：容器化负载整体打包（镜像+运行配置+卷/对象），没有「物理/逻辑」之分，
+  // 后端 create_task 会把 backup_mode 归一成 db_type 本身。
+  // san（LAN-Free）同样没有物理/逻辑之分：数据直接写磁带，后端 backup_mode 归一
+  const LOGICAL_ONLY_TYPES = ["neo4j", "docker", "k8s", "san"];
+  // 容器化负载：字段语义与数据库完全不同（宿主机/管理节点 + 容器名/命名空间）
+  const CONTAINER_TYPES = ["docker", "k8s"];
 
   /** 切换数据库类型时预填默认端口（仅新建任务，编辑态不动用户已保存的端口）。 */
   function fillDefaultPort() {
@@ -1180,10 +1235,29 @@
     }
     // SQL Server 双通道文案：物理=SSH+sqlcmd（BACKUP DATABASE，完整对象/
     // 差异/日志）；逻辑=JDBC 拉取（免安装免 SSH，表结构+数据）
+    // 先还原通用文案，避免上次选中 sqlserver/容器 后的定制文案残留
+    const loOpt = Array.prototype.find.call(sel.options, (o) => o.value === "logical");
+    if (loOpt) loOpt.textContent = "逻辑备份 (推荐)";
+    if (phys) phys.textContent = "物理备份";
     if (t === "sqlserver") {
-      const lo = Array.prototype.find.call(sel.options, (o) => o.value === "logical");
-      if (lo) lo.textContent = "逻辑备份（JDBC · 免 SSH）";
+      if (loOpt) loOpt.textContent = "逻辑备份（JDBC · 免 SSH）";
       if (phys) phys.textContent = "物理备份（SSH · 完整对象/差异/日志）";
+    }
+    // 容器化负载：整体打包语义，没有物理/逻辑之分（后端 backup_mode 归一为 db_type）
+    if (CONTAINER_TYPES.includes(t)) {
+      if (loOpt) {
+        loOpt.textContent = (t === "docker"
+          ? T("容器整包（镜像 + 运行配置 + 命名卷）")
+          : T("命名空间整包（资源对象 + PVC 数据）"));
+      }
+      if (phys) phys.textContent = T("物理备份（容器化负载不适用）");
+      if (sel.value === "physical" || sel.value === "hot_copy") sel.value = "logical";
+    }
+    // LAN-Free（SAN 直连磁带）：数据直写磁带，没有逻辑/物理之分
+    if (t === "san") {
+      if (loOpt) loOpt.textContent = T("LAN-Free 直写磁带（全量）");
+      if (phys) phys.textContent = T("物理备份（LAN-Free 不适用）");
+      if (sel.value !== "logical") sel.value = "logical";
     }
     // hot_copy 仅 Oracle 支持非归档应急热备
     const hc = Array.prototype.find.call(sel.options, (o) => o.value === "hot_copy");
@@ -1239,6 +1313,8 @@
     const status = $("t_db_picker_status");
     const body = {
       db_type: ($("t_db_type") || {}).value || "",
+      // 备份通道（与库型正交）：auto / lanfree / lan
+      backup_transport: ($("t_backup_transport") || {}).value || "auto",
       host: ($("t_host") || {}).value || "",
       port: ($("t_port") || {}).value || "",
       username: ($("t_username") || {}).value || "",
@@ -1463,7 +1539,11 @@
       // 数据库类型变化 → 重新渲染「备份文件格式」候选（各库支持的格式不同）
       dbTypeEl.addEventListener("change", () => refreshDumpFormatOptions());
       // 数据库类型变化 → 预填默认端口（Neo4j 7687 等）+ 刷新备份方式可选项
-      dbTypeEl.addEventListener("change", () => { fillDefaultPort(); refreshBackupModeOptions(); });
+      dbTypeEl.addEventListener("change", () => {
+        fillDefaultPort();
+        refreshBackupModeOptions();
+        refreshContainerFields();
+      });
       // 备份方式（逻辑/物理/自定义）变化同样影响格式可选性
       const bmEl = $("t_backup_mode");
       if (bmEl && !bmEl._fmtBound) {
@@ -1732,6 +1812,7 @@
     if ($("t_rman_temp_dir")) $("t_rman_temp_dir").value = "";
     if ($("t_rman_channels")) $("t_rman_channels").value = "";
     if ($("t_engine_parallel")) $("t_engine_parallel").value = "";
+    if ($("t_stream_direct")) $("t_stream_direct").checked = true;
     if ($("t_parallel_pull")) $("t_parallel_pull").checked = false;
     if ($("t_chunk_store")) $("t_chunk_store").checked = false;
     if ($("t_backup_stage_dir")) $("t_backup_stage_dir").value = "";
@@ -1753,6 +1834,13 @@
     if ($("t_rman_temp_dir")) $("t_rman_temp_dir").value = eo.rman_temp_dir || "";
     if ($("t_rman_channels")) $("t_rman_channels").value = eo.rman_channels ? String(eo.rman_channels) : "";
     if ($("t_engine_parallel")) $("t_engine_parallel").value = (eo.engine_parallel !== undefined && eo.engine_parallel !== null && eo.engine_parallel !== "") ? String(eo.engine_parallel) : "";
+    // stream_direct 缺省 true（流式直采默认开）；仅显式 false 时取消勾选
+    if ($("t_stream_direct")) {
+      const _sd = eo.stream_direct;
+      const _sdOff = _sd !== undefined && _sd !== null && _sd !== ""
+        && ["0", "false", "no", "off"].indexOf(String(_sd).trim().toLowerCase()) >= 0;
+      $("t_stream_direct").checked = !_sdOff;
+    }
     if ($("t_parallel_pull")) $("t_parallel_pull").checked = !!eo.parallel_pull;
     if ($("t_chunk_store")) $("t_chunk_store").checked = !!eo.chunk_store_enabled;
     if ($("t_backup_stage_dir")) $("t_backup_stage_dir").value = eo.backup_stage_dir || "";
@@ -1816,6 +1904,9 @@
     const ep = ($("t_engine_parallel") && $("t_engine_parallel").value) || "";
     if (ep !== "") eo.engine_parallel = parseInt(ep, 10);
     else delete eo.engine_parallel;
+    // 流式直采：默认开，取消勾选才写 false（保持老任务 extra 干净）
+    if ($("t_stream_direct") && !$("t_stream_direct").checked) eo.stream_direct = false;
+    else delete eo.stream_direct;
     // P1-5：备份片并行拉回
     if ($("t_parallel_pull") && $("t_parallel_pull").checked) eo.parallel_pull = true;
     else delete eo.parallel_pull;
@@ -1946,7 +2037,9 @@
     const val = (id) => { const el = document.getElementById(id); return el ? String(el.value || "").trim() : ""; };
     const sel = (id) => { const el = document.getElementById(id); return el && el.selectedOptions[0] ? el.selectedOptions[0].textContent.trim() : ""; };
     const dbType = val("t_db_type");
-    const dbNames = { mysql: "MySQL", mariadb: "MariaDB", postgresql: "PostgreSQL", oracle: "Oracle", kingbase: "Kingbase", dameng: "DM 达梦", sqlserver: "SQL Server", redis: "Redis", mongodb: "MongoDB", neo4j: "Neo4j" };
+    // 类型显示名统一走服务端下发的 __dbTypeNames（config.DB_DISPLAY_NAMES），
+    // 避免这里的手写映射漏掉 docker/k8s/san/opengauss 等新类型时显示原始英文键。
+    const dbNames = window.__dbTypeNames || {};
     const btNames = { full: "全量备份", incremental: "增量备份", mixed: "组合（全量+增量）" };
     const bmNames = { logical: "逻辑备份", physical: "物理备份", custom: "自定义脚本", hot_copy: "在线热备（Oracle 非归档应急）" };
     const daysSel = (cbBase, timeId) => {
@@ -2152,9 +2245,19 @@
     // 下钻支持：/tasks?db_type=mysql 只看该类型任务（首页分布下钻）；
     // 常规视图 = 纯数据库任务（文件任务独立在「文件备份」页管理，不混排）。
     const qDbType = new URLSearchParams(location.search).get("db_type");
+    // 容器/K8s 视图复用本页（同一套任务表单与操作），页头标题跟随视图切换，
+    // 否则用户从「容器/K8s备份」菜单进来看到标题还是「数据库备份」。
+    const _ttl = document.querySelector(".page-title");
+    if (_ttl && qDbType && /(^|,)(docker|k8s)(,|$)/.test(qDbType)) {
+      _ttl.removeAttribute("data-i18n");
+      _ttl.textContent = T("容器/K8s备份");
+    }
     // 常规视图 = 纯数据库任务：文件/虚拟机/对象存储/NAS 备份各有独立页面，
     // 一律不混排进「数据库备份」（否则列表里会冒出 NAS、对象存储任务）。
-    const NON_DB_TYPES = "file,vm,object_storage,synology";
+    // 容器化负载（docker/k8s）同样有独立入口（侧栏「容器/K8s备份」），不混进数据库任务
+    // 注意：san（LAN-Free）虽然按 file 配额计量，但任务是在**本页**创建与查看的
+    // （下拉「LAN-Free（SAN 直连磁带）」），所以这里刻意不排除，否则建完就看不见。
+    const NON_DB_TYPES = "file,vm,object_storage,synology,docker,k8s";
     const url = qDbType
       ? "/api/tasks?db_type=" + encodeURIComponent(qDbType)
       : "/api/tasks?db_type_exclude=" + NON_DB_TYPES;
@@ -2642,7 +2745,7 @@
         if (p.retention_count > 0) policy.push(`保留 ${p.retention_count} 份`);
         return `<tr>
           <td>${esc(p.task_name || ("任务 " + p.task_id))}</td>
-          <td>${esc(p.db_type || "-")}</td>
+          <td>${esc((window.__dbTypeNames || {})[p.db_type] || p.db_type || "-")}</td>
           <td class="small">${esc(policy.join(" / ") || "-")}</td>
           <td>${p.total}</td>
           <td><span class="badge bg-danger">${p.clean_count}</span> <span class="text-muted small">保留 ${p.keep}</span></td>
@@ -2753,6 +2856,8 @@
       const dbType = r.db_type || '';
       // PITR 回放按钮仅对 MySQL/MariaDB/PostgreSQL 开放；kingbase/oracle/dameng 本期不支持
       const isMysqlFamily = dbType === 'mysql' || dbType === 'mariadb' || dbType === 'postgresql';
+      // PITR：MySQL/PG 走日志回放；Oracle 走 RMAN RESTORE/RECOVER（时间点或 SCN）
+      const pitrSupported = isMysqlFamily || dbType === 'oracle';
       const actions = r.backup_path ? [
         `<a class="btn btn-sm btn-outline-secondary" href="/api/records/${r.id}/download">下载</a>`,
       ] : [];
@@ -2787,8 +2892,10 @@
         }
       }
       if (actions.length === 0) actions.push('<span class="text-muted">-</span>');
+      if (canRestore && pitrSupported) {
+        actions.push(`<button class="btn btn-sm btn-outline-primary" onclick="openPitrModal(${r.id}, '${dbType}')" title="${dbType === 'oracle' ? 'Oracle PITR：RMAN 恢复到指定时间点或 SCN（含可恢复性校验 dry-run）' : '任意时间点恢复'}">PITR</button>`);
+      }
       if (canRestore && isMysqlFamily) {
-        actions.push(`<button class="btn btn-sm btn-outline-primary" onclick="openPitrModal(${r.id})" title="任意时间点恢复">PITR</button>`);
         actions.push(`<button class="btn btn-sm btn-outline-info" onclick="openObjectModal(${r.id})" title="表级/对象级精准恢复（从备份产物勾选单表直接恢复）">对象</button>`);
       }
       const secBadge = r.quarantined
@@ -3136,8 +3243,23 @@
     return null;
   }
 
-  window.openPitrModal = (id) => {
-    $("pitr_record_id").value = id;
+  window.openPitrModal = (id, dbType) => {
+    const rid = $("pitr_record_id");
+    rid.value = id;
+    rid.dataset.dbType = dbType || "";
+    const isOra = String(dbType || "") === "oracle";
+    // Oracle 专属控件（SCN / 仅校验 / 破坏性确认）按库型显隐
+    document.querySelectorAll("#pitrModal .ora-only").forEach((el) => {
+      el.style.display = isOra ? "" : "none";
+    });
+    if ($("pitr_until_scn")) $("pitr_until_scn").value = "";
+    if ($("pitr_dryrun")) $("pitr_dryrun").checked = true;
+    if ($("pitr_confirm")) $("pitr_confirm").checked = false;
+    if ($("pitrHint")) {
+      $("pitrHint").innerHTML = isOra
+        ? '<small>Oracle PITR：<strong>RMAN RESTORE/RECOVER</strong> 到指定时间点或 SCN。默认勾选「仅校验」= 只执行 <code>RESTORE DATABASE VALIDATE</code>（不停库），用于上线前确认备份与归档链是否足够；取消勾选才会真正回退整库。</small>'
+        : 'PITR 流程：<strong>全量恢复</strong> + 调用 <code>mysqlbinlog</code> replay 到目标时间';
+    }
     $("pitr_target_time").value = new Date().toISOString().slice(0, 16);
     $("pitr_target_host").value = "";
     $("pitr_direct_host").value = ""; $("pitr_direct_port").value = "22";
@@ -3284,6 +3406,28 @@
 
   $("pitrSubmitBtn").onclick = async () => {
     const id = $("pitr_record_id").value;
+    const dbType = String(($("pitr_record_id").dataset || {}).dbType || "");
+    if (dbType === "oracle") {
+      const scn = ($("pitr_until_scn") ? $("pitr_until_scn").value : "").trim();
+      const target_time = $("pitr_target_time").value;
+      const dry = !!($("pitr_dryrun") && $("pitr_dryrun").checked);
+      if (!scn && !target_time) {
+        toast("Oracle PITR 需要「目标时间」或「SCN」至少一个", "warning"); return;
+      }
+      if (!dry && !($("pitr_confirm") && $("pitr_confirm").checked)) {
+        toast("破坏性回退必须勾选「我确认执行破坏性回退」", "warning"); return;
+      }
+      pitrModal.hide();
+      const body = { record_id: Number(id), dry_run: dry, confirm: !dry };
+      if (scn) body.until_scn = Number(scn); else body.target_time = target_time;
+      try {
+        const r = await verifyGate((code) => api("POST", "/api/restores/pitr",
+          code ? Object.assign({}, body, { verify_code: code }) : body));
+        toast(r.message || (r.success ? "PITR 完成" : "PITR 失败"),
+              r.success ? "success" : "danger");
+      } catch (e) { toast("Oracle PITR 失败: " + e.message, "danger"); }
+      return;
+    }
     const target_time = $("pitr_target_time").value;
     if (!target_time) { toast("请选择目标时间", "warning"); return; }
     const target = _resolveTargetHost("pitr");
@@ -3511,7 +3655,7 @@
       return `<tr>
         <td>${pgv.startNo + vi}</td>
         <td><code>${esc(v.name)}</code></td>
-        <td>${esc(v.db_type)}</td>
+        <td>${esc((window.__dbTypeNames || {})[v.db_type] || v.db_type)}</td>
         <td>${v.source_record_id ? ("备份记录 " + v.source_record_id) : '-'}</td>
         <td>${v.port || '-'}</td>
         <td><code class="small">${esc(conn)}</code></td>
@@ -3534,7 +3678,7 @@
 
   window.openVdbSnapshots = function (id, name) {
     vdbSnapId = id;
-    $("vdbSnapLabel").textContent = name || ("#" + id);
+    $("vdbSnapLabel").textContent = name || ("快照 " + id);
     $("vdbSnapName").value = "";
     const m = $("vdbSnapModal");
     if (window.bootstrap && bootstrap.Modal) {
@@ -3582,7 +3726,7 @@
   window.rollbackVdbSnap = async function (vdbId, snapId) {
     const ok = await confirmDialog({
       title: "恢复 VDB 快照",
-      message: "确认把该 VDB 回滚到快照 #" + snapId + "？快照之后的变更将被清除（建议先为当前状态建快照）。",
+      message: "确认把该 VDB 回滚到快照 " + snapId + "？快照之后的变更将被清除（建议先为当前状态建快照）。",
       confirmText: "恢复", danger: true
     });
     if (!ok) return;
@@ -4728,8 +4872,30 @@
     }
   }
 
+  // 流式直采的目标池下拉：只列「内容寻址去重仓库」类型且已启用的存储目标
+  async function _fillDedupPoolSelect() {
+    const sel = $("f_pool_target_id");
+    if (!sel) return;
+    const keep = sel.value;
+    try {
+      const rows = await api("GET", "/api/storage/targets");
+      const list = (rows && (rows.items || rows.data || rows)) || [];
+      const pools = (Array.isArray(list) ? list : []).filter(
+        (t) => String(t.type || "") === "dedup" && String(t.enabled ?? 1) !== "0");
+      sel.innerHTML = '<option value="">自动（第一个已启用的去重池）</option>' +
+        pools.map((t) => `<option value="${esc(String(t.id))}">${esc(t.name || t.id)}</option>`).join("");
+      if (keep) sel.value = keep;
+      if (!pools.length) {
+        sel.innerHTML += '<option value="" disabled>（存储管理里还没有去重池）</option>';
+      }
+    } catch (e) {
+      /* 池列表失败不阻塞建任务：后端会退化为「仅落本地产物」并如实提示 */
+    }
+  }
+
   function _openFileTaskModalInner(task) {
     $("fileTaskForm").reset();
+    _fillDedupPoolSelect();
     if (task) {
       $("fileTaskModalTitle").textContent = "编辑任务";
       $("f_id").value = task.id;
@@ -4746,6 +4912,8 @@
       $("f_exclude_patterns").value = (extra.exclude_patterns || []).join("\n");
       if ($("f_mirror_mode")) $("f_mirror_mode").checked = !!extra.file_mirror;
       if ($("f_source_dedup")) $("f_source_dedup").checked = !!extra.source_dedup;
+      if ($("f_stream_to_pool")) $("f_stream_to_pool").checked = !!extra.stream_to_pool;
+      if ($("f_pool_target_id")) $("f_pool_target_id").value = extra.pool_target_id || "";
       if ($("f_dedup_scope")) $("f_dedup_scope").value = extra.dedup_scope || "global";
       if ($("f_mirror_full_tree")) $("f_mirror_full_tree").checked = !!extra.mirror_full_tree;
       if ($("f_win_hash_verify")) $("f_win_hash_verify").checked = !!extra.win_hash_verify;
@@ -4825,6 +4993,9 @@
       exclude_patterns: $("f_exclude_patterns").value.split("\n").map((s) => s.trim()).filter(Boolean),
       file_mirror: !!($("f_mirror_mode") && $("f_mirror_mode").checked),
       source_dedup: !!($("f_source_dedup") && $("f_source_dedup").checked),
+      // 流式直采：传输过程中边收边切块写入去重池（不落完整中间产物）
+      stream_to_pool: !!($("f_stream_to_pool") && $("f_stream_to_pool").checked),
+      pool_target_id: ($("f_pool_target_id") ? ($("f_pool_target_id").value || "") : ""),
       dedup_scope: ($("f_dedup_scope") ? $("f_dedup_scope").value : "global"),
       mirror_full_tree: !!($("f_mirror_full_tree") && $("f_mirror_full_tree").checked),
       win_hash_verify: !!($("f_win_hash_verify") && $("f_win_hash_verify").checked),
@@ -5636,7 +5807,7 @@
         ? '<span class="badge bg-info">定时</span>'
         : (trig === "manual" ? '<span class="badge bg-secondary">手动</span>' : esc(trig));
       return `<tr><td>${pg.startNo + ri}</td><td>${esc(r.task_name || r.task_id)}</td>
-       <td>${esc(r.db_type || "-")}</td><td>${inspBadge(r.status)}</td>
+       <td>${esc((window.__dbTypeNames || {})[r.db_type] || r.db_type || "-")}</td><td>${inspBadge(r.status)}</td>
        <td class="text-truncate" style="max-width:360px" title="${esc(r.detail || "")}">${esc(r.detail || "")}</td>
        <td>${trigBadge}</td><td>${fmtTime(r.started_at)}</td></tr>`;
     }).join("") ||
@@ -5698,7 +5869,7 @@
     const pg = Pager.slice("deploys", deps);
     $("deployTable").innerHTML = pg.list.map((d, di) =>
       `<tr>
-        <td>${pg.startNo + di}</td><td>${esc(d.name)}</td><td>${esc(d.db_type)}</td>
+        <td>${pg.startNo + di}</td><td>${esc(d.name)}</td><td>${esc((window.__dbTypeNames || {})[d.db_type] || d.db_type || '-')}</td>
         <td>${esc(d.host_display || (d.host_id ? "主机 " + d.host_id : d.direct_host) || '-')}</td>
         <td class="text-truncate" style="max-width:150px" title="${esc(d.base_dir||'')}">${esc(d.base_dir || '-')}</td>
         <td>${d.port || '-'}</td>
@@ -5900,6 +6071,51 @@
       mongodb:  {base:"/usr/local/mongodb",data:"/data/mongodb",port:27017,version:"7.0",
                  mongo_repl:"",mongo_cache:"1",mongo_auth:"1"},
       opengauss:{base:"/opt/gaussdb5",data:"/data/gaussdb5/data/db1",port:26000,version:"6.0.0",
+                 og_os_user:"omm",og_app_user:"gaussadmin",og_init_pwd:"Gauss@123"},
+      // ---- 同族扩展（2026-11-29）：与上面同内核，默认值只是合理起点 ----
+      mariadb:  {base:"/usr/local/mariadb",data:"/data/mariadb",port:3307,version:"10.11",
+                 mysql_charset:"utf8mb4",mysql_max_conn:"200",mysql_buffer:"512",
+                 mysql_server_id:"1",mysql_binlog:"1"},
+      percona:  {base:"/usr/local/percona",data:"/data/percona",port:3308,version:"8.0",
+                 mysql_charset:"utf8mb4",mysql_max_conn:"200",mysql_buffer:"512",
+                 mysql_server_id:"1",mysql_binlog:"1"},
+      tdsql_mysql:{base:"/usr/local/tdsql",data:"/data/tdsql",port:3309,version:"8.0",
+                 mysql_charset:"utf8mb4",mysql_max_conn:"200",mysql_buffer:"512",
+                 mysql_server_id:"1",mysql_binlog:"1"},
+      gbase:    {base:"/opt/gbase",data:"/data/gbase",port:5258,version:"8a",
+                 mysql_charset:"utf8mb4",mysql_max_conn:"200",mysql_buffer:"512",
+                 mysql_server_id:"1",mysql_binlog:"1"},
+      polardb_mysql:{base:"/usr/local/polardb",data:"/data/polardb",port:3310,version:"8.0",
+                 mysql_charset:"utf8mb4",mysql_max_conn:"200",mysql_buffer:"512",
+                 mysql_server_id:"1",mysql_binlog:"1"},
+      hotdb:    {base:"/usr/local/hotdb",data:"/data/hotdb",port:3323,version:"8.0",
+                 mysql_charset:"utf8mb4",mysql_max_conn:"200",mysql_buffer:"512",
+                 mysql_server_id:"1",mysql_binlog:"1"},
+      highgo:   {base:"/opt/highgo",data:"/data/highgo",port:5866,version:"9",
+                 pg_encoding:"UTF8",pg_max_conn:"100",pg_shared_buf:"128MB",
+                 pg_wal:"replica",pg_locale:"zh_CN.UTF-8"},
+      vastbase: {base:"/opt/vastbase",data:"/data/vastbase",port:5432,version:"V2",
+                 pg_encoding:"UTF8",pg_max_conn:"100",pg_shared_buf:"128MB",
+                 pg_wal:"replica",pg_locale:"zh_CN.UTF-8"},
+      uxdb:     {base:"/opt/uxdb",data:"/data/uxdb",port:5432,version:"V6",
+                 pg_encoding:"UTF8",pg_max_conn:"100",pg_shared_buf:"128MB",
+                 pg_wal:"replica",pg_locale:"zh_CN.UTF-8"},
+      antdb:    {base:"/opt/antdb",data:"/data/antdb",port:5432,version:"7",
+                 pg_encoding:"UTF8",pg_max_conn:"100",pg_shared_buf:"128MB",
+                 pg_wal:"replica",pg_locale:"zh_CN.UTF-8"},
+      fusiondb: {base:"/opt/fusiondb",data:"/data/fusiondb",port:5432,version:"9",
+                 pg_encoding:"UTF8",pg_max_conn:"100",pg_shared_buf:"128MB",
+                 pg_wal:"replica",pg_locale:"zh_CN.UTF-8"},
+      sgrbdpg:  {base:"/opt/sgrdb",data:"/data/sgrdb",port:5432,version:"7",
+                 pg_encoding:"UTF8",pg_max_conn:"100",pg_shared_buf:"128MB",
+                 pg_wal:"replica",pg_locale:"zh_CN.UTF-8"},
+      polardb_pg:{base:"/usr/local/polardbpg",data:"/data/polardbpg",port:1921,version:"11",
+                 pg_encoding:"UTF8",pg_max_conn:"100",pg_shared_buf:"128MB",
+                 pg_wal:"replica",pg_locale:"zh_CN.UTF-8"},
+      tdsql_pg: {base:"/usr/local/tdsqlpg",data:"/data/tdsqlpg",port:11345,version:"10",
+                 pg_encoding:"UTF8",pg_max_conn:"100",pg_shared_buf:"128MB",
+                 pg_wal:"replica",pg_locale:"zh_CN.UTF-8"},
+      mogdb:    {base:"/opt/mogdb",data:"/data/mogdb/data/db1",port:26000,version:"5.0",
                  og_os_user:"omm",og_app_user:"gaussadmin",og_init_pwd:"Gauss@123"},
     };
     const d = defs[t] || defs.mysql;
@@ -6446,7 +6662,7 @@
         : (h.health === "yellow" ? "▲" : (h.health === "red" ? "■" : "○"));
       const rpo = (h.rpo_actual_sec === null || h.rpo_actual_sec === undefined)
         ? "RPO 未知" : ("实际 RPO " + rtDur(h.rpo_actual_sec));
-      const label = flag + " " + t.name + "（" + (t.db_type || "file") +
+      const label = flag + " " + t.name + "（" + ((window.__dbTypeNames || {})[t.db_type] || t.db_type || "file") +
         (t.rt_mode ? " · " + t.rt_mode : "") + " · " + rpo + "）";
       groups[rtGroupOf(t)].push(
         '<option value="' + t.id + '">' + esc(label) + "</option>"
@@ -6504,7 +6720,7 @@
       const rpo = (rpoRaw === null || rpoRaw === undefined || rpoRaw === "")
         ? "目标 RPO 未设定" : ("目标 RPO " + rtDur(rpoRaw));
       const addr = t.host ? (t.host + (t.port ? ":" + t.port : "")) : "";
-      const label = t.name + "（" + (t.db_type || "file") +
+      const label = t.name + "（" + ((window.__dbTypeNames || {})[t.db_type] || t.db_type || "file") +
         (addr ? " · " + addr : "") + " · " + rpo + "）";
       groups[rtGroupOf(t)].push(
         '<option value="' + t.id + '">' + esc(label) + "</option>"
@@ -6544,6 +6760,21 @@
       const el = document.getElementById("rtCreateModal");
       if (el && window.bootstrap) RT.createModal = new bootstrap.Modal(el);
     }
+    // 回填该任务已保存的采集通道（extra_options.rt_transport）
+    (function fillTransport() {
+      const el = $("rtCreateTransport");
+      if (!el) return;
+      const sel = $("rtCreateTaskSel");
+      const tid = Number((sel && sel.value) || 0);
+      const picked = (RT.tasks || []).filter(function (t) { return Number(t.id) === tid; })[0];
+      let tp = "auto";
+      try {
+        const eo = picked && picked.extra_options;
+        const obj = typeof eo === "string" ? JSON.parse(eo || "{}") : (eo || {});
+        tp = String((obj && obj.rt_transport) || "auto").toLowerCase();
+      } catch (e) { tp = "auto"; }
+      el.value = (tp === "agent" || tp === "platform") ? tp : "auto";
+    })();
     if (RT.createModal) RT.createModal.show();
   }
 
@@ -6564,6 +6795,9 @@
       rt_mode: $("rtCreateMode").value || "file_polling",
       rt_interval_sec: interval,
     };
+    // 日志采集通道：平台直连 / Agent / 自动（仅 MySQL 系列 binlog 生效）
+    const transportEl = $("rtCreateTransport");
+    if (transportEl && transportEl.value) payload.rt_transport = transportEl.value;
     if (rpo > 0) payload.rt_rpo_target_sec = rpo;
 
     const btn = $("rtCreateSubmitBtn");
@@ -7676,7 +7910,9 @@
     const payload = { source_record_id: Number(src.value), columns, mask_rules, row_count: rowCount };
     try {
       const r = await api("POST", "/api/datamining/export", payload);
-      toast("脱敏导出成功，文件 " + r.id + "（" + r.row_count + " 行）");
+      // 2026-11-29：这条通道产出的是仿真行，必须显式告知，避免被当成真实数据交付
+      toast("脱敏导出成功，文件 " + r.id + "（" + r.row_count + " 行）"
+        + (r.data_source === "simulated" ? "　注意：仿真示例数据，非真实取数" : ""));
       await loadExports();
     } catch (e) { toast("导出失败: " + e.message, "danger"); }
   }
@@ -8301,7 +8537,9 @@
         el.innerHTML = '<i class="bi bi-box-seam me-1"></i>' + window.T("去重：逻辑") + ' ' + BKP.humanSize(s.logical_bytes || 0) +
           ' · ' + window.T("物理") + ' ' + BKP.humanSize(s.physical_bytes || 0) +
           ' <span class="text-success fw-semibold">' + window.T("节省") + ' ' + (s.saved_pct || 0) + '%</span>' +
-          ' <a href="#" class="text-muted ms-1" onclick="dedupGc(' + tid + ');return false;" title="' + window.T("压实回收孤儿块（快照已删除的块）") + '">' + window.T("压实") + '</a>';
+          ' <a href="#" class="text-muted ms-1" onclick="dedupGc(' + tid + ');return false;" title="' + window.T("压实回收孤儿块（快照已删除的块）") + '">' + window.T("压实") + '</a>' +
+          ' <a href="#" class="text-muted ms-1" onclick="dedupVerify(' + tid + ');return false;" title="' + window.T("仓库自检：块可达性 + 快照引用 + 逐块 SHA-256 内容校验") + '">' + window.T("自检") + '</a>' +
+          ' <a href="#" class="text-muted ms-1" onclick="dedupReplicate(' + tid + ');return false;" title="' + window.T("块级复制到另一个去重池：只传缺失块且不重新压缩") + '">' + window.T("块级复制") + '</a>';
       }).catch(function () { el.innerHTML = ""; });
     });
   }
@@ -8313,6 +8551,53 @@
       toast(window.T("压实完成：回收") + " " + (r.orphan_chunks || 0) + " " + window.T("块") + " / " + window.T("释放") + " " + BKP.humanSize(r.freed_bytes || 0), "success");
       if (window.__refreshStorage) window.__refreshStorage();
     } catch (e) { toast(window.T("压实失败") + ": " + e.message, "danger"); }
+  };
+
+  window.dedupVerify = async function (tid) {
+    try {
+      toast(window.T("仓库自检中（逐块校验，大库需要时间）…"), "info");
+      const d = await api("POST", "/api/storage/targets/" + tid + "/dedup-verify", { deep: true });
+      const r = d.result || {};
+      if (r.ok) {
+        toast(window.T("自检通过：") + (r.checked_chunks || 0) + " " + window.T("块 /") + " " +
+              (r.snapshots || 0) + " " + window.T("个快照均完好"), "success");
+      } else {
+        const first = (r.issues || [{}])[0] || {};
+        toast(window.T("自检发现") + " " + (r.issues || []).length + " " + window.T("项问题，首个：") +
+              (first.type || "-"), "danger");
+      }
+    } catch (e) { toast(window.T("自检失败") + ": " + e.message, "danger"); }
+  };
+
+  window.dedupReplicate = async function (tid) {
+    try {
+      const d = await api("GET", "/api/storage/targets");
+      const all = d.items || d.targets || d.data || [];
+      const peers = all.filter(function (t) {
+        return String(t.type || "").toLowerCase() === "dedup" && String(t.id) !== String(tid);
+      });
+      if (!peers.length) {
+        toast(window.T("没有其它去重池可作为复制目标（需先新建一个 dedup 类型存储池）"), "warning");
+        return;
+      }
+      let peerId = peers[0].id;
+      if (peers.length > 1) {
+        const lines = peers.map(function (p, i) { return (i + 1) + ". " + p.name + "（" + p.id + "）"; }).join("\n");
+        const ans = prompt(window.T("块级复制到哪个去重池？（输入编号）") + "\n" + lines,
+                           window.T("1"));
+        if (!ans) return;
+        const idx = parseInt(ans, 10) - 1;
+        if (!peers[idx]) { toast(window.T("编号无效"), "warning"); return; }
+        peerId = peers[idx].id;
+      }
+      toast(window.T("块级复制中（只传目标缺失块，不重压缩）…"), "info");
+      const r2 = await api("POST", "/api/storage/targets/" + tid + "/dedup-replicate", { target_id: peerId });
+      const x = r2.result || {};
+      toast(window.T("块级复制完成：传输") + " " + (x.chunks_transferred || 0) + " " + window.T("块") +
+            " / " + BKP.humanSize(x.bytes_transferred || 0) + window.T("，跳过（目标已有）") + " " +
+            (x.chunks_skipped || 0) + " " + window.T("块"), "success");
+      if (window.__refreshStorage) window.__refreshStorage();
+    } catch (e) { toast(window.T("块级复制失败") + ": " + e.message, "danger"); }
   };
 
   function updateTierOverview(targets) {
@@ -9012,48 +9297,144 @@
       location.href = "/records?policy_id=" + id;
     };
 
+    // ---- 绑定任务：覆盖平台全部备份类型（数据库/文件/对象存储/容器/虚拟机/OS） ----
+    // 这些类型任务没有「逻辑/物理」之分，策略只下发调度与保留（后端按库型能力过滤）
+    let bindTasks = [];
+    let bindChecked = new Set();
+    const BIND_TYPE_CN = {
+      mysql: "MySQL", mariadb: "MariaDB", oracle: "Oracle", postgresql: "PostgreSQL",
+      kingbase: "人大金仓", opengauss: "openGauss", panwei: "磐维", highgo: "瀚高",
+      uxdb: "优炫", dameng: "达梦", sqlserver: "SQL Server", redis: "Redis",
+      mongodb: "MongoDB", neo4j: "Neo4j", tidb: "TiDB", oceanbase: "OceanBase",
+      file: "文件备份", synology: "群晖 NAS", object_storage: "对象存储",
+      docker: "Docker", k8s: "Kubernetes", vm: "虚拟机", os: "操作系统",
+    };
+    const BIND_CATEGORIES = [
+      { key: "obj", label: "对象存储 / 容器", types: ["object_storage", "docker", "k8s"] },
+      { key: "file", label: "文件/NAS", types: ["file", "synology"] },
+      { key: "vm", label: "虚拟机 / 操作系统", types: ["vm", "os"] },
+      { key: "db", label: "数据库", types: [
+        "mysql", "mariadb", "oracle", "postgresql", "kingbase", "opengauss",
+        "panwei", "highgo", "uxdb", "dameng", "sqlserver", "redis", "mongodb",
+        "neo4j", "tidb", "oceanbase"] },
+    ];
+    function bindCategory(dbType) {
+      const t = String(dbType || "").toLowerCase();
+      for (const c of BIND_CATEGORIES) if (c.types.indexOf(t) >= 0) return c;
+      return { key: "other", label: "其它类型", types: [] };
+    }
+
+    window.renderBindList = function () {
+      const flt = ($("bindTypeFilter") || {}).value || "";
+      const tbody = $("bindTable");
+      if (!tbody) return;
+      const rows = bindTasks.filter(function (t) {
+        return !flt || String(t.db_type || "").toLowerCase() === flt;
+      });
+      if (!rows.length) {
+        tbody.innerHTML = '<tr><td colspan="4" class="text-muted text-center">' +
+          esc(flt ? "该类型下暂无备份任务" : "暂无备份任务") + "</td></tr>";
+      } else {
+        // 按类别分组渲染：数据库 / 文件 / 对象存储·容器 / 虚拟机·OS / 其它
+        const groups = {};
+        rows.forEach(function (t) {
+          const c = bindCategory(t.db_type);
+          (groups[c.key] = groups[c.key] || { label: c.label, items: [] }).items.push(t);
+        });
+        const order = ["obj", "file", "vm", "db", "other"];
+        tbody.innerHTML = order.filter(function (k) { return groups[k]; }).map(function (k) {
+          const g = groups[k];
+          const head = '<tr class="table-light"><td colspan="4" class="small fw-semibold">' +
+            esc(g.label) + '（' + g.items.length + '）</td></tr>';
+          const body = g.items.map(function (t) {
+            const checked = bindChecked.has(Number(t.id)) ? "checked" : "";
+            const cur = t.policy_id
+              ? (t.policy_id === bindPolicyId ? '<span class="badge badge-ok">本策略</span>'
+                                              : '<span class="badge bg-secondary">其他</span>')
+              : '<span class="text-muted">未绑定</span>';
+            const cn = BIND_TYPE_CN[String(t.db_type || "").toLowerCase()] || t.db_type;
+            return '<tr>' +
+              '<td><input class="form-check-input bind-check" type="checkbox" value="' + t.id +
+              '" ' + checked + ' onchange="onBindCheck(this)"></td>' +
+              '<td>' + esc(t.name) + '</td>' +
+              '<td><span class="badge bg-info">' + esc(cn) + '</span></td>' +
+              '<td>' + cur + '</td>' +
+            '</tr>';
+          }).join("");
+          return head + body;
+        }).join("");
+      }
+      const stats = $("bindStats");
+      if (stats) {
+        const cats = {};
+        bindTasks.forEach(function (t) {
+          const c = bindCategory(t.db_type).key;
+          cats[c] = (cats[c] || 0) + 1;
+        });
+        stats.textContent = "共 " + bindTasks.length + " 个任务可绑定（已勾选 " +
+          bindChecked.size + " 个）：对象存储/容器 " + (cats.obj || 0) +
+          " · 文件/NAS " + (cats.file || 0) + " · 虚拟机/OS " + (cats.vm || 0) +
+          " · 数据库 " + (cats.db || 0) + (cats.other ? " · 其它 " + cats.other : "");
+      }
+    };
+
+    window.onBindCheck = function (cb) {
+      const id = Number(cb.value);
+      if (cb.checked) bindChecked.add(id); else bindChecked.delete(id);
+      const stats = $("bindStats");
+      if (stats) {
+        const tail = stats.textContent.replace(/已勾选 \d+ 个/, "已勾选 " + bindChecked.size + " 个");
+        stats.textContent = tail;
+      }
+    };
+
     window.openBindModal = async function (id) {
       bindPolicyId = id;
       const [policy, tasks] = await Promise.all([
         api("GET", "/api/policy/" + id),
-        api("GET", "/api/tasks"),
+        api("GET", "/api/tasks?limit=1000"),
       ]);
-      const boundIds = new Set((policy.bound_tasks || []).map(function (t) { return t.id; }));
-      $("bindHint").textContent = "勾选要绑定到「" + policy.name + "」的备份任务：";
-      const tbody = $("bindTable");
-      if (!tasks || !tasks.length) {
-        tbody.innerHTML = '<tr><td colspan="4" class="text-muted text-center">暂无备份任务</td></tr>';
-      } else {
-        tbody.innerHTML = tasks.map(function (t) {
-          const checked = boundIds.has(t.id) ? "checked" : "";
-          const cur = t.policy_id
-            ? (t.policy_id === id ? '<span class="badge badge-ok">本策略</span>'
-                                  : '<span class="badge bg-secondary">其他</span>')
-            : '<span class="text-muted">未绑定</span>';
-          return '<tr>' +
-            '<td><input class="form-check-input bind-check" type="checkbox" value="' + t.id + '" ' + checked + '></td>' +
-            '<td>' + esc(t.name) + '</td>' +
-            '<td><span class="badge bg-info">' + esc(t.db_type) + '</span></td>' +
-            '<td>' + cur + '</td>' +
-          '</tr>';
-        }).join("");
+      const boundIds = new Set((policy.bound_tasks || []).map(function (t) { return Number(t.id); }));
+      bindTasks = tasks || [];
+      bindChecked = new Set(boundIds);
+      $("bindHint").textContent = "勾选要绑定到「" + policy.name +
+        "」的备份任务（数据库 / 文件 / 对象存储 / 容器 / 虚拟机 / 操作系统 全部类型）：";
+      // 类型筛选下拉：按实际存在的类型填充，带中文名与数量
+      const sel = $("bindTypeFilter");
+      if (sel) {
+        const counts = {};
+        bindTasks.forEach(function (t) {
+          const k = String(t.db_type || "").toLowerCase();
+          counts[k] = (counts[k] || 0) + 1;
+        });
+        const keys = Object.keys(counts).sort(function (a, b) { return counts[b] - counts[a]; });
+        sel.innerHTML = '<option value="">全部备份类型（' + bindTasks.length + '）</option>' +
+          keys.map(function (k) {
+            return '<option value="' + esc(k) + '">' +
+              esc((BIND_TYPE_CN[k] || k) + "（" + counts[k] + "）") + "</option>";
+          }).join("");
       }
+      window.renderBindList();
       $("bindSelectAll").checked = false;
       bindModalInst.show();
     };
 
     window.toggleBindAll = function (checked) {
-      document.querySelectorAll(".bind-check").forEach(function (cb) { cb.checked = checked; });
+      const flt = ($("bindTypeFilter") || {}).value || "";
+      bindTasks.forEach(function (t) {
+        if (!flt || String(t.db_type || "").toLowerCase() === flt) {
+          const id = Number(t.id);
+          if (checked) bindChecked.add(id); else bindChecked.delete(id);
+        }
+      });
+      window.renderBindList();
     };
 
     window.saveBind = async function () {
-      const checked = [];
-      document.querySelectorAll(".bind-check").forEach(function (cb) {
-        if (cb.checked) checked.push(Number(cb.value));
-      });
+      const checked = Array.from(bindChecked);
       try {
         const policy = await api("GET", "/api/policy/" + bindPolicyId);
-        const prevBound = new Set((policy.bound_tasks || []).map(function (t) { return t.id; }));
+        const prevBound = new Set((policy.bound_tasks || []).map(function (t) { return Number(t.id); }));
         const checkedSet = new Set(checked);
         const toUnbind = [];
         prevBound.forEach(function (id) { if (!checkedSet.has(id)) toUnbind.push(id); });
@@ -9663,7 +10044,7 @@
     } catch (e) { window.BKP.toast("读取克隆详情失败: " + e.message, "danger"); return; }
     if (!c) { window.BKP.toast("未找到克隆请求", "danger"); return; }
     const rows = [
-      ['克隆编号', '#' + c.id],
+      ['克隆编号', c.id],
       ['状态', c.status + (c.vdb_status ? '（实例 ' + c.vdb_status + '）' : '')],
       ['源备份记录', (c.task_name || '-') + (c.source_record_id ? '（记录 ' + c.source_record_id + '）' : '')],
       ['源库类型', c.source_db_type || '-'],
@@ -9743,7 +10124,14 @@
               '<i class="bi bi-camera"></i> 快照</button>');
           }
           if (c.source_record_id) {
-            actions.push('<a class="btn btn-sm btn-outline-primary" href="/restore?record_id=' + c.source_record_id + '" title="从源备份产物发起数据恢复">去恢复</a>');
+            // 2026-11-29：此前只有一个「去恢复」链接，用户找不到"恢复/异机恢复"入口。
+            // 现在直接在本页完成：选目标主机（纳管主机或手工填异机）+ 目标库。
+            actions.push('<button class="btn btn-sm btn-outline-primary" onclick="restoreCloneToHost(' +
+              c.id + ',' + JSON.stringify(c.source_db_type || '') + ',' +
+              JSON.stringify(c.target_env || '') + ')" title="把该克隆对应的备份数据恢复到目标主机（支持异机）/目标库">' +
+              '<i class="bi bi-box-arrow-in-right"></i> 恢复到异机</button>');
+            actions.push('<a class="btn btn-sm btn-outline-secondary" href="/restore?record_id=' +
+              c.source_record_id + '" title="打开恢复向导（可做表级/时点等高级恢复）">恢复向导</a>');
           }
           actions.push('<button class="btn btn-sm btn-outline-secondary" onclick="openCloneDetail(' + c.id + ')" title="克隆件详情：数据量口径、来源链路、有效期与空间占用">' +
             '<i class="bi bi-info-circle"></i> 详情</button>');
@@ -9812,11 +10200,31 @@
     window.takeoverCheck = async function (id) {
       try {
         const res = await api("POST", "/api/clone/" + id + "/takeover-check");
-        const items = (res.checks || []).map(c =>
-          (c.pass ? "✓ " : "✗ ") + c.message).join("\n");
-        toast((res.ok ? "接管检查通过：" : "接管检查未通过：") + (res.summary || ""),
-          res.ok ? "success" : "warning");
-        if (items) console.log("接管检查明细 " + id + "\n" + items);
+        const checks = res.checks || [];
+        const rowsHtml = checks.map(function (c) {
+          return '<div class="d-flex gap-2 align-items-start mb-1">' +
+            (c.pass ? '<span class="text-success fw-bold">✓</span>'
+                    : '<span class="text-danger fw-bold">✗</span>') +
+            '<span class="small">' + esc(c.message || '') + '</span></div>';
+        }).join('') || '<div class="text-muted small">后端未返回检查项</div>';
+        const m = document.createElement("div");
+        m.className = "modal fade";
+        m.innerHTML =
+          '<div class="modal-dialog modal-dialog-centered"><div class="modal-content">' +
+          '<div class="modal-header py-2"><h6 class="modal-title">' +
+          '<i class="bi bi-lightning-charge me-1"></i>应急接管检查（克隆 ' + id + '）</h6>' +
+          '<button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>' +
+          '<div class="modal-body">' +
+          '<div class="alert ' + (res.ok ? 'alert-success' : 'alert-warning') +
+          ' py-2 small mb-3">' + esc(res.summary || (res.ok ? '具备接管条件' : '尚未具备接管条件')) +
+          '</div>' + rowsHtml +
+          '<div class="form-text mt-2">通过 = 克隆库可承载业务「读」流量；写流量切换需应用侧改连接串/域名。</div>' +
+          '</div><div class="modal-footer py-1">' +
+          '<button class="btn btn-sm btn-secondary" data-bs-dismiss="modal">关闭</button>' +
+          '</div></div></div>';
+        document.body.appendChild(m);
+        bootstrap.Modal.getOrCreateInstance(m).show();
+        m.addEventListener('hidden.bs.modal', function () { m.remove(); });
       } catch (e) { toast(e.message, "danger"); }
       await loadClones();
     };
@@ -9827,6 +10235,96 @@
         await loadClones();
       } catch (e) { toast(e.message, "danger"); }
     };
+    /** 恢复到异机：克隆对应的备份数据 → 目标主机/目标库（后台执行） */
+    window.restoreCloneToHost = async function (id, dbType, defaultTag) {
+      let hosts = [];
+      try { hosts = await api("GET", "/api/hosts") || []; } catch (e) { hosts = []; }
+      const defaultDb = ((defaultTag || "clone_" + id) + "_restore").replace(/[^\w\-]/g, "_");
+      const hostOpts = ['<option value="">— 手工填写异机（下方）—</option>']
+        .concat((hosts || []).map(function (h) {
+          return '<option value="' + esc(h.id) + '">' + esc(h.host_key ||
+            (h.username + "@" + (h.hostname || h.host))) + "</option>";
+        })).join("");
+      const m = document.createElement("div");
+      m.className = "modal fade";
+      m.innerHTML =
+        '<div class="modal-dialog modal-dialog-centered modal-lg"><div class="modal-content">' +
+        '<div class="modal-header py-2"><h6 class="modal-title">' +
+        '<i class="bi bi-box-arrow-in-right me-1"></i>恢复到目标主机（克隆 ' + id + '）</h6>' +
+        '<button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>' +
+        '<div class="modal-body">' +
+        '<div class="alert alert-info py-2 small">克隆是隔离副本（用于验证/查询）；本操作把它对应的' +
+        '备份数据<b>正式恢复到目标库</b>，可落到其它主机。恢复在后台执行，结果见「恢复记录」。</div>' +
+        '<div class="row g-2">' +
+        '<div class="col-md-6"><label class="form-label">纳管主机</label>' +
+        '<select class="form-select" id="crHostId">' + hostOpts + '</select></div>' +
+        '<div class="col-md-3"><label class="form-label">异机地址</label>' +
+        '<input class="form-control" id="crHost" placeholder="192.168.220.171"></div>' +
+        '<div class="col-md-3"><label class="form-label">端口</label>' +
+        '<input class="form-control" id="crPort" type="number" placeholder="默认"></div>' +
+        '<div class="col-md-4"><label class="form-label">目标库 <span class="text-danger">*</span></label>' +
+        '<input class="form-control" id="crDb" value="' + esc(defaultDb) + '"></div>' +
+        '<div class="col-md-4"><label class="form-label">主机用户名</label>' +
+        '<input class="form-control" id="crUser" placeholder="root"></div>' +
+        '<div class="col-md-4"><label class="form-label">主机密码</label>' +
+        '<input class="form-control" id="crPass" type="password" autocomplete="off"></div>' +
+        '<div class="col-md-6"><label class="form-label">覆盖策略</label>' +
+        '<select class="form-select" id="crOverwrite">' +
+        '<option value="always">覆盖（always）</option>' +
+        '<option value="if_newer">较新才覆盖（if_newer）</option>' +
+        '<option value="never">已存在则跳过（never）</option></select></div>' +
+        '<div class="col-md-6"><label class="form-label">仅部分表（可选，逗号分隔）</label>' +
+        '<input class="form-control" id="crTables" placeholder="t1,t2"></div>' +
+        '</div>' +
+        '<div class="form-check mt-3"><input class="form-check-input" type="checkbox" id="crSameDb">' +
+        '<label class="form-check-label small" for="crSameDb">目标库留空＝原位覆盖源库（危险，需勾选）</label></div>' +
+        '<div id="crMsg" class="small mt-2"></div>' +
+        '</div>' +
+        '<div class="modal-footer py-1">' +
+        '<button class="btn btn-sm btn-secondary" data-bs-dismiss="modal">取消</button>' +
+        '<button class="btn btn-sm btn-primary" id="crSubmit">' +
+        '<i class="bi bi-play-fill"></i> 开始恢复</button>' +
+        '</div></div></div>';
+      document.body.appendChild(m);
+      bootstrap.Modal.getOrCreateInstance(m).show();
+      m.addEventListener("hidden.bs.modal", function () { m.remove(); });
+      const btn = m.querySelector("#crSubmit");
+      btn.addEventListener("click", async function () {
+        const hostId = m.querySelector("#crHostId").value;
+        const body = {
+          target_host_id: hostId ? Number(hostId) : null,
+          target_host: (m.querySelector("#crHost").value || "").trim() || null,
+          target_port: Number(m.querySelector("#crPort").value) || null,
+          target_db: (m.querySelector("#crDb").value || "").trim(),
+          target_host_user: (m.querySelector("#crUser").value || "").trim() || null,
+          target_host_password: m.querySelector("#crPass").value || null,
+          overwrite: m.querySelector("#crOverwrite").value,
+          tables: (m.querySelector("#crTables").value || "").trim() || null,
+          confirm_same_db: !!m.querySelector("#crSameDb").checked
+        };
+        if (!body.target_host_id && !body.target_host) {
+          m.querySelector("#crMsg").innerHTML = '<span class="text-danger">请选择纳管主机，或填写异机地址</span>';
+          return;
+        }
+        if (!body.target_db && !body.confirm_same_db) {
+          m.querySelector("#crMsg").innerHTML = '<span class="text-danger">请填写目标库；若确要原位覆盖源库请勾选下方确认</span>';
+          return;
+        }
+        btn.disabled = true;
+        try {
+          const r = await api("POST", "/api/clone/" + id + "/restore-to-host", body);
+          m.querySelector("#crMsg").innerHTML = '<span class="text-success">' +
+            esc(r.message || "已提交") + ' <a href="' + esc(r.restore_url || "/restore-records") +
+            '">查看恢复记录</a></span>';
+          toast(r.message || "已提交恢复", "success");
+        } catch (e) {
+          m.querySelector("#crMsg").innerHTML = '<span class="text-danger">' + esc(e.message) + '</span>';
+        } finally {
+          btn.disabled = false;
+        }
+      });
+    };
+
     window.destroyClone = async function (id) {
       const ok = await confirmDialog({ title: "销毁克隆", message: "确认销毁该克隆实例？VDB 将被释放。", confirmText: "销毁", danger: true });
       if (!ok) return;
@@ -9850,7 +10348,7 @@
     }
     window.openSnapModal = async function (id) {
       snapCloneId = id;
-      $("snapCloneLabel").textContent = "克隆 #" + id;
+      $("snapCloneLabel").textContent = "克隆 " + id;
       const _n = $("snapName"); if (_n) _n.value = "";
       if (!snapModalInst) snapModalInst = new bootstrap.Modal($("snapModal"));
       snapModalInst.show();
@@ -9893,7 +10391,7 @@
       } catch (e) { toast(e.message, "danger"); }
     };
     window.rollbackVdbSnap = async function (cloneId, snapId) {
-      const ok = await confirmDialog({ title: "恢复 VDB 快照", message: "确认把该 VDB 数据恢复到快照 #" + snapId + "？快照之后的变更将被清除（可先创建当前状态的新快照）。", confirmText: "恢复", danger: true });
+      const ok = await confirmDialog({ title: "恢复 VDB 快照", message: "确认把该 VDB 数据恢复到快照 " + snapId + "？快照之后的变更将被清除（可先创建当前状态的新快照）。", confirmText: "恢复", danger: true });
       if (!ok) return;
       try {
         const r = await verifyGate((code) =>
@@ -9911,7 +10409,7 @@
       } catch (e) { toast(e.message, "danger"); }
     };
     window.deleteVdbSnap = async function (cloneId, snapId) {
-      const ok = await confirmDialog({ title: "删除快照", message: "确认删除快照 #" + snapId + "？该快照点将不可再用于恢复（产物文件保留审计）。", confirmText: "删除", danger: true });
+      const ok = await confirmDialog({ title: "删除快照", message: "确认删除快照 " + snapId + "？该快照点将不可再用于恢复（产物文件保留审计）。", confirmText: "删除", danger: true });
       if (!ok) return;
       try {
         await api("DELETE", "/api/clone/" + cloneId + "/snapshots/" + snapId);
@@ -9936,7 +10434,7 @@
           $("c_source_search").value = hit.label;
           updateCloneHint(hit.dbt);
         } else {
-          toast("备份记录 #" + prefillId + " 不存在或不可克隆", "warning");
+          toast("备份记录 " + prefillId + " 不存在或不可克隆", "warning");
         }
       }
       const _pf = $("c_preflight");
@@ -10025,6 +10523,8 @@
     if (_qRec > 0) await window.openCloneModal(_qRec);
 
     await loadClones();
+    // 2026-11-27 合并：克隆库（VDB）列表并入本页，原「克隆库」菜单已移除
+    await initVdb();
   }
 
   // ======================= 容灾链路 HA（Phase 3 / T10） =======================
@@ -11134,6 +11634,7 @@
     link_degraded: "链路劣化",
     drill_overdue: "演练超期",
     rpo_breach: "RPO 突破",
+    inspection_fail: "巡检异常",
   };
 
   function levelBadgeEl(level) {
@@ -11172,10 +11673,11 @@
       return '<tr><td colspan="8" class="text-muted text-center">无任务级明细</td></tr>';
     }
     return details.map(function (t) {
-      const err = t.last_error ? String(t.last_error) : "";
+      const err = t.last_error ? String(t.last_error)
+        : (t.detail ? String(t.detail) : "");   // 巡检指标的任务明细用 detail 字段
       return '<tr>' +
         '<td><strong>' + esc(t.task_name || ("任务 " + numOrDash(t.task_id))) + '</strong></td>' +
-        '<td><span class="badge bg-secondary">' + esc(t.db_type || "-") + '</span></td>' +
+        '<td><span class="badge bg-secondary">' + esc(t.db_type_display || (window.__dbTypeNames || {})[t.db_type] || t.db_type || "-") + '</span></td>' +
         '<td>' + numOrDash(t.fail_7d) + '</td>' +
         '<td>' + numOrDash(t.fail_30d) + '</td>' +
         '<td>' + (t.last_fail_at ? fmtTime(t.last_fail_at) : "-") + '</td>' +
@@ -11933,7 +12435,11 @@
       tasks: () => (typeof loadTasks === "function" ? loadTasks() : null),
       records: () => (typeof loadRecords === "function" ? loadRecords() : null),
       restore_records: () => (typeof loadRestores === "function" ? loadRestores() : null),
-      clone: () => (window.loadClones ? window.loadClones() : null),
+      // 克隆服务页已合并克隆库（VDB）列表：一次刷新两个表
+      clone: () => {
+        if (window.loadClones) window.loadClones();
+        if (window.loadVdbs) window.loadVdbs();
+      },
       vdb: () => (window.loadVdbs ? window.loadVdbs() : null),
       drills: () => (window.loadDrills ? window.loadDrills() : null),
       file_backup: () => (typeof loadFileTasks === "function" ? loadFileTasks() : null),

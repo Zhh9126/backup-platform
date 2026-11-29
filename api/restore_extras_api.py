@@ -5,7 +5,7 @@ import re
 from datetime import datetime, timedelta
 from flask import request, jsonify
 
-from auth import login_required
+from auth import login_required, verify_code_gate
 from core import models, restore_extras, db
 from . import api_bp
 
@@ -20,8 +20,10 @@ def restore_pitr():
     data = request.get_json(force=True, silent=True) or {}
     record_id = data.get("record_id")
     target_time = data.get("target_time")
-    if not record_id or not target_time:
-        return jsonify({"error": "record_id 和 target_time 必填"}), 400
+    until_scn = data.get("until_scn")
+    dry_run = bool(data.get("dry_run"))
+    if not record_id or (not target_time and not until_scn):
+        return jsonify({"error": "record_id 必填；target_time 与 until_scn 至少给一个"}), 400
     rec = models.get_record(record_id)
     if not rec:
         return jsonify({"error": "备份记录不存在"}), 404
@@ -49,6 +51,41 @@ def restore_pitr():
             "binlog_file": rec.get("binlog_file"),
             "binlog_pos": rec.get("binlog_pos"),
         }
+    if rec.get("db_type") == "oracle":
+        # Oracle PITR：RMAN RESTORE/RECOVER 到「时间点」或「SCN」（鼎甲招牌能力）。
+        # - dry_run=true：只做可恢复性校验（RMAN VALIDATE），不停库、不改库，
+        #   用于上线前证明到该时点/SCN 的备份片与归档链完整；
+        # - 真恢复是破坏性操作：高危验证码闸 + 显式 confirm。
+        import config as _cfg
+        from core import remote_dump as _rd
+        from core.engines import get_engine as _get_engine
+        # 必须是 RMAN 物理产物（目录型产物或 .bkp），逻辑 dmp 不能做 PITR
+        _bp = rec.get("backup_path") or ""
+        if not (os.path.isdir(_bp) or _bp.endswith(".bkp")):
+            return jsonify({"error": (
+                "Oracle PITR 必须基于 RMAN 物理备份（.bkp/产物目录），"
+                "当前记录不是物理备份：%s" % os.path.basename(_bp))}), 400
+        if not dry_run:
+            gate = verify_code_gate(data)
+            if gate:
+                return jsonify(gate[0]), gate[1]
+            if not data.get("confirm"):
+                return jsonify({"error": (
+                    "Oracle PITR 会把整库回退到指定时点/SCN 并 OPEN RESETLOGS"
+                    "（incarnation 变更），必须显式传 confirm=true")}), 400
+        _task = models.get_task(rec["task_id"], include_secret=True)
+        eng = _get_engine("oracle", _task, _cfg.BACKUP_ROOT)
+        _ssh = _rd.resolve_ssh_host(_task)
+        _res = eng.rman_pitr_remote(
+            target_time="" if until_scn else target_time,
+            confirm=bool(data.get("confirm")),
+            ssh_host=_ssh,
+            until_scn=int(until_scn or 0),
+            dry_run=dry_run)
+        return jsonify({"success": bool(_res.success),
+                        "message": _res.message,
+                        "dry_run": dry_run,
+                        "stdout": (_res.stdout or "")[-4000:]})
     if rec.get("db_type") == "mysql":
         # PITR 需要 data_dir
         target["binlog_dir"] = data.get("binlog_dir") or "/var/lib/mysql"

@@ -189,7 +189,7 @@ def build_runbook(run: dict, link: dict = None) -> dict:
         "name": "播报失败诊断",
         "params": {
             "title": "容灾切换失败",
-            "message": ("作业 #%s（%s）%s。诊断：%s"
+            "message": ("作业 %s（%s）%s。诊断：%s"
                         % (run_id, link_name or "-",
                            {"failover": "切换", "failback": "回切"}.get(direction, direction),
                            ana.get("diagnosis") or "-")),
@@ -223,8 +223,8 @@ def build_runbook(run: dict, link: dict = None) -> dict:
             })
             warnings.append("「%s」需人工处理，平台当前无对应自动能力。" % label)
 
-    name = "处置剧本 #%s %s %s" % (run_id, link_name or "", direction)
-    desc = ("由切换作业 #%s 的补偿建议自动生成（卡在「%s」）。"
+    name = "处置剧本 %s %s %s" % (run_id, link_name or "", direction)
+    desc = ("由切换作业 %s 的补偿建议自动生成（卡在「%s」）。"
             "请逐步骤核对后执行；带审批闸的步骤需人工放行。"
             % (run_id, ana.get("failed_step") or "-"))
     return {

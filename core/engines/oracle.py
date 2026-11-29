@@ -235,9 +235,20 @@ class OracleEngine(BackupEngine):
         return [str(x).strip().upper() for x in raw if str(x).strip()]
 
     def _hot_copy_dirs(self) -> tuple:
-        """返回 (备份目录, 时间戳)。备份目录取 extra.backup_dir，缺省 /tmp/hotcopy。"""
+        """返回 (备份目录, 时间戳)。
+
+        备份目录优先 extra.backup_dir；缺省不再写死 /tmp/hotcopy，而是任务暂存
+        目录下的 hotcopy 子目录（热备产物=数据文件整库大小，客户机 /tmp 常是
+        tmpfs 或根分区，容易被撑爆；用户可用 backup_stage_dir 指到独立挂载点）。
+        """
         ts = self._timestamp()
-        bdir = ((self.extra or {}).get("backup_dir") or "/tmp/hotcopy").rstrip("/")
+        bdir = ((self.extra or {}).get("backup_dir") or "").strip().rstrip("/")
+        if not bdir:
+            try:
+                from core import remote_dump
+                bdir = remote_dump.task_stage_dir(self.task).rstrip("/") + "/hotcopy"
+            except Exception:  # noqa: BLE001 - 兜底不影响热备能力
+                bdir = "/tmp/hotcopy"
         return bdir, ts
 
     def _backup_hot_copy_remote(self, ssh_host, backup_type: BackupType) -> BackupResult:
@@ -247,9 +258,34 @@ class OracleEngine(BackupEngine):
         import shlex as _shlex
         bdir, ts = self._hot_copy_dirs()
         tss = self._hot_copy_tablespaces()
-        work = f"{bdir}/hotcopy_{ts}"
+        # 临时文件名在 try 之前确定：finally 的清理必须能引用到它们。
+        # （此前在 try 内定义 + 用列表推导里调 locals() 取值——推导式有自己的
+        #   作用域，取不到外层变量，导致 /tmp/hc_*_end.sql 永久残留）
+        sqlfile = "/tmp/hc_%s.sql" % ts
+        endfile = "/tmp/hc_%s_end.sql" % ts
+        shfile = "/tmp/hc_%s.sh" % ts
         client = remote_dump._connect(ssh_host)
         try:
+            # 无显式 backup_dir 时重算一次：走 resolve_stage_dir（tmpfs 规避），
+            # 否则全库热备会写进客户机 /tmp（常是 1.5G tmpfs）。
+            if not str((self.extra or {}).get("backup_dir") or "").strip():
+                try:
+                    bdir = remote_dump.resolve_stage_dir(
+                        client, self.task, "oracle_hot_copy").rstrip("/") + "/hotcopy"
+                except Exception:  # noqa: BLE001
+                    pass
+            work = f"{bdir}/hotcopy_{ts}"
+            # 备份目录必须**由 root 建好并 chown 给数据库 OS 用户**：脚本是
+            # `su - oracle` 跑的，root 建的 755 暂存目录下 oracle mkdir 会失败
+            # （暂存目录现在会被 resolve_stage_dir 提前创建）。
+            try:
+                _ssh_exec_pipe(client, remote_dump._wrap_login(
+                    "mkdir -p %s && chown %s %s"
+                    % (_shlex.quote(bdir),
+                       _shlex.quote(self._resolve_check_user()),
+                       _shlex.quote(bdir))), timeout=60)
+            except Exception:  # noqa: BLE001 - 失败让脚本自己暴露真实错误
+                pass
             sftp = client.open_sftp()
             sql = ["SET PAGESIZE 0 FEEDBACK OFF HEADING OFF VERIFY OFF LINESIZE 400"]
             if tss:
@@ -265,8 +301,6 @@ class OracleEngine(BackupEngine):
             endsql = "SET PAGESIZE 0 FEEDBACK OFF\n" + (
                 "".join("ALTER TABLESPACE " + t + " END BACKUP;\n" for t in tss)
                 if tss else "ALTER DATABASE END BACKUP;\n") + "EXIT;\n"
-            sqlfile, endfile, shfile = ("/tmp/hc_%s.sql" % ts, "/tmp/hc_%s_end.sql" % ts,
-                                        "/tmp/hc_%s.sh" % ts)
             try:
                 with sftp.open(sqlfile, "w") as f:
                     f.write("\n".join(sql))
@@ -292,8 +326,18 @@ class OracleEngine(BackupEngine):
                     "ls -la \"$W\" > \"$W/manifest.txt\" 2>&1 || true\n"
                     "sqlplus -s '/ as sysdba' @" + _shlex.quote(endfile) +
                     " > /tmp/hc_" + ts + "_end.log 2>&1\n"
+                    # 输出目标（2026-11-28）：
+                    #   HC_STREAM=1（默认）→ `tar -czf -` 直出 stdout，客户端
+                    #     只保留一份 work 数据文件，不再多一份整包（旧实现
+                    #     cp 一份 + tar 一份 = 2 倍峰值）；
+                    #     状态行必须走 stderr，否则会混进 tar 字节流。
+                    #   HC_STREAM=0 → 落文件走断点续传通道（大库/抖动网络可回退）。
+                    'if [ "${HC_STREAM:-1}" = "1" ]; then\n'
+                    "  echo HOTCOPY_OK files=$n stream=1 >&2\n"
+                    "  exec tar -czf - -C " + _shlex.quote(bdir) + " hotcopy_" + ts + "\n"
+                    "fi\n"
                     "tar czf " + _shlex.quote(work + ".tar.gz") + " -C " +
-                    _shlex.quote(bdir) + " hotcopy_" + ts + " 2>/dev/null\n"
+                    _shlex.quote(bdir) + " hotcopy_" + ts + " 2>/dev/null || exit 6\n"
                     "echo HOTCOPY_OK files=$n size=$(du -b " +
                     _shlex.quote(work + ".tar.gz") + " | cut -f1)\n")
                 with sftp.open(shfile, "w") as f:
@@ -307,40 +351,94 @@ class OracleEngine(BackupEngine):
                     sftp.close()
                 except Exception:
                     pass
-            shell = remote_dump._wrap_login(
-                "su - " + self._resolve_check_user() + " -c " +
-                _shlex.quote("bash " + shfile))
-            out, err, rc = _ssh_exec_pipe(client, shell, timeout=7200)
-            text = out.decode("utf-8", "replace") if isinstance(out, bytes) else (out or "")
-            if "HOTCOPY_OK" not in text:
-                # 兜底 END BACKUP（防悬挂在备份模式拖垮 redo）
+            _os_user = self._resolve_check_user()
+            # 默认流式（客户端零第二份整包）；显式 hot_copy_stream=false 时
+            # 回退「远端落 tar.gz + 断点续传拉回」通道（大库/抖动网络可续传）。
+            _hv = (self._parse_extra() or {}).get("hot_copy_stream", True)
+            _stream = str(_hv).strip().lower() not in ("0", "false", "no", "off")
+            local_path = os.path.join(
+                self.storage_root,
+                "hotcopy_%s_%s.tar.gz" % ((self.task.get("db_name") or "orcl"), ts))
+
+            def _end_backup_safe():
+                """兜底 END BACKUP（防悬挂在备份模式持续放大 redo）。"""
                 try:
                     _ssh_exec_pipe(client, remote_dump._wrap_login(
-                        "su - " + self._resolve_check_user() + " -c " +
+                        "su - " + _os_user + " -c " +
                         _shlex.quote("sqlplus -s '/ as sysdba' @" + endfile)),
                         timeout=60)
-                except Exception:
+                except Exception:  # noqa: BLE001
                     pass
-                return BackupResult(
-                    success=False, status=BackupStatus.FAILED,
-                    message=("在线热备失败（远端 rc=%s）：%s" % (rc, (text or err)[-400:])))
-            n_files, size = 0, 0
-            for line in text.splitlines():
-                if line.startswith("HOTCOPY_OK"):
-                    for tok in line.split():
-                        if tok.startswith("files="):
-                            n_files = int(tok.split("=")[1])
-                        if tok.startswith("size="):
-                            size = int(tok.split("=")[1])
+
+            n_files, size, final = 0, 0, local_path
+            if _stream:
+                # 流式：stdout 是 tar 字节流，HOTCOPY_OK 在 stderr —— 因此文件数
+                # 从本地产物 tar 里数（流式遍历，不解压内容，不占内存）。
+                _run = remote_dump._wrap_login(
+                    "su - " + _os_user + " -c " +
+                    _shlex.quote("HC_STREAM=1 bash " + shfile))
+                try:
+                    _res = remote_dump.stream_cmd_to_file(
+                        client, _run, local_path, task=self.task,
+                        label="oracle_hot_copy", db_type="oracle",
+                        host_key=(ssh_host or {}).get("host_key", ""),
+                        allow_rc=(0, 1), min_size=1024)
+                    size = int(_res.get("size") or 0)
+                    final = _res.get("path") or local_path
+                except Exception as _se:  # noqa: BLE001
+                    _end_backup_safe()
+                    return BackupResult(
+                        success=False, status=BackupStatus.FAILED,
+                        message=("在线热备流式传输失败：%s（如需断点续传，可在任务"
+                                 "高级选项把 hot_copy_stream 设为 false）"
+                                 % str(_se)[:400]))
+                try:
+                    import tarfile as _tf
+                    with _tf.open(final, "r|gz") as _t:
+                        for _m in _t:
+                            if _m.isfile():
+                                n_files += 1
+                    n_files = max(n_files - 1, 0)      # 扣掉 manifest.txt
+                except Exception:  # noqa: BLE001 - 计数失败不影响产物可用性
+                    n_files = 0
+            else:
+                shell = remote_dump._wrap_login(
+                    "su - " + _os_user + " -c " +
+                    _shlex.quote("HC_STREAM=0 bash " + shfile))
+                out, err, rc = _ssh_exec_pipe(client, shell, timeout=7200)
+                text = out.decode("utf-8", "replace") if isinstance(out, bytes) else (out or "")
+                if "HOTCOPY_OK" not in text:
+                    _end_backup_safe()
+                    return BackupResult(
+                        success=False, status=BackupStatus.FAILED,
+                        message=("在线热备失败（远端 rc=%s）：%s"
+                                 % (rc, (text or err)[-400:])))
+                for line in text.splitlines():
+                    if line.startswith("HOTCOPY_OK"):
+                        for tok in line.split():
+                            if tok.startswith("files="):
+                                n_files = int(tok.split("=")[1])
+                            if tok.startswith("size="):
+                                size = int(tok.split("=")[1])
+                pulled = remote_dump.pull_artifact_streaming(
+                    client, work + ".tar.gz", local_path, task=self.task,
+                    db_type="oracle", label="oracle_hot_copy")
+                final = (pulled or {}).get("path") or local_path
+                # 与流式分支统一口径：文件数一律按产物内实际成员数报，
+                # 不用脚本里的 files=$n（含控制文件/spfile，两模式对不上）。
+                try:
+                    import tarfile as _tf2
+                    _n2 = 0
+                    with _tf2.open(final, "r|gz") as _t2:
+                        for _m2 in _t2:
+                            if _m2.isfile():
+                                _n2 += 1
+                    n_files = max(_n2 - 1, 0)      # 扣掉 manifest.txt
+                except Exception:  # noqa: BLE001
+                    pass
             if size <= 0:
                 return BackupResult(success=False, status=BackupStatus.FAILED,
                                     message="在线热备产物为空（远端打包异常）")
-            local_path = os.path.join(self.storage_root,
-                                      "hotcopy_%s_%s.tar.gz" % ((self.task.get("db_name") or "orcl"), ts))
-            pulled = remote_dump.sftp_pull_resumable(
-                client, work + ".tar.gz", local_path, task=self.task,
-                db_type="oracle", label="oracle_hot_copy")
-            final = (pulled or {}).get("path") or local_path
             return BackupResult(
                 success=True, status=BackupStatus.SUCCESS,
                 backup_path=os.path.abspath(final),
@@ -350,6 +448,16 @@ class OracleEngine(BackupEngine):
                          % (n_files, ",".join(tss) if tss else "全库",
                             os.path.getsize(os.path.abspath(final)) // 1024)))
         finally:
+            # 远端零残留：work 数据文件副本（整库）、tar.gz、sql/sh 脚本与
+            # list/log 必须清掉——否则每跑一次热备就在客户机永久占一份整库。
+            try:
+                _victims = [work, work + ".tar.gz", sqlfile, endfile, shfile,
+                            "/tmp/hc_%s.list" % ts, "/tmp/hc_%s_end.log" % ts]
+                _ssh_exec_pipe(client, remote_dump._wrap_login(
+                    "rm -rf " + " ".join(_shlex.quote(str(p)) for p in _victims)),
+                    timeout=60)
+            except Exception:  # noqa: BLE001 - 清理失败不影响产物
+                pass
             try:
                 client.close()
             except Exception:
@@ -1237,10 +1345,13 @@ class OracleEngine(BackupEngine):
         )
 
     # ---- P1-5 单任务多通道并行 ----
-    _RMAN_MAX_CHANNELS = 8
+    # 通道上限对齐业界（鼎甲 1-255）：RMAN 本身支持很多通道，真正的天花板是
+    # 源库 IO/CPU 与客户端资源（见 client_guard.max_parallel）。这里放到 32，
+    # 既够用又避免一条 BACKUP 把生产库打满。
+    _RMAN_MAX_CHANNELS = 32
 
     def _rman_channels(self) -> int:
-        """任务级 RMAN 通道数（extra_options.rman_channels，1-8；<=1 返回 0=单连接）。"""
+        """任务级 RMAN 通道数（extra_options.rman_channels，1-32；<=1 返回 0=单连接）。"""
         try:
             n = int((self._parse_extra() or {}).get("rman_channels") or 0)
         except (TypeError, ValueError):
@@ -1254,7 +1365,7 @@ class OracleEngine(BackupEngine):
                          channels: int = 0) -> str:
         """组装 RMAN RUN 块。channels>1 时显式 ALLOCATE/RELEASE 多通道，
         单条 BACKUP 语句由 RMAN 自动分片到各通道（FORMAT %U 保证片名唯一）。"""
-        nch = max(0, min(int(channels or 0), 8))
+        nch = max(0, min(int(channels or 0), 32))
         alloc = rel = ""
         if nch > 1:
             alloc = "".join(
@@ -1282,18 +1393,35 @@ class OracleEngine(BackupEngine):
         out_dir = self._output_dir()
         os.makedirs(out_dir, exist_ok=True)
         script = os.path.join(out_dir, f"rman_{ts}.cmd")
-        fmt_db = os.path.join(out_dir, f"ora_bkp_{ts}_%U.bkp")
-        fmt_arch = os.path.join(out_dir, f"ora_bkp_{ts}_arch_%U.bkp")
+        # 层级语义（2026-11-28 修正）：增量=真 L1（仅变更块），差异= L1；
+        # 无 L0 基备时「增量」自动先建 L0（RMAN 硬要求），并在消息里说明。
+        _has_l0 = False
+        if backup_type in (BackupType.INCREMENTAL, BackupType.DIFFERENTIAL):
+            try:
+                import glob as _glob0
+                _has_l0 = bool(_glob0.glob(os.path.join(
+                    out_dir, "ora_bkp_t*_l0_*.bkp")))
+            except Exception:  # noqa: BLE001
+                _has_l0 = False
+        _lvl_note = ""
         if backup_type == BackupType.INCREMENTAL:
-            db_line = (
-                f"  BACKUP AS COMPRESSED BACKUPSET INCREMENTAL LEVEL 0 DATABASE "
-                f"FORMAT '{fmt_db}';")
+            _lvl = 1 if _has_l0 else 0
+            _lvl_note = ("（RMAN LEVEL 1 增量：仅变更块）" if _has_l0 else
+                         "（尚无 L0 基备 → 本次先建 LEVEL 0 基备，下次增量为 L1）")
         elif backup_type == BackupType.DIFFERENTIAL:
-            db_line = (
-                f"  BACKUP AS COMPRESSED BACKUPSET INCREMENTAL LEVEL 1 DATABASE "
-                f"FORMAT '{fmt_db}';")
+            _lvl = 1
+            _lvl_note = "（RMAN LEVEL 1 差异增量，需已有 L0/全量基备）"
         else:
+            _lvl = None
+        _tag = ("l%d" % _lvl) if _lvl is not None else "full"
+        fmt_db = os.path.join(out_dir, f"ora_bkp_{ts}_{_tag}_%U.bkp")
+        fmt_arch = os.path.join(out_dir, f"ora_bkp_{ts}_arch_%U.bkp")
+        if _lvl is None:
             db_line = f"  BACKUP AS COMPRESSED BACKUPSET DATABASE FORMAT '{fmt_db}';"
+        else:
+            db_line = (
+                f"  BACKUP AS COMPRESSED BACKUPSET INCREMENTAL LEVEL {_lvl} "
+                f"DATABASE FORMAT '{fmt_db}';")
         arch_line = (
             f"  BACKUP AS COMPRESSED BACKUPSET ARCHIVELOG ALL NOT BACKED UP 1 TIMES "
             f"FORMAT '{fmt_arch}';")
@@ -1306,13 +1434,14 @@ class OracleEngine(BackupEngine):
         if ret["returncode"] != 0:
             return BackupResult(success=False, status=BackupStatus.FAILED,
                                 message=f"RMAN 物理备份失败: {ret.get('stderr','')[:500]}")
-        lvl = ("RMAN LEVEL 1 差异增量" if backup_type == BackupType.DIFFERENTIAL
-               else "RMAN LEVEL 0 增量基备" if backup_type == BackupType.INCREMENTAL
+        lvl = ("增量" if backup_type == BackupType.INCREMENTAL
+               else "差异增量" if backup_type == BackupType.DIFFERENTIAL
                else "全量")
         return BackupResult(success=True, status=BackupStatus.SUCCESS,
                             backup_path=out_dir, duration_sec=dur,
                             stdout=ret.get("stdout", ""),
-                            message=f"Oracle 物理备份({lvl})成功(本机)")
+                            message=(f"Oracle 物理备份({lvl})成功(本机)"
+                                     + _lvl_note))
 
     def _backup_physical_remote(self, ssh_host: dict, backup_type) -> BackupResult:
         """物理备份：通过 SSH 在远端 Oracle 服务器以 oracle 用户执行 RMAN，
@@ -1344,24 +1473,41 @@ class OracleEngine(BackupEngine):
         remote_cmd_file = f"{remote_dir}/rman_t{tid}.cmd"
 
         # 1) 组装 RMAN 脚本（注意：rman target / @file 已建立连接，脚本内不要再 connect）
-        # 类型语义（如实）：
-        #   INCREMENTAL  → RMAN LEVEL 0 增量基备（0 级=全量基础，供 L1 增量链挂接）
-        #   DIFFERENTIAL → RMAN LEVEL 1 差异增量（仅备份上次基备以来变更块，
-        #                  首次使用前必须已有 L0/全量基备，恢复链 RMAN 自动装配）
+        # 类型语义（2026-11-28 修正，对齐业界与鼎甲）：
+        #   INCREMENTAL  → 真 LEVEL 1（只备份上次 L0/全量以来的变更块）。
+        #                  若平台侧还没有该任务的 L0 基备，则本次先建 LEVEL 0 并说明；
+        #   DIFFERENTIAL → LEVEL 1 差异增量（同上，需已有基备）；
+        #   FULL         → 常规 BACKUP DATABASE。
+        # 文件名带 l0/l1/full 标记，便于链识别、恢复校验与清理保护。
+        _has_l0 = False
+        if backup_type in (BackupType.INCREMENTAL, BackupType.DIFFERENTIAL):
+            # 以平台侧产物为准（远端备份片拉回后已清理，零残留）
+            try:
+                import glob as _glob1
+                _has_l0 = bool(_glob1.glob(os.path.join(
+                    self._output_dir(), "ora_bkp_t*_l0_*.bkp")))
+            except Exception:  # noqa: BLE001
+                _has_l0 = False
         _rman_level_note = ""
         if backup_type == BackupType.INCREMENTAL:
-            db_line = (
-                f"  BACKUP AS COMPRESSED BACKUPSET INCREMENTAL LEVEL 0 DATABASE "
-                f"FORMAT '{remote_dir}/{bkp_prefix}%U.bkp';")
+            _lvl = 1 if _has_l0 else 0
+            _rman_level_note = (
+                "（RMAN LEVEL 1 增量：仅变更块）" if _has_l0 else
+                "（尚无 L0 基备 → 本次先建 LEVEL 0 基备，下次增量为 L1）")
         elif backup_type == BackupType.DIFFERENTIAL:
-            db_line = (
-                f"  BACKUP AS COMPRESSED BACKUPSET INCREMENTAL LEVEL 1 DATABASE "
-                f"FORMAT '{remote_dir}/{bkp_prefix}%U.bkp';")
+            _lvl = 1
             _rman_level_note = "（RMAN LEVEL 1 差异增量，需已有 L0/全量基备）"
         else:
+            _lvl = None
+        _tag = ("l%d" % _lvl) if _lvl is not None else "full"
+        if _lvl is None:
             db_line = (
                 f"  BACKUP AS COMPRESSED BACKUPSET DATABASE "
-                f"FORMAT '{remote_dir}/{bkp_prefix}%U.bkp';")
+                f"FORMAT '{remote_dir}/{bkp_prefix}{_tag}_%U.bkp';")
+        else:
+            db_line = (
+                f"  BACKUP AS COMPRESSED BACKUPSET INCREMENTAL LEVEL {_lvl} DATABASE "
+                f"FORMAT '{remote_dir}/{bkp_prefix}{_tag}_%U.bkp';")
         arch_line = (
             f"  BACKUP AS COMPRESSED BACKUPSET ARCHIVELOG ALL NOT BACKED UP 1 TIMES "
             f"FORMAT '{remote_dir}/{bkp_prefix}arch_%U.bkp';")
@@ -1565,7 +1711,7 @@ class OracleEngine(BackupEngine):
                 for fname in names:
                     remote_path = f"{remote_dir}/{fname}"
                     local_path = os.path.join(out_dir, fname)
-                    res = remote_dump.sftp_pull_resumable(
+                    res = remote_dump.pull_artifact_streaming(
                         client, remote_path, local_path, task=self.task, key=fname,
                         db_type=f"{self.db_type}_rman",
                         host_key=ssh_host.get("host_key", ""),
@@ -1819,7 +1965,7 @@ class OracleEngine(BackupEngine):
             out_dir = self._output_dir()
             os.makedirs(out_dir, exist_ok=True)
             # 断点续传拉回 dmp（中断后从已传字节继续，不重跑导出）
-            res = remote_dump.sftp_pull_resumable(
+            res = remote_dump.pull_artifact_streaming(
                 client, remote_dmp, os.path.join(out_dir, f"{ts}.dmp"),
                 task=self.task, key="expdp.dmp", db_type=f"{self.db_type}_dmp",
                 host_key=ssh_host.get("host_key", ""), has_rc=False,
@@ -1827,7 +1973,7 @@ class OracleEngine(BackupEngine):
             local_dmp = res["path"]
             local_log = os.path.join(out_dir, f"{ts}.log")
             try:
-                remote_dump.sftp_pull_resumable(
+                remote_dump.pull_artifact_streaming(
                     client, remote_log, local_log, task=self.task,
                     key="expdp.log", db_type=f"{self.db_type}_dmp",
                     host_key=ssh_host.get("host_key", ""), has_rc=False,
@@ -1975,6 +2121,12 @@ class OracleEngine(BackupEngine):
             sftp = client.open_sftp()
             with sftp.open("/tmp/platform_remap_user.sql", "w") as f:
                 f.write(sql)
+            # 该脚本由 root 经 SFTP 写入、由 oracle 用户 sqlplus 执行：
+            # 不放开读权限会「静默建用户失败」，随后 impdp 报 ORA-39083+ORA-01918
+            try:
+                sftp.chmod("/tmp/platform_remap_user.sql", 0o644)
+            except Exception:
+                pass
             shell = remote_dump._wrap_login(
                 f"su - {self._resolve_check_user(target_host_info)} -c "
                 f"{shlex.quote('sqlplus -s / as sysdba @/tmp/platform_remap_user.sql')}")
@@ -2064,6 +2216,18 @@ class OracleEngine(BackupEngine):
                     label="impdp dmp 推送")
                 self.logger.info("[%s] dmp 已推回远端: %s (%s)", self.task_name,
                                  remote_dmp, db.human_size(os.path.getsize(local_dmp)))
+                # SFTP 由 root 写入，落地属主是 root:root(600)；impdp 以 oracle
+                # 用户执行必然 ORA-31640/ORA-27041 Permission denied（2026-11-29
+                # 171 真机实测）。因此推送完成后必须把产物交给 DB OS 用户。
+                try:
+                    from core.engines.file import _ssh_exec_pipe as _sep_own
+                    _own = self._resolve_check_user(target_host_info)
+                    _sep_own(client, remote_dump._wrap_login(
+                        f"chown {_own}:oinstall {shlex.quote(remote_dmp)} 2>/dev/null; "
+                        f"chmod 640 {shlex.quote(remote_dmp)}"), timeout=30)
+                except Exception as _e:
+                    self.logger.warning("[%s] dmp 属主修正失败（impdp 可能报权限）: %s",
+                                        self.task_name, _e)
 
                 # 2) 远端 impdp（oracle 用户执行，走本机 127.0.0.1 监听）
                 impdp_bin = self._resolve_oracle_tool(client, "impdp")
@@ -2570,8 +2734,9 @@ exit;
                      "请在数据库服务器上（Oracle 用户）执行该脚本，"
                      "或在「实时备份/PITR」中通过平台 SSH 通道下发"))
 
-    def rman_pitr_remote(self, target_time: str, confirm: bool = False,
-                         ssh_host: dict = None) -> BackupResult:
+    def rman_pitr_remote(self, target_time: str = "", confirm: bool = False,
+                         ssh_host: dict = None, until_scn: int = 0,
+                         dry_run: bool = False, latest: bool = False) -> BackupResult:
         """RMAN 时间点恢复（PITR）——平台 SSH 通道真实执行。
 
         破坏性操作：SHUTDOWN → RESTORE/RECOVER → OPEN RESETLOGS 会把目标库
@@ -2590,14 +2755,28 @@ exit;
         from core import remote_dump
         from core.engines.file import _ssh_exec_pipe
 
-        if not target_time:
+        # 目标点：时间点（TIME）或 SCN，二选一（SCN 优先）。鼎甲白皮书把
+        # 「按 SCN 精确恢复」列为招牌能力，这里对齐。
+        _scn = 0
+        try:
+            _scn = int(str(until_scn or 0).strip() or 0)
+        except Exception:  # noqa: BLE001
             return BackupResult(success=False, status=BackupStatus.FAILED,
-                                message="必须提供 target_time（YYYY-MM-DD HH24:MI:SS）")
-        if not re.match(r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$",
-                        str(target_time).strip()):
+                                message="until_scn 必须是正整数（SCN）")
+        if _scn < 0:
+            return BackupResult(success=False, status=BackupStatus.FAILED,
+                                message="until_scn 必须是正整数（SCN）")
+        if not _scn and not target_time and not latest:
+            return BackupResult(
+                success=False, status=BackupStatus.FAILED,
+                message="必须提供 target_time（YYYY-MM-DD HH24:MI:SS）、until_scn，"
+                        "或显式 latest=True（恢复到最新可用归档，用于应急回迁）")
+        if not _scn and not re.match(r"^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$",
+                                     str(target_time).strip()):
             return BackupResult(success=False, status=BackupStatus.FAILED,
                                 message="target_time 格式必须为 YYYY-MM-DD HH24:MI:SS")
-        if not confirm:
+        # dry_run（可恢复性校验）不改库，不需要破坏性确认
+        if not confirm and not dry_run:
             return BackupResult(
                 success=False, status=BackupStatus.FAILED,
                 message=("PITR 为破坏性操作（RESTORE+RECOVER+OPEN RESETLOGS 将把"
@@ -2622,8 +2801,11 @@ exit;
                             "HEADING OFF\n" + sql_text + "\nEXIT;\n")
             finally:
                 sftp.close()
-            shell = (f"su - {check_user} -c "
-                     f"{shlex.quote('sqlplus -s /nolog @' + sqlfile)}")
+            # -L + stdin 重定向 + timeout：sqlplus 停在交互（口令/续行）时会
+            # 一直等输入，SSH 侧表现为「已收 0 字节挂到超时」（171/129 实测）。
+            _inner = ("timeout %d sqlplus -s -L /nolog @%s </dev/null"
+                      % (max(int(timeout) - 30, 60), sqlfile))
+            shell = f"su - {check_user} -c {shlex.quote(_inner)}"
             out, err, rc = _ssh_exec_pipe(
                 client, remote_dump._wrap_login(shell), timeout=timeout)
             txt = out.decode("utf-8", "replace") if isinstance(out, bytes) \
@@ -2709,6 +2891,44 @@ exit;
                     message=f"源库非 ARCHIVELOG 模式，无法 PITR（log_mode 输出: "
                             f"{pre.strip()[:60]}）")
 
+            safe_t = str(target_time or "").strip()
+            if _scn:
+                until_clause = "  SET UNTIL SCN %d;" % _scn
+                target_desc = "SCN %d" % _scn
+            elif safe_t:
+                until_clause = ("  SET UNTIL TIME "
+                                "\"TO_DATE('%s','YYYY-MM-DD HH24:MI:SS')\";" % safe_t)
+                target_desc = safe_t
+            else:
+                # latest：不设 UNTIL，RESTORE+RECOVER 追到最新可用归档
+                # （应急回迁 Live Recovery 的语义：把能拿到的日志全部应用）
+                until_clause = ""
+                target_desc = "最新可用归档（latest）"
+
+            # 2') dry_run：只做可恢复性校验（RMAN VALIDATE）——不停库、不回退，
+            # 用于上线前证明「到该时点/SCN 的备份片与归档链齐全」。
+            if dry_run:
+                script = ("RUN {\n" + until_clause + "\n"
+                          "  RESTORE DATABASE VALIDATE;\n}\nexit;\n")
+                self.logger.info("[%s] PITR dry_run: VALIDATE 到 %s",
+                                 self.task_name, target_desc)
+                _o, _e, _rc = rman_run(script, timeout=3600)
+                _txt = (_o.decode("utf-8", "replace")
+                        if isinstance(_o, bytes) else str(_o or ""))
+                _err_line = has_ora_error(_txt)
+                _ok = (int(_rc or 0) == 0 and not _err_line)
+                return BackupResult(
+                    success=_ok,
+                    status=(BackupStatus.SUCCESS if _ok
+                            else BackupStatus.FAILED),
+                    message=(
+                        "PITR 可恢复性校验通过：到 %s 的备份片与归档链完整"
+                        "（dry_run，数据库未改动）" % target_desc if _ok else
+                        "PITR 可恢复性校验未通过：%s；日志尾部: %s"
+                        % (_err_line or ("rc=%s" % _rc), _txt[-400:])),
+                    stdout=_txt[-2000:],
+                )
+
             # 2) 停库到 MOUNT
             self.logger.info("[%s] PITR: SHUTDOWN IMMEDIATE + STARTUP MOUNT",
                              self.task_name)
@@ -2721,19 +2941,17 @@ exit;
                                     message=f"停库/加载阶段失败: {err_line}")
 
             # 3) RMAN RESTORE + RECOVER + OPEN RESETLOGS
-            safe_t = str(target_time).strip()
             rman_script = (
                 # 不写 connect target /：命令行已 `rman target /`，脚本内重复
                 # connect 会报 RMAN-06167 "already connected"（实测命中）
-                "RUN {\n"
-                f"  SET UNTIL TIME \"TO_DATE('{safe_t}','YYYY-MM-DD HH24:MI:SS')\";\n"
+                "RUN {\n" + until_clause + "\n"
                 "  RESTORE DATABASE;\n"
                 "  RECOVER DATABASE;\n"
                 "}\n"
                 "ALTER DATABASE OPEN RESETLOGS;\n"
                 "exit;\n")
             self.logger.info("[%s] PITR: RESTORE/RECOVER 到 %s …",
-                             self.task_name, safe_t)
+                             self.task_name, target_desc)
             out, err, rc = rman_run(rman_script)
             rman_txt = out.decode("utf-8", "replace") if isinstance(out, bytes) \
                 else str(out or "")
@@ -2760,7 +2978,7 @@ exit;
                 success=opened,
                 status=(BackupStatus.SUCCESS if opened
                         else BackupStatus.FAILED),
-                message=(f"Oracle PITR 完成：已恢复至 {safe_t} 并 OPEN RESETLOGS"
+                message=(f"Oracle PITR 完成：已恢复至 {target_desc} 并 OPEN RESETLOGS"
                          f"（实例状态: {'OPEN' if opened else st.strip()[:30]}）；"
                          "incarnate 已变化，请立即做一次全量备份"),
                 stdout=rman_txt[-2000:],
@@ -2768,6 +2986,82 @@ exit;
         except Exception as e:
             return BackupResult(success=False, status=BackupStatus.FAILED,
                                 message=f"PITR 执行异常: {e}")
+        finally:
+            # 远端零残留：本方法在 /tmp 下写 sqlplus 脚本与 rman 命令文件，
+            # 成功/失败/异常都必须清掉（2026-11-28 实测残留 pitr_*.sql/.rman）。
+            try:
+                _ssh_exec_pipe(client, remote_dump._wrap_login(
+                    f"rm -f /tmp/pitr_{ts}*.sql /tmp/pitr_{ts}*.rman"),
+                    timeout=30)
+            except Exception:  # noqa: BLE001
+                pass
+
+    # ---------------- 应急回迁（Live Recovery，P1-1） ----------------
+
+    def live_recovery(self, standby_ssh: dict = None, target_time: str = "",
+                      confirm: bool = False, dry_run: bool = False) -> BackupResult:
+        """应急回迁：把应急实例上产生的新数据追平回生产库。
+
+        场景：生产库故障 → 用备份在应急实例接管业务 → 生产库修复后，把应急
+        实例的增量与归档应用到生产库，再切回生产（对标鼎甲 Live Recovery）。
+
+        前提（须 DBA 确认）：应急实例与生产库是**同一数据库的副本**（同 DBID、
+        同 DB_NAME），生产库已修复且可 MOUNT。
+
+        流程（全 SSH，零安装）：
+          ① 对应急实例跑 RMAN LEVEL 1 增量，备份片拉回平台（复用物理备份通道）；
+          ② 调 rman_pitr_remote(latest=True)：把片回推生产库 + CATALOG +
+             RESTORE DATABASE + RECOVER DATABASE + OPEN RESETLOGS。
+
+        诚实边界：执行体需要「同 DBID 双实例」环境（171 是 CDB、129 是另一个
+        库，DBID 不同且磁盘不足），**无法真机验证**，因此默认拒绝执行——必须
+        在任务高级选项显式设置 `allow_live_recovery=true` 且 confirm=True。
+        """
+        from core import remote_dump
+
+        if not confirm:
+            return BackupResult(
+                success=False, status=BackupStatus.FAILED,
+                message=("Live Recovery 会把应急实例的增量/归档应用到生产库并 "
+                         "OPEN RESETLOGS（破坏性），必须显式 confirm=True"))
+        _allow = str((self._parse_extra() or {}).get("allow_live_recovery")
+                     or "").strip().lower()
+        if _allow not in ("1", "true", "yes", "on"):
+            return BackupResult(
+                success=False, status=BackupStatus.FAILED,
+                message=("Live Recovery 执行体尚未真机验证（需同 DBID 双实例），"
+                         "默认关闭。确认环境具备后请在任务高级选项设置 "
+                         "allow_live_recovery=true 再执行"))
+        standby_ssh = standby_ssh or remote_dump.resolve_ssh_host(self.task)
+        if not standby_ssh:
+            return BackupResult(
+                success=False, status=BackupStatus.FAILED,
+                message="Live Recovery 需要绑定应急实例的 SSH 主机（standby_ssh）")
+
+        self.logger.info("[%s] Live Recovery: ①对应急实例做 LEVEL 1 增量",
+                         self.task_name)
+        inc = self._backup_physical_remote(standby_ssh, BackupType.INCREMENTAL)
+        if not inc.success:
+            return BackupResult(
+                success=False, status=BackupStatus.FAILED,
+                message="应急实例增量备份失败，回迁中止：%s"
+                        % (inc.message or "")[:300])
+        self.logger.info("[%s] Live Recovery: ②增量/归档应用到生产库（latest）",
+                         self.task_name)
+        res = self.rman_pitr_remote(
+            target_time=target_time, confirm=True, until_scn=0,
+            dry_run=dry_run, latest=not bool(target_time))
+        if not res.success:
+            return BackupResult(
+                success=False, status=BackupStatus.FAILED,
+                message="回迁应用失败：%s" % (res.message or "")[:400])
+        return BackupResult(
+            success=True, status=BackupStatus.SUCCESS,
+            message=("Live Recovery 完成：应急实例增量已应用到生产库（%s）%s；"
+                     "请把应用切换回生产库并立即做一次全量备份"
+                     % (res.message or "",
+                        "；本次为校验模式(dry_run)" if dry_run else "")),
+            stdout=(res.stdout or "")[-2000:])
 
     def archivelog_backup(self) -> BackupResult:
         """RMAN 归档日志备份（保证 PITR 窗口）。

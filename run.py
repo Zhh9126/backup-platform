@@ -98,6 +98,17 @@ def main():
     except Exception as _e:
         import logging
         logging.getLogger("core.ferry").warning("摆渡收件箱启动失败: %s", _e)
+    # 卷级持续保护：重启后按台账恢复上次在跑的卷（否则用户以为还在保护）
+    try:
+        import atexit
+        from core import volume_cdp
+        _v = volume_cdp.resume_all()
+        if _v.get("resumed") or _v.get("failed"):
+            logger.info("卷级持续保护恢复: resumed=%s failed=%s",
+                        _v.get("resumed"), _v.get("failed"))
+        atexit.register(volume_cdp.stop_all)
+    except Exception as _e:                     # noqa: BLE001
+        logger.warning("卷级持续保护恢复失败（不影响启动）: %s", _e)
     # 启动日志里明确写出备份落点：未部署对象存储时这是用户唯一能确认的位置
     _root = config.backup_root_info()
     _locs = logging_setup.log_locations()

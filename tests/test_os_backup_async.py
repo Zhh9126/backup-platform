@@ -1,3 +1,4 @@
+import re
 import os,time
 from pathlib import Path
 import pytest,config
@@ -83,7 +84,15 @@ def test_restore_job_runs_in_background_and_verifies_content(env):
     assert (out/"sub"/"x").read_text()=="中文内容"
 
 def _mock_remote(monkeypatch,files=("files/etc.conf",),flavor_out="tar (GNU tar) 1.26"):
+    """mock 远端能力：flavor 探测走 remote_exec_capture，数据走**流式**通道。
+
+    2026-11-27 起 OS 备份改为流式直采（远端 tar 出 stdout、平台边收边写），
+    不再有「远端落 stage + SFTP 续传拉回」，因此这里 patch
+    ``core.engines.file._ssh_exec_pipe_to_file``。
+    """
     import core.remote_dump as rd
+    import core.engines.file as fmod
+    import core.stream_pool as sp
     import tarfile,io
     cmds=[]
     def cap(host,cmd,timeout=None,**kw):
@@ -93,12 +102,15 @@ def _mock_remote(monkeypatch,files=("files/etc.conf",),flavor_out="tar (GNU tar)
         return {"returncode":0,"stdout":"","stderr":""}
     monkeypatch.setattr(rd,"remote_exec_capture",cap)
     monkeypatch.setattr(rd,"_connect",lambda h:object())
-    def pull(client,remote,local,**kw):
-        with tarfile.open(local,"w:gz") as t:
+    def pipe(client,cmd,out_path,**kw):
+        cmds.append(cmd)
+        with tarfile.open(out_path,"w") as t:      # 未压缩裸 tar（流式产物）
             for name in files:
                 data=b"x";i=tarfile.TarInfo(name);i.size=1;t.addfile(i,io.BytesIO(data))
-        return {"size":1}
-    monkeypatch.setattr(rd,"sftp_pull_resumable",pull)
+        return {"rc":0,"written":64,"err":"","sha256":"","cost":0.01}
+    monkeypatch.setattr(fmod,"_ssh_exec_pipe_to_file",pipe)
+    # 单测环境不配存储池：直采 tee 返回空（纯流式落盘）
+    monkeypatch.setattr(sp,"pool_tee_for_task",lambda *a,**k:(None,""))
     return cmds
 
 def test_remote_tar_command_keeps_dot_member_and_hard_dereference(env,monkeypatch):
@@ -110,9 +122,12 @@ def test_remote_tar_command_keeps_dot_member_and_hard_dereference(env,monkeypatc
     cmds=_mock_remote(monkeypatch)
     out=os_backup.create_remote_backup({"host_key":"root@test:22","hostname":"test"},"/etc","remote")
     assert out["status"]=="success"
-    tar_cmds=[c for c in cmds if " -czf " in c or "-czf" in c]
-    assert tar_cmds,"未捕获到远端 tar 命令：%s"%cmds
+    tar_cmds=[c for c in cmds if "tar " in c and "-cf" in c]
+    assert tar_cmds,"未捕获到远端 tar 流式命令：%s"%cmds
     cmd=tar_cmds[0]
+    # 流式契约：产物写 stdout（远端零暂存），且必须是**未压缩**裸 tar（可续传）
+    assert re.search(r" -cf - ",cmd),cmd
+    assert "-czf" not in cmd,cmd
     assert "--hard-dereference" in cmd,cmd   # GNU flavor：链接解引用语义
     import re as _re
     assert _re.search(r" -C \S+ \.(\s|$)",cmd),cmd  # 成员 "." 单独作为一个 tar 参数（否则 tar 报空归档）
@@ -125,7 +140,7 @@ def test_remote_tar_bsdtar_flavor_uses_L_and_no_gnu_only_flags(env,monkeypatch):
     cmds=_mock_remote(monkeypatch,flavor_out="bsdtar (libarchive) 3.5")
     out=os_backup.create_remote_backup({"host_key":"root@test:22","hostname":"test"},"/etc","remote")
     assert out["status"]=="success"
-    cmd=[c for c in cmds if "-czf" in c][0]
+    cmd=[c for c in cmds if "tar " in c and "-cf" in c][0]
     assert "--hard-dereference" not in cmd,cmd
     assert "--checkpoint" not in cmd,cmd
     assert " -L" in cmd or cmd.endswith("-L"),cmd

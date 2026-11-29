@@ -1357,6 +1357,46 @@ def get_backup_file_content(backup_id: int) -> str:
     return b.get("content_preview") or "（配置文件未能定位到本地物理路径）"
 
 
+def get_backup_content_info(backup_id: int) -> dict:
+    """读取备份配置内容，并如实标记是否**完整**。
+
+    返回 {content, complete, source, expected_size, path}：
+      - source='file'  → 读到原始配置文件，complete=True；
+      - source='preview' → 只有 content_preview（截断），complete=False。
+    恢复接口必须据此判断：不完整时默认拒绝，避免"看似成功实则缺配置"。
+    """
+    b = get_backup(backup_id)
+    if not b:
+        raise ValueError("备份记录不存在")
+    loc = b.get("target_location") or ""
+    file_name = b.get("file_name") or ""
+    expected = int(b.get("file_size") or 0)
+    if loc and os.path.isfile(loc):
+        try:
+            with open(loc, "r", encoding="utf-8", errors="replace") as f:
+                txt = f.read()
+            return {"content": txt, "complete": True, "source": "file",
+                    "expected_size": expected, "path": loc}
+        except Exception:  # noqa: BLE001
+            pass
+    local_dir = _get_local_netdev_dir(b.get("device_name") or "")
+    cand = local_dir / file_name
+    if cand.is_file():
+        try:
+            with open(cand, "r", encoding="utf-8", errors="replace") as f:
+                txt = f.read()
+            return {"content": txt, "complete": True, "source": "file",
+                    "expected_size": expected, "path": str(cand)}
+        except Exception:  # noqa: BLE001
+            pass
+    prev = b.get("content_preview") or ""
+    return {"content": prev, "complete": False, "source": "preview",
+            "expected_size": expected, "path": loc or str(cand),
+            "reason": ("原始配置文件不可达（%s），仅有内容预览 %d 字节%s"
+                       % (loc or str(cand), len(prev.encode("utf-8")),
+                          ("（应为 %d 字节）" % expected) if expected else ""))}
+
+
 def diff_backups(backup_id1: int, backup_id2: int) -> str:
     """比较两份配置备份的差异（Unified Diff）。"""
     b1 = get_backup(backup_id1)

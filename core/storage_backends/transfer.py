@@ -215,7 +215,7 @@ def upload_file(client, bucket: str, key: str, file_path: str,
                 data = f.read(length)
             return client._upload_part(bucket, key, data, {}, upload_id, n)
 
-        etag = retry.run(_part, what="上传分块 %s#%d" % (key, n), logger=logger)
+        etag = retry.run(_part, what="上传分块 %s 第 %d 块" % (key, n), logger=logger)
         state["parts"][str(n)] = etag
         _save_state(st_file, state)               # 每块落状态 → 崩溃可续
         sent += length

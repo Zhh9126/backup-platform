@@ -56,6 +56,9 @@ def test_create_task_applies_clamp(monkeypatch):
     monkeypatch.setattr(models.db, "now_iso", lambda: "now")
     from core import license as license_mod
     monkeypatch.setattr(license_mod, "check_quota", lambda *a, **k: None)
+    # 模拟已授权：未授权时 create_task 走「SQLite 配额守卫」分支（直接 conn.execute），
+    # 本用例 patch 的 db.execute 观察不到参数；这里跳过守卫以聚焦参数钳制本身。
+    monkeypatch.setattr(license_mod, "effective_pro", lambda: True)
     models.create_task({"db_type": "mysql", "name": "t", "biz_system": "b",
                         "interval_minutes": 0, "schedule_type": "interval"})
     assert seen.get("interval_minutes") == 1

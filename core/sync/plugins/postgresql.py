@@ -16,6 +16,11 @@ logger = logging.getLogger(__name__)
 
 class PostgreSQLSourceReader(SourceReader):
     def connect(self) -> Any:
+        from . import jdbc_bridge
+        # 数据通道：默认 JDBC（平台内置驱动，目标端零安装）；
+        # SYNC_DB_TRANSPORT=native / flink_config.db_transport 可回退原生驱动
+        if jdbc_bridge.enabled(self.config):
+            return jdbc_bridge.connect(self.config, "src")
         import psycopg2
         cfg = self.config
         port = config.resolve_port(cfg.src_db_type, cfg.src_port)
@@ -174,10 +179,19 @@ class PostgreSQLSourceReader(SourceReader):
         desc = cursor.description
         if not desc:
             return ReadResult(has_more=False)
-        columns = [d.name for d in desc]
-        records = [[self.plugin.type_to_java(db_type_to_java_type(str(desc[i].type_code)), v)
-                    for i, v in enumerate(row)]
-                   for row in rows]
+        from .jdbc_bridge import is_jdbc_cursor
+        if is_jdbc_cursor(cursor):
+            # JDBC 通道：jaydebeapi 返回的是普通元组（没有 .name/.type_code 属性），
+            # 且 type_code 是 JDBC 的 SQL 类型码（4=INTEGER 等），与 psycopg2 的
+            # OID（23=int4）语义完全不同 —— 按 OID 表翻译会把整数写成字符串。
+            # 读到的值已经是 Python 原生类型，直接透传即可。
+            columns = [str(d[0]) for d in desc]
+            records = [[v for v in row] for row in rows]
+        else:
+            columns = [d.name for d in desc]
+            records = [[self.plugin.type_to_java(db_type_to_java_type(str(desc[i].type_code)), v)
+                        for i, v in enumerate(row)]
+                       for row in rows]
 
         next_value = None
         if cfg.incremental_column and rows:
@@ -189,6 +203,11 @@ class PostgreSQLSourceReader(SourceReader):
 
 class PostgreSQLSinkWriter(SinkWriter):
     def connect(self) -> Any:
+        from . import jdbc_bridge
+        # 数据通道：默认 JDBC（平台内置驱动，目标端零安装）；
+        # SYNC_DB_TRANSPORT=native / flink_config.db_transport 可回退原生驱动
+        if jdbc_bridge.enabled(self.config):
+            return jdbc_bridge.connect(self.config, "tgt")
         import psycopg2
         cfg = self.config
         port = config.resolve_port(cfg.tgt_db_type, cfg.tgt_port)
@@ -328,6 +347,15 @@ class PostgreSQLSinkWriter(SinkWriter):
         "NOW()", "LOCALTIME", "LOCALTIMESTAMP", "CURRENT_USER", "NULL", "DEFAULT",
     }
 
+    def _warn_type(self, col, tgt_type: str, reason: str) -> None:
+        """记录类型降级（静默兜底必须进报告，否则用户不知道精度/长度被改）。"""
+        w = getattr(self, "_type_warnings", None)
+        if w is None:
+            self._type_warnings = w = []
+        w.append({"column": getattr(col, "name", ""),
+                  "source_type": getattr(col, "type", ""),
+                  "target_type": tgt_type, "reason": reason})
+
     def _map_to_pg_type(self, col: ColumnMeta) -> str:
         t = (col.type or "VARCHAR").upper()
         base = t.split("(")[0].strip() if "(" in t else t
@@ -345,11 +373,24 @@ class PostgreSQLSinkWriter(SinkWriter):
                 if sug in ("NUMERIC", "DECIMAL"):
                     return f"NUMERIC({col.numeric_precision or 10},{col.numeric_scale or 0})"
                 return sug
+            self._warn_type(col, "TEXT",
+                            "源类型无已知目标映射，已降级为 TEXT（长度/语义需人工确认）")
             return "TEXT"
         if pg in ("VARCHAR", "CHAR"):
+            if not col.max_length:
+                self._warn_type(col, "%s(255)" % pg,
+                                "源列长度未采集到，按 255 建列（可能截断）")
             return f"{pg}({col.max_length or 255})"
         if pg == "NUMERIC":
             return f"NUMERIC({col.numeric_precision or 10},{col.numeric_scale or 0})"
+        if pg == "TEXT" and base in (
+                "GEOMETRY", "GEOGRAPHY", "POINT", "LINESTRING", "POLYGON",
+                "MULTIPOINT", "MULTILINESTRING", "MULTIPOLYGON",
+                "GEOMETRYCOLLECTION", "GEOMCOLLECTION"):
+            # 已知映射但**有损**：空间语义/空间索引全部丢失，必须在报告里标出来
+            self._warn_type(col, "TEXT",
+                            "空间类型降级为 TEXT：丢失坐标语义与空间索引能力"
+                            "（需要空间查询请目标端装 PostGIS 并人工改用 geometry）")
         return pg
 
     @staticmethod
@@ -383,16 +424,25 @@ class PostgreSQLSinkWriter(SinkWriter):
             ctype = self._map_to_pg_type(c)
             null_str = "NULL" if c.nullable else "NOT NULL"
             default_str = self._pg_default(c.default, ctype)
-            # 自增列：源端为序列默认值（PG/金仓的 SERIAL/IDENTITY）时，目标端改用
-            # SERIAL/BIGSERIAL 让 PG 自动建序列并绑定。直接下传 nextval('源序列名')
-            # 会因目标库不存在同名序列而建表失败，导致该表被整表跳过。
-            if c.default and re.match(r"^nextval\s*\(", str(c.default).strip(), re.I):
+            # 自增列：两种来源都要落成 SERIAL/BIGSERIAL，让 PG 自动建序列并绑定
+            #   1) 源端是 PG/金仓序列默认值 nextval('seq')；
+            #   2) 源端是 MySQL AUTO_INCREMENT —— 它的 COLUMN_DEFAULT 是 NULL，
+            #      只能从 EXTRA 读到（ColumnMeta.auto_increment）。旧实现只看
+            #      nextval，导致 MySQL 自增表迁到 PG 后没有序列：历史数据能进，
+            #      但应用后续 INSERT 不带主键就会主键冲突（真机实测缺陷）。
+            _auto = bool(getattr(c, "auto_increment", False))
+            _seq_default = bool(c.default and re.match(
+                r"^nextval\s*\(", str(c.default).strip(), re.I))
+            if _auto or _seq_default:
                 _base = ctype.split("(")[0].strip().upper()
-                if _base in ("BIGINT", "INT8"):
-                    ctype = "BIGSERIAL"
-                elif _base in ("INTEGER", "INT", "INT4", "SMALLINT", "INT2"):
+                if _base in ("BIGINT", "INT8", "NUMERIC"):
+                    ctype = ("BIGSERIAL" if _base in ("BIGINT", "INT8")
+                             else ctype)      # UNSIGNED 大整数无序列类型，保持 NUMERIC
+                elif _base in ("INTEGER", "INT", "INT4", "SMALLINT", "INT2",
+                               "MEDIUMINT", "TINYINT"):
                     ctype = "SERIAL"
-                default_str = ""
+                if ctype in ("SERIAL", "BIGSERIAL"):
+                    default_str = ""
             # 列名按 field_ide 归一（与 write_batch 一致；否则建表用源库
             # 大写列名而写入按 lower，列名错位导致 UndefinedColumn）
             cname = self.plugin.normalize_identifier(
@@ -404,6 +454,42 @@ class PostgreSQLSinkWriter(SinkWriter):
             pk_cols = ", ".join('"' + k + '"' for k in pks)
             lines.append(f"    PRIMARY KEY ({pk_cols})")
         return f"CREATE TABLE IF NOT EXISTS {table_ref} (\n" + ",\n".join(lines) + "\n)"
+
+    def finalize_table(self, conn: Any, columns: List[ColumnMeta]) -> None:
+        """灌完数据后把自增序列推到 MAX+1。
+
+        建表时 `SERIAL` 会从 1 开始，历史数据是带显式主键写入的，序列因此
+        停在 1 —— 应用下一次不带主键的 INSERT 必然主键冲突。这里用
+        setval(seq, MAX+1, false) 对齐（false = 下一次取到的就是 MAX+1）。
+        """
+        cfg = self.config
+        table = cfg.target_table or cfg.source_table
+        ref = self._table_ref(table)
+        cols = []
+        for c in columns or []:
+            if not (getattr(c, "auto_increment", False)
+                    or (c.default and re.match(r"^nextval\s*\(",
+                                               str(c.default).strip(), re.I))):
+                continue
+            cols.append(self.plugin.normalize_identifier(
+                c.name, self.config.field_ide))
+        if not cols:
+            return
+        for cname in cols:
+            try:
+                with conn.cursor() as cur:
+                    cur.execute(
+                        "SELECT setval(pg_get_serial_sequence(%s, %s), "
+                        "COALESCE((SELECT MAX(\"{}\") FROM {}), 0) + 1, false)"
+                        .format(cname.replace('"', ""), ref),
+                        (ref, cname))
+                conn.commit()
+            except Exception as exc:  # noqa: BLE001 - 序列归位失败不改变数据结论
+                try:
+                    conn.rollback()
+                except Exception:  # noqa: BLE001
+                    pass
+                logger.warning("[pg] 序列归位失败（%s.%s）: %s", table, cname, exc)
 
     def prepare_table(self, conn: Any, columns: List[ColumnMeta]) -> None:
         cfg = self.config
@@ -432,6 +518,9 @@ class PostgreSQLSinkWriter(SinkWriter):
             target_name = self.plugin.normalize_identifier(target_name, cfg.field_ide)
             target_cols.append(target_name)
 
+        from . import jdbc_bridge as _jb
+        _use_jdbc = _jb.enabled(cfg)
+
         def convert_row(row):
             out = []
             for i, src_col in enumerate(columns):
@@ -439,6 +528,14 @@ class PostgreSQLSinkWriter(SinkWriter):
                 target_type = JavaType.STRING
                 if mapped and mapped.get("target_type"):
                     target_type = mapped.get("target_type")
+                # JDBC 驱动按目标列类型做严格校验：必须给 Python 原生类型。
+                # 统一 str() 会报 "column \"id\" is of type integer but expression
+                # is of type character varying"（真机复现，原生驱动因隐式转换才没暴露）
+                if _use_jdbc and not (mapped and mapped.get("target_type")):
+                    _ctype = (getattr(self, "_src_types", {}) or {}).get(
+                        str(src_col).lower(), "")
+                    out.append(_jb.coerce_for_column(row[i], _ctype))
+                    continue
                 # bytes 原样透传（bytea/bytea 兼容列），不做 STRING 字符串化
                 # （此前 bytes → "b'...'" 字符串导致 bytea 列写入失败）
                 if isinstance(row[i], (bytes, bytearray)):
@@ -507,15 +604,20 @@ class PostgreSQLSinkWriter(SinkWriter):
         pks = self._get_primary_keys(conn, t)
 
         def build_where(old: dict):
+            """定位条件：主键优先；无主键退化为全列匹配。
+
+            NULL 安全：PG 用 ``IS NOT DISTINCT FROM``（``= NULL`` 恒为 UNKNOWN，
+            含 NULL 列的删除/更新会静默命中 0 行——与 MySQL 侧同一缺陷）。
+            """
+            keys = [pk for pk in pks if pk in old] or list(old.keys())
+            if not pks:
+                logger.warning(
+                    "[sync] 表 %s 无主键，binlog 删除/更新按全列匹配定位"
+                    "（同值多行会被一并影响，建议补主键）", t)
             parts, vals = [], []
-            for pk in pks:
-                if pk in old:
-                    parts.append(f'"{q(pk)}" = %s')
-                    vals.append(self._pg_value(old[pk]))
-            if not parts:
-                for c in old:
-                    parts.append(f'"{q(c)}" = %s')
-                    vals.append(self._pg_value(old[c]))
+            for c in keys:
+                parts.append(f'"{q(c)}" IS NOT DISTINCT FROM %s')
+                vals.append(self._pg_value(old[c]))
             return parts, vals
 
         with conn.cursor() as cur:

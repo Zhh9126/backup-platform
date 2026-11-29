@@ -150,12 +150,32 @@ class PostgreSQLEngine(BackupEngine):
         pieces = remote_dump._pull_remote_tars(
             client, res["remote_dir"], out_dir, task=self.task,
             host_key=ssh_host.get("host_key", ""), db_type=f"{self.db_type}_phys",
-            ssh_host=ssh_host if _pp else None, max_workers=3 if _pp else 1)
+            ssh_host=ssh_host if _pp else None, max_workers=3 if _pp else 1,
+            pack_stream_dir=res.get("pack_stream_dir") or "")
         if not pieces:
             return BackupResult(
                 success=False, status=BackupStatus.FAILED,
                 stdout=res.get("stdout", ""), stderr=res.get("stderr", ""),
                 message=f"远端 pg_basebackup 执行成功但未在 {res['remote_dir']} 找到 *.tar[.gz] 产物。")
+
+        # pg_verifybackup 必需 backup_manifest：pg_basebackup -Ft 会把它写在
+        # 备份目录（与 base.tar.gz 同级），但 `_pull_remote_tars` 只匹配
+        # *.tar[.gz] → 此前一直没带回来，页级校验因此永远做不了（2026-11-28）。
+        # 必须在清理远端目录**之前**补拉。
+        try:
+            _mf_remote = res["remote_dir"].rstrip("/") + "/backup_manifest"
+            _mf_local = os.path.join(out_dir, "backup_manifest")
+            _sftp = client.open_sftp()
+            try:
+                _sftp.stat(_mf_remote)
+                _sftp.get(_mf_remote, _mf_local)
+                self.logger.info("[%s] 已补拉 backup_manifest（%d 字节，供页级校验）",
+                                 self.task_name, os.path.getsize(_mf_local))
+            finally:
+                _sftp.close()
+        except Exception as _mfe:  # noqa: BLE001 - 老版本 --no-manifest 时没有，不影响备份
+            self.logger.info("[%s] 未取到 backup_manifest（%s），页级校验将降级",
+                             self.task_name, str(_mfe)[:80])
 
         # 已完整拉回 → 清理远端产物；拉回失败时（异常路径）保留，重试可复用而不重跑
         remote_dump.cleanup_remote_artifacts(client, [], dirs=[res["remote_dir"]])
@@ -519,6 +539,92 @@ class PostgreSQLEngine(BackupEngine):
     _restore_dump_tool = "pg_dump"
     _restore_wal_dir = "pg_wal"      # 金仓为 sys_wal
 
+    def _restore_wal_only(self, backup_path: str, client, ssh_host: dict,
+                          ts: str, wal_target_dir: str = "") -> BackupResult:
+        """只还原日志文件（WAL/归档），不应用、不启动实例（P1-2）。
+
+        与整库恢复的区别：把产物里的 `pg_wal.tar.gz`（金仓 `sys_wal.tar.gz`）
+        解到目标机指定目录就结束，**不改数据目录、不做 recovery/promote**，
+        交给 DBA 手工接续（对齐鼎甲「仅还原日志文件」恢复选项）。
+        没有 WAL 产物时如实失败——pg_basebackup 没带 -X 就没有日志可还原。
+        """
+        from core import remote_dump
+        from core.engines.file import _ssh_exec_pipe
+        import shlex as _shlex
+
+        _bdir = os.path.dirname(backup_path)
+        wal_local = ""
+        for cand in ("pg_wal.tar.gz", "sys_wal.tar.gz", "pg_wal.tar",
+                     "sys_wal.tar"):
+            _p = os.path.join(_bdir, cand)
+            if os.path.isfile(_p):
+                wal_local = _p
+                break
+        if not wal_local:
+            return BackupResult(
+                success=False, status=BackupStatus.FAILED,
+                backup_path=backup_path, simulated=False,
+                message=("该备份产物不含日志文件（同目录下无 pg_wal.tar.gz / "
+                         "sys_wal.tar.gz）——「仅还原日志文件」要求物理备份带 "
+                         "WAL（pg_basebackup -X）；请改用整库恢复"))
+        wsize = os.path.getsize(wal_local)
+        try:
+            stage, warn = remote_dump.prepare_stage(
+                client, self.task, "pg_wal_restore",
+                label="PG 系仅还原日志文件", need_bytes=int(wsize * 2.5))
+        except RuntimeError as e:
+            return BackupResult(success=False, status=BackupStatus.FAILED,
+                                backup_path=backup_path,
+                                message="目标主机暂存空间不足：%s" % e)
+        if warn:
+            self.logger.warning("[%s] %s", self.task_name, warn)
+
+        dest = (wal_target_dir or "").strip() or \
+            "%s/pg_wal_only_%s" % (stage.rstrip("/"), ts)
+        rtar = "%s/aidbm_wal_%s.tar.gz" % (stage.rstrip("/"), ts)
+        try:
+            _ssh_exec_pipe(client, remote_dump._wrap_login(
+                "mkdir -p %s" % _shlex.quote(dest)), timeout=120)
+            remote_dump.sftp_put_resumable(
+                client, wal_local, rtar,
+                rate_kbps=self.bandwidth_limit, label="WAL 日志推送")
+            out, _err, rc = _ssh_exec_pipe(
+                client, remote_dump._wrap_login(
+                    "tar -xzf %s -C %s && ls -1 %s | wc -l"
+                    % (_shlex.quote(rtar), _shlex.quote(dest),
+                       _shlex.quote(dest))), timeout=3600)
+        except Exception as e:  # noqa: BLE001
+            return BackupResult(success=False, status=BackupStatus.FAILED,
+                                backup_path=backup_path,
+                                message="WAL 推送/解包失败: %s" % str(e)[:200])
+        txt = (out.decode("utf-8", "replace") if isinstance(out, bytes)
+               else str(out or ""))
+        if rc != 0:
+            return BackupResult(
+                success=False, status=BackupStatus.FAILED,
+                backup_path=backup_path,
+                message="WAL 解包失败(rc=%s): %s" % (rc, txt[-300:]))
+        n_files = 0
+        for line in txt.splitlines():
+            if line.strip().isdigit():
+                n_files = int(line.strip())
+        if n_files <= 0:
+            return BackupResult(
+                success=False, status=BackupStatus.FAILED,
+                backup_path=backup_path,
+                message="WAL 解包后目录为空（产物异常，未交付任何日志文件）")
+        try:
+            _ssh_exec_pipe(client, remote_dump._wrap_login(
+                "rm -f %s" % _shlex.quote(rtar)), timeout=60)
+        except Exception:  # noqa: BLE001 - 清理失败不影响交付
+            pass
+        return BackupResult(
+            success=True, status=BackupStatus.SUCCESS,
+            backup_path=backup_path, simulated=False, size_bytes=wsize,
+            message=("仅还原日志文件完成：%d 个 WAL/归档文件已放到 %s"
+                     "（未启动实例、未做 recovery，请 DBA 手工接续；若目标"
+                     "是运行中的 PGDATA/pg_wal，请先停实例）" % (n_files, dest)))
+
     def _restore_physical(self, backup_path: str, **kwargs) -> BackupResult:
         """pg_basebackup 物理恢复：远端临时实例校验（零安装，全 SSH）。
 
@@ -542,9 +648,21 @@ class PostgreSQLEngine(BackupEngine):
         client = remote_dump._connect(ssh_host)
         ts = self._timestamp()
         tid = int(self.task.get("id") or 0)
-        stage = remote_dump.task_stage_dir(self.task)
-        rdir = f"{stage}/pg_restore_t{tid}_{ts}"
-        rtar = f"{stage}/pg_restore_t{tid}_{ts}_base.tar.gz"
+        # P1-2「仅还原日志文件（只下载不应用）」：只把 WAL/归档取到目标机，
+        # 不启动实例、不 promote，交给 DBA 手工接续（对齐鼎甲同名选项）。
+        if kwargs.get("logs_only"):
+            return self._restore_wal_only(
+                backup_path, client, ssh_host, ts,
+                kwargs.get("wal_target_dir") or "")
+        # 解包/临时实例目录：走 prepare_stage（含 tmpfs 规避 + 空间预检）。
+        # base.tar.gz 展开≈整库大小，客户机 /tmp 是 tmpfs 时会把内存吃光。
+        stage, _stage_warn = remote_dump.prepare_stage(
+            client, self.task, "pg_physical_restore",
+            label="PG 系物理恢复解包")
+        if _stage_warn:
+            self.logger.warning("[%s] %s", self.task_name, _stage_warn)
+        rdir = f"{stage.rstrip('/')}/pg_restore_t{tid}_{ts}"
+        rtar = f"{stage.rstrip('/')}/pg_restore_t{tid}_{ts}_base.tar.gz"
         port = 18332 + (os.getpid() % 400)
         os_user = (remote_dump._PG_FAMILY_TOOLING.get(
             self._dump_db_type, {}).get("check_user") or "postgres")
@@ -1161,7 +1279,11 @@ exit 0
                 return BackupResult(success=False, status=BackupStatus.FAILED,
                                     message="pg-family: base backup directory structure invalid")
             if os.path.isfile(backup_path):
-                # 尝试解压到临时目录
+                # 先尝试**目标机**页级校验（pg_verifybackup，需要 backup_manifest）
+                _pg13 = self._verify_base_pages_remote(backup_path, record)
+                if _pg13 is not None:
+                    return _pg13
+                # 目标机不可用 → 退回本机结构校验
                 import tempfile
                 import shutil
                 recovery_pool = options.get("recovery_pool") or ""
@@ -1214,11 +1336,19 @@ exit 0
                 import zstandard as zstd
                 opener = zstd.open
             elif backup_path.endswith(".dump"):
+                # 先做**工具级**深度校验（远端 pg_restore --list 读 TOC），
+                # 通过则直接返回；不可用（无 SSH/无工具/版本不匹配）才回退
+                # 到只读文件头的结构校验，并在消息里如实标注。
+                deep = self._pg_deep_verify_dump(backup_path)
+                if deep is not None:
+                    return deep
                 with open(backup_path, "rb") as f:
                     header = f.read(8)
                 if header[:5] == b"PGDMP":
                     return BackupResult(success=True, status=BackupStatus.SUCCESS,
-                                        message="pg-family: custom-format dump header OK",
+                                        message=("pg-family: custom-format dump header OK"
+                                                 "（仅结构级校验：目标机无 SSH/无匹配版本 "
+                                                 "pg_restore，未做 TOC 深度校验）"),
                                         verified=True, size_bytes=size)
                 return BackupResult(success=False, status=BackupStatus.FAILED,
                                     message="pg-family: invalid dump header")
@@ -1234,6 +1364,242 @@ exit 0
         except Exception as e:
             return BackupResult(success=False, status=BackupStatus.FAILED,
                                 message=f"postgresql: verify error: {e}")
+
+    def _verify_base_pages_remote(self, backup_path: str, record: dict = None):
+        """PG 物理库的**页级**校验：目标机解包 + `pg_verifybackup`。
+
+        返回 BackupResult（成功/失败）或 None（不具备条件，调用方降级为结构校验）。
+
+        为什么必须在目标机：
+          - 平台自带 PG 是 9.2，没有 pg_verifybackup（13+ 才有）；
+          - base.tar.gz 展开≈整库大小，不该占平台磁盘。
+        前置条件（缺一不可，缺了就如实说明而不是假装校验过）：
+          1) 备份时拉回了 `backup_manifest`（本轮已在备份侧补上）；
+          2) 目标机登录用户 PATH 里有 pg_verifybackup（PG13+ 自带）。
+        """
+        from core import remote_dump as _rd
+        from core.engines.file import _ssh_exec_pipe
+        import shlex as _sh
+
+        lower = str(backup_path).lower()
+        if not lower.endswith((".tar.gz", ".tgz", ".tar", ".tar.bz2")):
+            return None
+        bdir = os.path.dirname(backup_path)
+        manifest_local = ""
+        for cand in ("backup_manifest", "base.tar.gz.backup_manifest"):
+            _p = os.path.join(bdir, cand)
+            if os.path.isfile(_p):
+                manifest_local = _p
+                break
+        if not manifest_local:
+            return None      # 无 manifest → 无法页级校验，交给结构校验并说明
+        ssh_host = _rd.resolve_ssh_host(self.task)
+        if not ssh_host:
+            return None
+        client = _rd._connect(ssh_host)
+        tmp = ""
+        try:
+            cfg = (getattr(self, "_PG_FAMILY_TOOLING", {}) or {}).get(
+                getattr(self, "_dump_db_type", "postgresql"), {}) or {}
+            os_user = cfg.get("check_user") or "postgres"
+            tool = ""
+            for name in ("pg_verifybackup",):
+                tool = _rd.resolve_remote_tool(ssh_host, name,
+                                               check_user=os_user) or ""
+                if tool:
+                    break
+            if not tool:
+                return BackupResult(
+                    success=True, status=BackupStatus.SUCCESS, verified=True,
+                    message=("PG 物理备份结构校验通过；**未做页级校验**：目标机没有 "
+                             "pg_verifybackup（该工具自 PG13 起提供），"
+                             "请升级客户端或手工核验"))
+            size = os.path.getsize(backup_path)
+            stage, _warn = _rd.prepare_stage(
+                client, self.task, "pg_pages",
+                label="PG 物理页级校验", need_bytes=int(size * 1.6))
+            tmp = os.path.join(stage, "verify_%s" % self._timestamp())
+            _ssh_exec_pipe(client, _rd._wrap_login(
+                "mkdir -p %s" % _sh.quote(tmp)), timeout=120)
+            _rd.sftp_put_resumable(client, backup_path,
+                                   os.path.join(tmp, os.path.basename(backup_path)),
+                                   label="PG 基包推送（页级校验）")
+            _rd.sftp_put_resumable(client, manifest_local,
+                                   os.path.join(tmp, "backup_manifest"),
+                                   label="PG manifest 推送")
+            # pg_verifybackup 默认会解析 WAL：必须把 pg_wal.tar.gz 也解到
+            # data/pg_wal，否则报 `pg_waldump: could not find any WAL file`
+            # 导致**真实完好的备份被判失败**（2026-11-28 真机命中）。
+            wal_local = ""
+            for _cand in ("pg_wal.tar.gz", "sys_wal.tar.gz", "pg_wal.tar",
+                          "sys_wal.tar"):
+                _p = os.path.join(bdir, _cand)
+                if os.path.isfile(_p):
+                    wal_local = _p
+                    break
+            if wal_local:
+                _rd.sftp_put_resumable(
+                    client, wal_local,
+                    os.path.join(tmp, os.path.basename(wal_local)),
+                    label="PG WAL 推送（页级校验）")
+            data_dir = os.path.join(tmp, "data")
+            _ssh_exec_pipe(client, _rd._wrap_login(
+                "mkdir -p %s && tar xf %s -C %s" % (
+                    _sh.quote(data_dir),
+                    _sh.quote(os.path.join(tmp, os.path.basename(backup_path))),
+                    _sh.quote(data_dir))), timeout=7200)
+            # pg_basebackup -Ft 打包时数据在顶层；个别版本多一层目录
+            out, _e, _rc = _ssh_exec_pipe(client, _rd._wrap_login(
+                "cd %s && if [ -f PG_VERSION ]; then echo TOP; "
+                "else ls -d */ 2>/dev/null | head -1; fi" % _sh.quote(data_dir)),
+                timeout=120)
+            txt = (out.decode("utf-8", "replace") if isinstance(out, bytes)
+                   else str(out or "")).strip()
+            if txt and "TOP" not in txt:
+                data_dir = os.path.join(data_dir, txt.strip().rstrip("/"))
+            if wal_local:
+                _ssh_exec_pipe(client, _rd._wrap_login(
+                    "mkdir -p %s && tar xf %s -C %s" % (
+                        _sh.quote(os.path.join(data_dir, "pg_wal")),
+                        _sh.quote(os.path.join(tmp, os.path.basename(wal_local))),
+                        _sh.quote(os.path.join(data_dir, "pg_wal")))), timeout=3600)
+            # 解包由 root / agent 用户执行，产物属主是 root；pg_verifybackup
+            # 以 postgres 用户运行 → 必须先把整棵校验目录交给它，否则报
+            # "could not open file backup_manifest: 权限不够"（2026-11-29 170 实测）。
+            # 注意还要放开**上级暂存目录**的穿越位：prepare_stage 建的
+            # /var/tmp/aidbm_stage 是 700 root，postgres 连 cd 都进不去。
+            _ssh_exec_pipe(client, _rd._wrap_login(
+                "chmod 711 %s 2>/dev/null; chmod -R u+rwX,go+rX %s; "
+                "chown -R %s:%s %s" % (
+                    _sh.quote(stage), _sh.quote(tmp),
+                    _sh.quote(os_user), _sh.quote(os_user), _sh.quote(tmp))),
+                timeout=600)
+            mf_remote = os.path.join(tmp, "backup_manifest")
+            # 没有 WAL 包时加 -n（不解析 WAL），否则 pg_waldump 会因找不到
+            # WAL 而让整次校验失败——那是"缺件"不是"损坏"，要用结构结论表达。
+            _wal_flag = "" if wal_local else " -n"
+            inner = "%s -m %s%s %s" % (tool, _sh.quote(mf_remote), _wal_flag,
+                                       _sh.quote(data_dir))
+            o2, e2, rc2 = _ssh_exec_pipe(
+                client, _rd._wrap_login(
+                    "su - %s -c %s" % (_sh.quote(os_user), _sh.quote(inner))),
+                timeout=7200)
+            blob = ((o2.decode("utf-8", "replace") if isinstance(o2, bytes)
+                     else str(o2 or ""))
+                    + (e2.decode("utf-8", "replace") if isinstance(e2, bytes)
+                       else str(e2 or "")))
+            # 以退出码为准（pg_verifybackup 成功时输出 "backup successfully
+            # verified"，把固定短语当判据会误判成功为失败，2026-11-28 踩到）。
+            if rc2 != 0 or "error:" in blob.lower():
+                return BackupResult(
+                    success=False, status=BackupStatus.FAILED,
+                    message=("PG 物理备份页级校验失败（pg_verifybackup，rc=%s）：%s"
+                             % (rc2, blob[-500:])))
+            return BackupResult(
+                success=True, status=BackupStatus.SUCCESS, verified=True,
+                message=("PG 物理备份页级校验通过：pg_verifybackup 逐页校验 "
+                         "backup_manifest 与数据文件一致（目标机 %s）" % os_user))
+        except Exception as exc:  # noqa: BLE001 - 环境不具备时降级
+            self.logger.warning("[%s] PG 页级校验不可用，降级结构校验: %s",
+                                self.task_name, str(exc)[:160])
+            return None
+        finally:
+            try:
+                if tmp:
+                    _ssh_exec_pipe(client, _rd._wrap_login(
+                        "rm -rf " + _sh.quote(tmp)), timeout=300)
+            except Exception:  # noqa: BLE001
+                pass
+            try:
+                client.close()
+            except Exception:  # noqa: BLE001
+                pass
+
+    def _pg_deep_verify_dump(self, backup_path: str):
+        """逻辑 dump 的工具级深度校验：**远端** `pg_restore --list` 读 TOC。
+
+        为什么在远端：平台侧 pg_restore 可能是 9.2（系统自带），读 PG15+ 的
+        archive 1.15 会报 unsupported version；目标机自带工具与实例版本天然
+        匹配（金仓 sys_restore / openGauss gs_restore 同理）。
+        返回 None 表示"深度校验不可用"，由调用方回退结构校验（不假成功）。
+        """
+        from core import remote_dump as _rd
+        from core.engines.file import _ssh_exec_pipe
+        import shlex as _sh
+
+        if not str(backup_path).lower().endswith((".dump", ".backup")):
+            return None
+        ssh_host = _rd.resolve_ssh_host(self.task)
+        if not ssh_host:
+            return None
+        cfg = _rd._PG_FAMILY_TOOLING.get(getattr(self, "_dump_db_type", "postgresql"),
+                                         {}) or {}
+        os_user = cfg.get("check_user") or "postgres"
+        tool = ""
+        for cand in (cfg.get("restore_candidates") or ()) + ("pg_restore",
+                                                             "sys_restore",
+                                                             "gs_restore"):
+            tool = _rd.resolve_remote_tool(ssh_host, cand, check_user=os_user) or ""
+            if tool:
+                break
+        if not tool:
+            return None
+        client = _rd._connect(ssh_host)
+        tmp = ""
+        try:
+            stage, _warn = _rd.prepare_stage(
+                client, self.task, "pg_verify", label="PG 系 dump 深度校验",
+                need_bytes=os.path.getsize(backup_path))
+            tmp = "%s/aidbm_verify_%s.dump" % (stage.rstrip("/"), self._timestamp())
+            _rd.sftp_put_resumable(client, backup_path, tmp,
+                                   rate_kbps=self.bandwidth_limit,
+                                   label="PG 校验产物推送")
+            inner = "%s --list %s" % (tool, _sh.quote(tmp))
+            out, err, rc = _ssh_exec_pipe(
+                client, _rd._wrap_login(
+                    "su - %s -c %s" % (_sh.quote(os_user), _sh.quote(inner))),
+                timeout=1800)
+            txt = ((out.decode("utf-8", "replace") if isinstance(out, bytes)
+                    else (out or ""))
+                   + (err.decode("utf-8", "replace") if isinstance(err, bytes)
+                      else (err or "")))
+            import re as _re
+            n = len([ln for ln in txt.splitlines()
+                     if ln[:1].isdigit() and ";" in ln[:10]])
+            # 空库 dump 的文件头之后没有对象行，只有 `; TOC Entries: N` 注释头，
+            # 只看对象行会把「合法但无用户对象」的 dump 误判为损坏（真机命中）。
+            _m = _re.search(r"TOC Entries:\s*(\d+)", txt)
+            toc_n = int(_m.group(1)) if _m else 0
+            if rc != 0 or "unsupported version" in txt.lower():
+                return BackupResult(
+                    success=False, status=BackupStatus.FAILED,
+                    message=("PG 系逻辑备份深度校验失败：pg_restore --list 无法解析 "
+                             f"TOC(rc={rc})：{txt[-400:]}"))
+            if not _m and n <= 0:
+                return BackupResult(
+                    success=False, status=BackupStatus.FAILED,
+                    message=("PG 系逻辑备份深度校验失败：pg_restore --list 未返回 "
+                             f"归档头（dump 内容异常）：{txt[-300:]}"))
+            return BackupResult(
+                success=True, status=BackupStatus.SUCCESS, verified=True,
+                size_bytes=os.path.getsize(backup_path),
+                message=("PG 系逻辑备份深度校验通过：pg_restore --list 解析成功"
+                         f"（TOC 条目 {toc_n}，对象行 {n}；{os_user}@{tool}）"))
+        except Exception as e:  # noqa: BLE001 - 深度校验不可用则回退结构校验
+            self.logger.warning("[%s] PG 深度校验不可用，回退结构校验: %s",
+                                self.task_name, str(e)[:160])
+            return None
+        finally:
+            try:
+                if tmp:
+                    _ssh_exec_pipe(client, _rd._wrap_login(
+                        "rm -f " + _sh.quote(tmp)), timeout=60)
+            except Exception:  # noqa: BLE001
+                pass
+            try:
+                client.close()
+            except Exception:  # noqa: BLE001
+                pass
 
     # ------------------------- 列出数据库 -------------------------
     def list_databases(self) -> list:

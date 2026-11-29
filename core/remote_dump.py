@@ -79,34 +79,59 @@ def resolve_ssh_host(task: dict):
         except (ValueError, TypeError):
             pass
 
-    # 1.5) Agent 代理通道（agent+ssh 双模）：按数据库地址匹配 agent_hosts。
-    #      transport=agent → 强制 Agent（未注册/不在线也不回退 SSH）；
-    #      auto → Agent 在线即优先，离线继续走 SSH 纳管匹配。
+    # 1.5) 备份通道（与库型正交）：lan=只用 SSH/TCP；lanfree=只用 Agent；
+    #      auto=有在线 Agent 优先。任务级 backup_transport 优先于主机级配置。
+    #      真机语义：LAN-Free = 数据流经 Agent（不经业务 LAN 直连数据库）。
+    _want = str(task.get("backup_transport") or extra.get("transport")
+                or "auto").strip().lower()
+    if _want not in ("auto", "lan", "lanfree"):
+        _want = "auto"
     host = (task.get("host") or "").strip()
     from core import agent_hosts as _ah
-    if host and host.lower() not in ("127.0.0.1", "localhost", "::1"):
+    _loopback = host.lower() in ("127.0.0.1", "localhost", "::1")
+    if _want == "lan":
+        # 明确要求走 LAN：完全跳过 Agent 匹配（即使本机装了 Agent 也不用）
+        rec = None
+    elif not host or _loopback:
+        # 本机/回环：LAN-Free 需要目标主机上的 Agent；本机场景如实拒绝，
+        # 而不是"看起来 LAN-Free、实际本地直读"。
+        if _want == "lanfree":
+            raise ValueError(
+                "LAN-Free 通道需要目标主机部署并纳管 Agent；当前任务的主机为"
+                "本机/回环地址（%s），请改为「LAN（直连）」或先纳管该主机的 Agent"
+                % (host or "空"))
+        rec = None
+    else:
         rec = _ah.get_by_host(host, (task.get("db_type") or "").strip().lower())
-        if rec:
-            mode = (rec.get("transport") or "auto").lower()
-            _agent_desc = {
-                "name": rec.get("name") or host,
-                "host_key": rec["host_key"],
-                "hostname": rec["hostname"],
-                "port": int(rec.get("port") or 8466),
-                "transport": "agent",
-                "agent_token": _ah.get_token(rec),
-                "os_type": "linux",
-                "remark": "Agent 代理通道（数据库服务器可不开 SSH）",
-            }
-            if mode == "agent":
-                return _agent_desc
-            try:
-                from core.agent_client import AgentTransport
-                AgentTransport(rec["hostname"], int(rec.get("port") or 8466),
-                               _ah.get_token(rec), timeout=5).health()
-                return _agent_desc
-            except Exception:
-                pass  # Agent 离线 → 回退 SSH 匹配
+    if _want == "lanfree" and not rec:
+        raise ValueError(
+            "LAN-Free 通道要求目标主机 %s 已纳管在线 Agent（当前未找到）；"
+            "请先在「Agent 管理」纳管，或将任务通道改为「LAN（直连）」" % host)
+    if rec:
+        mode = (rec.get("transport") or "auto").lower()
+        if _want == "lanfree":
+            mode = "agent"          # 任务级要求 LAN-Free → 强制 Agent
+        _agent_desc = {
+            "name": rec.get("name") or host,
+            "host_key": rec["host_key"],
+            "hostname": rec["hostname"],
+            "port": int(rec.get("port") or 8466),
+            "transport": "agent",
+            "agent_token": _ah.get_token(rec),
+            "os_type": "linux",
+            "remark": "Agent 代理通道（数据库服务器可不开 SSH）",
+        }
+        if mode == "agent":
+            return _agent_desc
+        try:
+            from core.agent_client import AgentTransport
+            # 探活超时放宽到 8s：Agent 首次协商（SM4 握手 + 能力自报）
+            # 在 5s 内偶发超时，会把「本可用的 LAN-Free」误判成离线而回退 SSH
+            AgentTransport(rec["hostname"], int(rec.get("port") or 8466),
+                           _ah.get_token(rec), timeout=8).health()
+            return _agent_desc
+        except Exception:
+            pass  # Agent 离线 → 回退 SSH 匹配
 
     # 2) 按数据库地址 IP 匹配（FIX-2026-001 P2：同机多库型纳管后，
     #    优先命中与任务库型一致的记录，其次通用记录，最后任一记录）
@@ -238,6 +263,47 @@ def _tool_path_export(tool_path: str) -> str:
     return f"export PATH={shlex.quote(tool_path)}:$PATH; "
 
 
+def as_name_list(value) -> list:
+    """把 tables / schemas 配置归一成名字列表。
+
+    支持 list/tuple/set，或字符串（逗号 / 分号 / 空白分隔）。
+
+    **字符串绝不能直接迭代**：那会按字符拆成 ``['e','2','e','_','r','t'...]``。
+    2026-11-27 真机（171 金仓）就踩了这个坑——``tables="e2e_rt_kb"`` 变成
+    ``sys_dump -t e -t 2 -t e ...``，备份 0 字节且报错。
+    """
+    if value is None:
+        return []
+    if isinstance(value, (list, tuple, set)):
+        return [str(x).strip() for x in value if str(x).strip()]
+    text = str(value).strip()
+    if not text:
+        return []
+    return [p.strip() for p in re.split(r"[,;\s]+", text) if p.strip()]
+
+
+def task_extra(task: dict) -> dict:
+    """读取任务 extra_options（dict 或 JSON 字符串），异常统一返回空 dict。"""
+    raw = (task or {}).get("extra_options")
+    if isinstance(raw, dict):
+        return raw
+    if isinstance(raw, str) and raw.strip():
+        try:
+            obj = json.loads(raw)
+            return obj if isinstance(obj, dict) else {}
+        except Exception:                            # noqa: BLE001
+            return {}
+    return {}
+
+
+def remote_nice_from_task(task: dict) -> bool:
+    """远端命令是否降优先级（默认 True，``extra_options.remote_nice=false`` 关闭）。"""
+    v = task_extra(task).get("remote_nice")
+    if v is None or str(v).strip() == "":
+        return True
+    return str(v).strip().lower() not in ("0", "false", "no", "off")
+
+
 def parse_task_env_vars(task: dict) -> dict:
     """解析任务级自定义环境变量（extra_options.env_vars）。
 
@@ -305,15 +371,70 @@ _task_env_export_cv: contextvars.ContextVar = contextvars.ContextVar(
 _task_env_dict_cv: contextvars.ContextVar = contextvars.ContextVar(
     "bp_task_env_dict", default={})
 
+# 远端命令是否降优先级（nice 19 + ionice idle class）。
+# 客户现场「客户端资源紧张时备份把生产库打挂」的主因是备份进程与业务抢
+# CPU/IO；这一步在唯一的命令收口 _wrap_login 上统一注入，覆盖 mysqldump /
+# pg_dump / xtrabackup / RMAN / expdp / tar 等全部通道，无需逐引擎改。
+_remote_nice_cv: contextvars.ContextVar = contextvars.ContextVar(
+    "bp_remote_nice", default=True)
 
-def set_task_env_export(export_str: str, env_dict: dict = None):
-    """设置当前上下文的任务环境变量前缀，返回 token 供 reset。"""
+
+def remote_nice_enabled() -> bool:
+    return bool(_remote_nice_cv.get())
+
+
+def _remote_nice_prefix() -> str:
+    """返回「把当前 shell 及其子进程降优先级」的 shell 前缀，已关闭则空串。
+
+    为什么不用 ``nice -n 19 <cmd>`` 前缀（2026-11-27 真机教训）：远程 shell
+    常常以 ``set -o pipefail; export ...; cmd`` 开头，把 ``nice/ionice`` 拼在
+    最前面会变成 ``ionice -c 3 set -o pipefail``——``set`` 是内建命令，直接报
+    ``ionice: 执行 set 失败``（金仓 sys_dump 因此 rc=1 备份失败）。
+
+    改为对 shell 自身 ``renice`` / ``ionice -p $$``：优先级被子进程继承，
+    不改写命令结构，也不受 ``set -e/pipefail`` 影响。ionice 缺失时只降 nice。
+    """
+    if not remote_nice_enabled():
+        return ""
+    # 2026-11-28：从「只降优先级」升级为「可设硬上限」——由 client_guard 按
+    # 系统设置/任务选项生成前缀（内存 ulimit -v、CPU cpulimit、ionice/nice）。
+    # 这里保持唯一收口，mysqldump / xtrabackup / pg_dump / RMAN / tar 等
+    # 全部通道自动生效，无需逐引擎改。
+    try:
+        from core import client_guard
+        return client_guard.build_prefix()
+    except Exception:  # noqa: BLE001 - 兜底回旧行为，绝不阻断备份
+        return ("{ command -v ionice >/dev/null 2>&1 && "
+                "ionice -c 3 -p $$ >/dev/null 2>&1; "
+                "renice 19 -p $$ >/dev/null 2>&1; } || true; ")
+
+
+def set_task_env_export(export_str: str, env_dict: dict = None,
+                        remote_nice: bool = True):
+    """设置当前上下文的任务环境变量前缀，返回 token 供 reset。
+
+    remote_nice：远端命令是否降优先级（nice 19 + ionice idle）。默认开，
+    任务级 ``extra_options.remote_nice=false`` 可关。
+    """
     _task_env_dict_cv.set(dict(env_dict or {}))
-    return _task_env_export_cv.set(export_str or "")
+    tokens = (_task_env_export_cv.set(export_str or ""),
+              _remote_nice_cv.set(bool(remote_nice)))
+    return tokens
 
 
 def reset_task_env_export(token) -> None:
-    _task_env_export_cv.reset(token)
+    if isinstance(token, (tuple, list)):
+        for tok in token:
+            try:
+                if tok is not None:
+                    tok.var.reset(tok)
+            except Exception:                        # noqa: BLE001
+                pass
+        return
+    try:
+        _task_env_export_cv.reset(token)
+    except Exception:                                # noqa: BLE001
+        pass
 
 
 def current_task_env_export() -> str:
@@ -449,6 +570,11 @@ def remote_has_tool(ssh_host: dict, tool: str, check_user: str = None,
                 pass
 
 
+def last_probe_error() -> str:
+    """最近一次 remote_has_tool 探测的连接层失败原因（空串=无异常）。"""
+    return _LAST_PROBE_ERROR
+
+
 def _connect(ssh_host: dict):
     # Agent 代理通道：ssh_host 带 transport='agent'（resolve_ssh_host 注入）
     # 时返回 paramiko 兼容的 AgentSSHClient——引擎零改动。
@@ -466,7 +592,7 @@ def _connect(ssh_host: dict):
 
 
 def remote_exec_capture(ssh_host: dict, shell: str, timeout: int = 1800,
-                        idle_timeout: int = 0) -> dict:
+                        idle_timeout: int = 0, windows_utf8: bool = False) -> dict:
     """在远端执行一条 shell 命令，捕获 stdout/stderr/returncode。
 
     供 plugin_installer 远端安装/验证复用。shell 会被 _wrap_login 包裹
@@ -478,15 +604,24 @@ def remote_exec_capture(ssh_host: dict, shell: str, timeout: int = 1800,
 
     返回: {"returncode": int, "stdout": str, "stderr": str}
     """
-    from core.engines.file import _ssh_exec_pipe
+    from core.engines.file import _ssh_exec_pipe, _decode_remote_text
 
     client = None
     try:
         client = _connect(ssh_host)
+        # Windows OpenSSH 默认 shell 是 cmd，`bash -lc` 一律报
+        # 「'bash' 不是内部或外部命令」——必须先按 os_type 分流，
+        # 否则纳管成功的 Windows 主机所有远程命令都必然失败。
+        win = str((ssh_host or {}).get("os_type") or "").strip().lower() == "windows"
+        cmd = _wrap_login(shell, windows=win)
+        if win and windows_utf8:
+            # 仅诊断类调用切 UTF-8 代码页（避免中文输出按 GBK 落库成菱形乱码）。
+            # 数据库类命令（sqlcmd 等）保持原代码页，不改变既有输出编码约定。
+            cmd = "chcp 65001>nul && " + cmd
         out, err, rc = _ssh_exec_pipe(
-            client, _wrap_login(shell), timeout=timeout,
+            client, cmd, timeout=timeout,
             idle_timeout=idle_timeout)
-        stdout = out.decode("utf-8", "replace") if isinstance(out, bytes) else str(out or "")
+        stdout = _decode_remote_text(out)
         return {"returncode": rc, "stdout": stdout, "stderr": err or ""}
     except Exception as e:
         return {"returncode": -1, "stdout": "", "stderr": str(e)}
@@ -757,7 +892,7 @@ def _wrap_login(shell_cmd: str, windows: bool = False) -> str:
     # 覆盖所有引擎的远程命令与自定义脚本，且不影响工具探测的 PATH 前缀逻辑
     prefix = _task_env_export_cv.get() or ""
     # 用单引号包，并用 sed 把命令里的单引号转义（'\'' 方式）
-    escaped = (prefix + shell_cmd).replace("'", "'\\''")
+    escaped = (prefix + _remote_nice_prefix() + shell_cmd).replace("'", "'\\''")
     return f"bash -lc '{escaped}'"
 
 
@@ -1284,8 +1419,8 @@ def _build_mysql_dump_shell(client, task: dict, ssh_host: dict, mysqldump_bin: s
             "[remote_dump] 任务登记的风味是 %s，但目标端实测为 MariaDB：已剔除 "
             "MariaDB 的 mysqldump 不支持的参数（--set-gtid-purged）",
             task.get("db_type") or "mysql")
-    tables = [str(t).strip() for t in (extra.get("tables") or []) if str(t).strip()]
-    schemas = [str(s).strip() for s in (extra.get("schemas") or []) if str(s).strip()]
+    tables = as_name_list(extra.get("tables"))
+    schemas = as_name_list(extra.get("schemas"))
     schema_only = bool(extra.get("schema_only"))
     data_only = bool(extra.get("data_only"))
     use_st = extra.get("single_transaction") is not False
@@ -1414,7 +1549,19 @@ def _remote_mysql_dump(task: dict, ssh_host: dict, compress: int, extra_args: st
     fd = os.open(cnf_local, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "wb") as f:
         f.write(f"[client]\nuser={user}\npassword={pw}\n".encode("utf-8"))
-    remote_cnf = "/tmp/bk_rdump.cnf"
+    # 凭据文件曾写死 /tmp/bk_rdump.cnf：同一台数据库服务器并发跑两个 MySQL
+    # 备份时，后写者覆盖先写者 → 两个任务共用同一份账号密码（认证失败或连到
+    # 别人的实例）。改为任务级唯一路径，并落在任务暂存目录（/tmp 是 tmpfs 时
+    # resolve_stage_dir 会自动换到数据盘）。
+    from core.engines.file import _ssh_exec_pipe as _sep_cnf
+    _cnf_dir = resolve_stage_dir(client, task, "mysql").rstrip("/")
+    try:
+        _sep_cnf(client, _wrap_login("mkdir -p %s" % shlex.quote(_cnf_dir)),
+                 timeout=30)
+    except Exception:  # noqa: BLE001 - 建目录失败让 sftp.put 报真实错误
+        pass
+    remote_cnf = "%s/bk_rdump_t%s_%d.cnf" % (
+        _cnf_dir, int(task.get("id") or 0), os.getpid())
     try:
         sftp.put(cnf_local, remote_cnf)
         try:
@@ -1435,7 +1582,9 @@ def _remote_mysql_dump(task: dict, ssh_host: dict, compress: int, extra_args: st
         # 全实例：逐库 .sql → tar.gz（默认排除系统库）
         data = _remote_mysql_full_instance_tar(
             client, mysqldump_bin, remote_cnf, spec["port"], spec["extra"],
-            spec.get("flavor") or "")
+            spec.get("flavor") or "",
+            stage=prepare_stage(client, task, "mysql_full_instance",
+                                label="MySQL 全实例逐库 dump")[0])
         return data, "multi-db-tar", True
     shell = spec["shell"]
     enable = spec["enable"]
@@ -1719,12 +1868,17 @@ def _pg_family_resolve_dumpall_bin(client, cfg) -> str:
 def _pg_family_full_instance_shell(client, cfg: dict, dump_bin: str,
                                    user: str, pw: str, port: int,
                                    include_sys: bool = False,
-                                   tool_path: str = "") -> str:
+                                   tool_path: str = "",
+                                   stage: str = "") -> str:
     """全实例备份脚本（stdout=tar.gz 流）：逐库 dump + globals + manifest。
 
     每库 -Fc（独立一致性快照，支持并行恢复）；单库失败即整体失败（rc=32）；
     dumpall 缺失/失败仅降级跳过 globals（在 manifest 中标记），不阻塞备份。
     默认排除系统库（SYSTEM_DBS），include_sys=True 时包含。
+
+    ``stage``：远端逐库 dump 的工作目录基座（默认回退 /tmp）。客户机 /tmp
+    常是 tmpfs 或根分区，**整实例逐库 dump 会先占满它**——与全实例恢复的解包
+    目录同源风险，由调用方传任务暂存目录。
     """
     from core.engines.file import _ssh_exec_pipe
 
@@ -1759,11 +1913,14 @@ def _pg_family_full_instance_shell(client, cfg: dict, dump_bin: str,
         f"DUMP_BIN={shlex.quote(dump_bin)}",
         f"QUERY_BIN={shlex.quote(query_bin)}",
         f"DUMPALL_BIN={shlex.quote(dumpall_bin or '')}",
+        # 工作目录基座：父目录必须存在（mktemp -d 不自建父目录）
+        f"mkdir -p {shlex.quote(stage.rstrip('/') if stage else '/tmp')}",
         f"PORT={int(port)}",
         f"USERQ={shlex.quote(user)}",
         # openGauss：-W 密码参数（sha256 认证不读 PGPASSWORD；非 openGauss 为空）
         f"WARG={shlex.quote(_pg_w_pass(cfg, pw).strip())}",
-        'WORK=$(mktemp -d /tmp/bp_fullinst.XXXXXX)',
+        'WORK=$(mktemp -d ' + shlex.quote(
+            (stage.rstrip("/") if stage else "/tmp") + "/bp_fullinst.XXXXXX") + ')',
         "trap 'rm -rf \"$WORK\"' EXIT",
         'mkdir -p "$WORK/dbs"',
         f'MAINTS="{maints}"',
@@ -1824,7 +1981,7 @@ def _pg_family_full_instance_tar(client, cfg: dict, dump_bin: str,
 
 def _pg_family_dumpall_shell(client, cfg: dict,
                              user: str, pw: str, port: int,
-                             tool_path: str = "") -> str:
+                             tool_path: str = "", stage: str = "") -> str:
     """整实例 SQL 流脚本（stdout=SQL 文本，extra.all_db_mode="dumpall"）。"""
     from core.engines.file import _ssh_exec_pipe
     dumpall_bin = _pg_family_resolve_dumpall_bin(client, cfg)
@@ -1835,7 +1992,7 @@ def _pg_family_dumpall_shell(client, cfg: dict,
     env = _pg_family_env_exports(cfg, pw, bin_path=dumpall_bin)
     wpass = _pg_w_pass(cfg, pw)
     # gs_dumpall 的进度输出同样走 stdout 会污染 SQL 流：一律 -f 落盘再回传
-    tmpf = f"/tmp/.aidbm_ogdumpall_{os.getpid()}_{int(time.time())}"
+    tmpf = f"{stage or '/tmp'}/.aidbm_ogdumpall_{os.getpid()}_{int(time.time())}"
     shell = (
         f"set -o pipefail; {_tool_path_export(tool_path)}{env} "
         f"{dumpall_bin} -h 127.0.0.1 -p {port} -U {shlex.quote(user)}{wpass} "
@@ -1873,6 +2030,13 @@ def _pg_family_dump_shell(task: dict, ssh_host: dict, db_type: str,
     """
     cfg = _PG_FAMILY_TOOLING[db_type]
     client = _connect(ssh_host)
+    # 少数必须落盘的通道（-Fd 目录格式 / dumpall / openGauss -f）用**任务暂存
+    # 目录**而不是硬编码 /tmp：/tmp 常被挂成 tmpfs，大库直接把内存吃光
+    # （2026-11-22 实测 170 因 /tmp 是 1.5G tmpfs 导致可用内存掉到 48MB）。
+    try:
+        _stage = resolve_stage_dir(client, task, db_type)
+    except Exception:                            # noqa: BLE001
+        _stage = task_stage_dir(task)
     tp = task_tool_path(task)
     dump_bin = resolve_remote_tool(
         ssh_host, cfg["dump_tool"], check_user=cfg["check_user"], extra_paths=tp)
@@ -1900,8 +2064,8 @@ def _pg_family_dump_shell(task: dict, ssh_host: dict, db_type: str,
     except Exception:
         jobs = 1
     extra = extra0
-    schemas = [str(s).strip() for s in (extra.get("schemas") or []) if str(s).strip()]
-    tables = [str(t).strip() for t in (extra.get("tables") or []) if str(t).strip()]
+    schemas = as_name_list(extra.get("schemas"))
+    tables = as_name_list(extra.get("tables"))
 
     # ---- 全实例：逐库 tar / dumpall（勾选全部库或库名为空，且未指定表/schema）----
     if ((extra.get("use_all_db") or not db_name)
@@ -1911,12 +2075,13 @@ def _pg_family_dump_shell(task: dict, ssh_host: dict, db_type: str,
         if (extra.get("all_db_mode") or "").strip().lower() == "dumpall":
             return (client,
                     _pg_family_dumpall_shell(
-                        client, cfg, user, pw, port, tool_path=tp),
+                        client, cfg, user, pw, port, tool_path=tp,
+                        stage=_stage),
                     "dumpall")
         return (client,
                 _pg_family_full_instance_shell(
                     client, cfg, dump_bin, user, pw, port, include_sys,
-                    tool_path=tp),
+                    tool_path=tp, stage=_stage),
                 "multi-db-tar")
 
     # ---- 单库/多表/多 schema（原有行为）----
@@ -1957,7 +2122,7 @@ def _pg_family_dump_shell(task: dict, ssh_host: dict, db_type: str,
     if is_dir_fmt:
         # 目录格式（-Fd）：远端先 dump 到临时目录，再打成 tar.gz 流拉回；
         # 落盘后缀由调用方按 dump_format 决定（.dir.tar.gz）。
-        work = f"/tmp/.bk_pgdir_{os.getpid()}_{int(time.time())}"
+        work = f"{_stage}/.bk_pgdir_{os.getpid()}_{int(time.time())}"
         shell = (
             f"set -o pipefail; {_tool_path_export(tp)}{env} "
             # gs_dump -Fd 要求目标目录不存在（工具自行创建），只预建父目录
@@ -1972,7 +2137,7 @@ def _pg_family_dump_shell(task: dict, ssh_host: dict, db_type: str,
             # openGauss gs_dump：任何格式都必须 -f 落盘（含 -Fp——
             # gs_dump 的进度输出走 stdout，直接流式拉回会污染产物），
             # 先落盘到临时文件再 cat 回传；gs_dump 自身的 stdout（进度）丢弃
-            tmpf = f"/tmp/.aidbm_ogdump_{os.getpid()}_{int(time.time())}"
+            tmpf = f"{_stage}/.aidbm_ogdump_{os.getpid()}_{int(time.time())}"
             shell = (
                 f"set -o pipefail; {_tool_path_export(tp)}{env} "
                 f"{dump_bin} -h 127.0.0.1 -p {port} -U {shlex.quote(user)} {fmt_flag} "
@@ -2465,7 +2630,7 @@ def _start_remote_dump(client, sftp, spec: dict, stage: str, sh_path: str,
 def _sftp_pull_incremental(sftp, remote_path: str, rc_path: str, local_path: str,
                            meta: dict, p: dict, label: str = "",
                            rate_kbps: int = 0, has_rc: bool = True,
-                           stable_secs: float = None) -> int:
+                           stable_secs: float = None, tee_writer=None) -> int:
     """按 offset 增量拉取远端文件：边导出边传，中断后从断点继续。
 
     has_rc: 远端是否有「完成标记」（rc 文件）。逻辑备份产物由 dump 脚本写 rc；
@@ -2550,6 +2715,9 @@ def _sftp_pull_incremental(sftp, remote_path: str, rc_path: str, local_path: str
                         if not chunk:
                             break
                         lf.write(chunk)
+                        if tee_writer is not None:
+                            # 边拉边切块入池：与写本地文件同一份字节，零二次读盘
+                            tee_writer.write(chunk)
                         offset += len(chunk)
                         idle_since = _t.time()
                         # 平台侧限速（KB/s）：按"应耗时"补 sleep，不依赖远端 pv。
@@ -2711,14 +2879,21 @@ def resolve_stage_dir(client, task: dict, db_type: str = "") -> str:
     if hit and (time.time() - hit[0]) < 1800:
         return hit[1]
     chosen = stage
+    detected = False
     try:
         from core.engines.file import _ssh_exec_pipe
-        cmd = ("stat -f -c %%T %s 2>/dev/null; df -P -B1 %s 2>/dev/null | tail -1 | "
-               "awk '{print $4}'" % (shlex.quote(stage), shlex.quote(stage)))
+        # 必须先 mkdir -p：目录不存在时 `stat -f` 直接失败，fstype 为空 →
+        # 被当成"非 tmpfs"，于是**首次使用**（暂存目录还没建）永远规避不了
+        # tmpfs（2026-11-28 真机实测：171 的 /tmp 是 1.5G tmpfs，前三次
+        # resolve 全返回 /tmp/bk_stage，直到目录被建出来才识别）。
+        cmd = ("mkdir -p %s 2>/dev/null; stat -f -c %%T %s 2>/dev/null; "
+               "df -P -B1 %s 2>/dev/null | tail -1 | awk '{print $4}'"
+               % (shlex.quote(stage), shlex.quote(stage), shlex.quote(stage)))
         out, _e, rc = _ssh_exec_pipe(client, _wrap_login(cmd), timeout=20)
         txt = out.decode("utf-8", "replace") if isinstance(out, bytes) else (out or "")
         lines = [x.strip() for x in txt.splitlines() if x.strip()]
         fstype = lines[0].lower() if lines else ""
+        detected = bool(fstype)
         free = int(lines[1]) if len(lines) > 1 and lines[1].isdigit() else 0
         if "tmpfs" in fstype:
             log = logging.getLogger(__name__)
@@ -2748,7 +2923,10 @@ def resolve_stage_dir(client, task: dict, db_type: str = "") -> str:
                             stage, free / 1024 ** 3, chosen, best_free / 1024 ** 3)
     except Exception as e:  # noqa: BLE001 - 探测失败沿用默认，不阻断备份
         logging.getLogger(__name__).debug("[remote_dump] tmpfs 探测失败: %s", str(e)[:120])
-    _STAGE_AUTO_CACHE[ck] = (time.time(), chosen)
+    # 只缓存"确认过"的结果：探测失败（老客户端/权限/超时）不能被固化 30 分钟，
+    # 否则一条坏缓存会把 tmpfs 规避长期封杀。
+    if detected:
+        _STAGE_AUTO_CACHE[ck] = (time.time(), chosen)
     return chosen
 
 
@@ -2794,18 +2972,22 @@ def _probe_datadir(client, db_type: str, os_user: str,
 
 
 def ensure_remote_stage_ok(client, task: dict, dir_path: str,
-                           label: str = "", need_factor: float = 1.5) -> str:
+                           label: str = "", need_factor: float = 1.5,
+                           need_bytes: int = 0) -> str:
     """远端暂存目录空间与分区安全检查（返回警告文案，""=无警告）。
 
     - 目录不存在则创建；
     - 需求预算 = 该任务最近一次成功备份产物大小 × need_factor（同形态近似）；
+      need_bytes > 0 时以它为准（恢复链路已知待写入字节数时更精确）；
       空闲 < 预算 → RuntimeError（在写盘前失败并给出明确处置指引，
       而不是备份跑到中途 ENOSPC）；
     - 目录与 / 同文件系统、或空闲 < 2GB → 警告（调用方并入任务消息）。
     """
     from core.engines.file import _ssh_exec_pipe
+    # 高负载库机（170 实测 load≈35、SSH 建连 54s）用 30s 会必然超时，
+    # 进而被误判为"空间不足"。暂存目录探测统一给 90s。
     _ssh_exec_pipe(client, _wrap_login(f"mkdir -p {shlex.quote(dir_path)}"),
-                   timeout=30)
+                   timeout=90)
     out, _e, _rc = _ssh_exec_pipe(
         client, _wrap_login(
             f"df -P -B1 {shlex.quote(dir_path)} | tail -1; "
@@ -2835,11 +3017,12 @@ def ensure_remote_stage_ok(client, task: dict, dir_path: str,
                 need = int(float(row["size_bytes"]) * need_factor)
     except Exception:
         need = 0
+    if need_bytes and int(need_bytes) > need:
+        need = int(need_bytes)
     if need and free is not None and free < need:
         raise RuntimeError(
             f"远端暂存目录 {dir_path} 空闲空间不足：剩余 {db.human_size(free)}，"
-            f"按上次成功备份 {db.human_size(int(need / need_factor))} 的 "
-            f"{need_factor:.1f} 倍预算需要 {db.human_size(need)}。"
+            f"本次{label or '任务'}预计需要 {db.human_size(need)}。"
             f"请在任务高级选项配置「远端暂存目录」(backup_stage_dir) 到实际挂载"
             f"分区，或清理该机空间后重试")
     warns = []
@@ -2853,6 +3036,155 @@ def ensure_remote_stage_ok(client, task: dict, dir_path: str,
         logging.getLogger(__name__).warning(
             "[remote_dump] %s: %s", label or "stage", w)
     return w
+
+
+def prepare_stage(client, task: dict, kind: str = "", need_bytes: int = 0,
+                  label: str = "", log=None, need_factor: float = 1.5) -> tuple:
+    """大产物暂存目录统一准备：解析 → 建目录 → 空间预检 → 告警回传。
+
+    统一入口的意义：此前 12 处调用点各自写「resolve_stage_dir + mkdir +
+    ensure_remote_stage_ok + 打日志」，漏掉其中任何一步就会重新出现
+    「写客户机 /tmp」「跑到中途 ENOSPC」「无告警」这类问题。
+
+    返回 ``(stage_dir, warn)``；空间不足抛 ``RuntimeError``（调用方转任务失败，
+    不要降级继续写盘）。``need_bytes`` 为本次待写入字节数（0 表示按上次成功
+    备份体积 × 1.5 估算）。
+    """
+    stage_dir = resolve_stage_dir(client, task, kind)
+    warn = ensure_remote_stage_ok(client, task, stage_dir,
+                                  label=label or kind or "暂存目录",
+                                  need_factor=need_factor,
+                                  need_bytes=need_bytes)
+    if warn and log:
+        try:
+            log(f"[暂存目录提示] {warn}")
+        except Exception:  # noqa: BLE001 - 日志失败不影响主流程
+            pass
+    return stage_dir, warn
+
+
+# --------------------------------------------------------------------------- #
+# Windows 目标暂存目录（2026-11-28）
+#
+# Windows 没有 /tmp，旧实现一律落 `C:\Windows\Temp`（系统盘 + 系统目录）：
+# 大包会写满系统盘，且与系统临时文件混在一起，事后排障分不清谁的残留。
+# 新策略：
+#   1) extra_options.backup_stage_dir / stage_dir 显式指定优先；
+#   2) 默认 %ProgramData%\AIDBM\stage —— ProgramData 的 ACL 允许普通用户在
+#      其下建目录，不需要提权（C:\AIDBM 这种根目录普通用户建不了）；
+#   3) 开写前按所在盘可用空间做预检（不足即失败，不跑到一半 ENOSPC）。
+# --------------------------------------------------------------------------- #
+
+_WIN_STAGE_CACHE = {}
+
+
+def _win_run(client, cmd: str, timeout: int = 30) -> tuple:
+    """执行 Windows cmd 命令（**不套 bash -lc**）。返回 (out, err, rc)。"""
+    _i, o, e = client.exec_command(cmd, timeout=timeout)
+    out = o.read().decode("utf-8", "replace")
+    err = e.read().decode("utf-8", "replace")
+    try:
+        rc = o.channel.recv_exit_status()
+    except Exception:  # noqa: BLE001 - 通道已关时拿不到退出码
+        rc = 0
+    return out, err, rc
+
+
+def windows_stage_dir(client, task: dict) -> str:
+    """Windows 任务暂存目录（返回**正斜杠**形式，SFTP 与 tar.exe 都接受）。"""
+    extra = _task_extra(task)
+    explicit = str(extra.get("backup_stage_dir") or extra.get("stage_dir") or "").strip()
+    if explicit:
+        p = explicit.replace("\\", "/").rstrip("/")
+        try:
+            _win_run(client, 'if not exist "%s" mkdir "%s"'
+                     % (p.replace("/", "\\"), p.replace("/", "\\")), timeout=30)
+        except Exception:  # noqa: BLE001
+            pass
+        return p
+    key = str((task or {}).get("ssh_host_key") or (task or {}).get("host") or "")
+    hit = _WIN_STAGE_CACHE.get(key)
+    if hit and (time.time() - hit[0]) < 1800:
+        return hit[1]
+    base = ""
+    try:
+        out, _e, _rc = _win_run(client, "echo %ProgramData%", timeout=20)
+        lines = [x.strip() for x in (out or "").splitlines() if x.strip()]
+        base = lines[-1] if lines else ""
+    except Exception:  # noqa: BLE001
+        base = ""
+    if not base or "%" in base:
+        base = r"C:\ProgramData"
+    path = base.replace("\\", "/").rstrip("/") + "/AIDBM/stage"
+    parent = path.rsplit("/", 1)[0]
+    for p in (parent, path):
+        try:
+            _win_run(client, 'if not exist "%s" mkdir "%s"'
+                     % (p.replace("/", "\\"), p.replace("/", "\\")), timeout=30)
+        except Exception:  # noqa: BLE001 - 建目录失败让后续写入报真实错误
+            pass
+    _WIN_STAGE_CACHE[key] = (time.time(), path)
+    return path
+
+
+def ensure_win_stage_ok(client, task: dict, dir_path: str, label: str = "",
+                        need_factor: float = 1.5, need_bytes: int = 0) -> str:
+    """Windows 暂存盘空间预检（返回告警，""=无）。预算不足抛 RuntimeError。"""
+    free = None
+    try:
+        drive = str(dir_path).replace("\\", "/").split(":")[0] + ":"
+        out, _e, _rc = _win_run(
+            client,
+            'powershell -NoProfile -Command "(Get-PSDrive -Name %s).Free"'
+            % drive.replace(":", ""), timeout=30)
+        num = "".join(ch for ch in (out or "") if ch.isdigit())
+        free = int(num) if num else None
+    except Exception:  # noqa: BLE001
+        free = None
+
+    need = 0
+    try:
+        tid = int(task.get("id") or 0)
+        if tid:
+            row = db.query_one(
+                "SELECT size_bytes FROM backup_records WHERE task_id=? AND "
+                "status='success' ORDER BY id DESC LIMIT 1", (tid,))
+            if row and row.get("size_bytes"):
+                need = int(float(row["size_bytes"]) * need_factor)
+    except Exception:
+        need = 0
+    if need_bytes and int(need_bytes) > need:
+        need = int(need_bytes)
+    if need and free is not None and free < need:
+        raise RuntimeError(
+            f"Windows 暂存目录 {dir_path} 所在盘空间不足：剩余 {db.human_size(free)}，"
+            f"本次{label or '任务'}预计需要 {db.human_size(need)}。"
+            f"请在任务高级选项配置「远端暂存目录」(backup_stage_dir) 到其余磁盘，"
+            f"或清理该盘后重试")
+    warns = []
+    if free is not None and free < 2 * 1024 ** 3:
+        warns.append(f"Windows 暂存目录 {dir_path} 剩余空间仅 {db.human_size(free)}")
+    w = "；".join(warns)
+    if w:
+        logging.getLogger(__name__).warning(
+            "[remote_dump] %s: %s", label or "win-stage", w)
+    return w
+
+
+def prepare_stage_win(client, task: dict, label: str = "", need_bytes: int = 0,
+                      need_factor: float = 1.5, log=None) -> tuple:
+    """Windows 版统一入口：解析 → 建目录 → 空间预检 → 告警回传。"""
+    stage_dir = windows_stage_dir(client, task)
+    warn = ensure_win_stage_ok(client, task, stage_dir,
+                               label=label or "暂存目录",
+                               need_factor=need_factor,
+                               need_bytes=need_bytes)
+    if warn and log:
+        try:
+            log(f"[暂存目录提示] {warn}")
+        except Exception:  # noqa: BLE001
+            pass
+    return stage_dir, warn
 
 
 def fixed_remote_path(task: dict, db_type: str, name: str, client=None) -> str:
@@ -3019,7 +3351,8 @@ def sftp_pull_resumable(client, remote_path: str, local_path: str, *,
                         task: dict, key: str = "", db_type: str = "fixed",
                         host_key: str = "", has_rc: bool = False,
                         rc_path: str = "", stable_secs: float = None,
-                        label: str = "", min_size: int = 0) -> dict:
+                        label: str = "", min_size: int = 0,
+                        tee_writer=None) -> dict:
     """固定产物的断点续传拉回（中断后从已传字节继续，**不重跑备份**）。
 
     has_rc=True 时按 rc 标记判定结束（逻辑备份形态），否则按 stable_secs 判定。
@@ -3028,6 +3361,9 @@ def sftp_pull_resumable(client, remote_path: str, local_path: str, *,
     """
     p = transfer_params(task)
     resume = bool(p.get("resume"))
+    if tee_writer is not None:
+        # 流式入池时切块依赖完整字节流（缺前缀 → 块边界全错），因此必须整趟重拉
+        resume = False
     os.makedirs(os.path.dirname(local_path) or ".", exist_ok=True)
     part_path = _resume_part_path(local_path, task, db_type, key=key)
     meta = _meta_read(part_path) if resume else {}
@@ -3084,7 +3420,8 @@ def sftp_pull_resumable(client, remote_path: str, local_path: str, *,
             _sftp_pull_incremental(
                 sftp, remote_path, rc_path, part_path, meta, p,
                 label=label or db_type, rate_kbps=int(p.get("rate_kbps") or 0),
-                has_rc=bool(has_rc), stable_secs=stable_secs)
+                has_rc=bool(has_rc), stable_secs=stable_secs,
+                tee_writer=tee_writer)
             size = os.path.getsize(part_path)
             if int(sftp.stat(remote_path).st_size) != size or not _sftp_prefix_matches(
                     sftp, remote_path, part_path, size):
@@ -3204,6 +3541,121 @@ def sftp_pull_files_parallel(ssh_host: dict, items: list, *,
     return out
 
 
+class StreamDumpUnsupported(RuntimeError):
+    """该库型 / 产物形态暂不支持流式直采（调用方回退普通通道并如实提示）。"""
+
+
+def remote_db_dump_stream_to_file(task: dict, ssh_host: dict, db_type: str,
+                                  final_path: str, compress: int = 0,
+                                  extra_args: str = "", tee_writer=None,
+                                  timeout: int = 7200) -> dict:
+    """远端 dump 的 stdout **直连**平台文件（可同时 tee 入去重池）。
+
+    与 ``remote_db_dump_to_file`` 的差别：不再「远端先落 stage、平台再增量拉回」，
+    而是 ``mysqldump ... | zstd`` 直接流到平台——**被备份主机不产生任何中间
+    文件**（旧通道把完整产物写进客户机 /tmp，大库直接把客户端磁盘打满）。
+
+    代价：流式产物无法从中间续传（压缩流丢前缀即损坏），断连只能整趟重传。
+
+    返回 dict(path, size, compressed, fmt, suffix, sha256, resumed=False, streamed=True)。
+    """
+    _dt = (db_type or "").lower()
+    _mysql_family = _dt in ("mysql", "mariadb", "tidb", "oceanbase")
+    _pg_family = _dt in ("postgresql", "kingbase", "opengauss", "panwei",
+                         "highgo", "uxdb")
+    if not (_mysql_family or _pg_family):
+        raise StreamDumpUnsupported(
+            "流式直采暂不支持 %s（MySQL 系 / PG 系之外请用普通通道）" % db_type)
+    if _pg_family:
+        # PG 系：_pg_family_dump_shell 返回的 shell 本身就是把产物写到 stdout
+        # （-Fd 分支在远端收尾成 tar 流），直接接 SSH 流即可。
+        _client, _shell, _fmt = _pg_family_dump_shell(task, ssh_host, _dt, compress)
+        if not _shell or _fmt != "single":
+            raise StreamDumpUnsupported("该 PG 导出形态（%s）不支持流式直采" % _fmt)
+        from core.engines.file import _ssh_exec_pipe_to_file
+        _part = str(final_path) + ".part"
+        r = _ssh_exec_pipe_to_file(
+            _client, _wrap_login(_shell), _part, timeout=timeout, resume=False,
+            tee_writer=tee_writer, label="%s 流式直采" % _PG_FAMILY_TOOLING[_dt]["label"])
+        if int(r.get("rc") or 0) != 0:
+            if tee_writer is not None:
+                try:
+                    tee_writer.abort(RuntimeError("dump rc=%s" % r.get("rc")))
+                except Exception:
+                    pass
+            try:
+                os.unlink(_part)
+            except OSError:
+                pass
+            raise RuntimeError("远程 %s 失败(rc=%s): %s" % (
+                _PG_FAMILY_TOOLING[_dt]["label"], r.get("rc"),
+                str(r.get("err") or "").strip()[-400:]))
+        if tee_writer is not None:
+            tee_writer.finish()
+        os.replace(_part, final_path)
+        return {"path": final_path, "size": os.path.getsize(final_path),
+                "compressed": True, "fmt": "single", "suffix": "",
+                "resumed": False, "streamed": True,
+                "sha256": db.sha256_file(final_path)}
+    client = _connect(ssh_host)
+    sftp = client.open_sftp()
+    cnf_local = tempfile.mktemp(suffix=".cnf")
+    user = task.get("username") or "root"
+    pw = db.decrypt_secret(task.get("password") or "")
+    fd = os.open(cnf_local, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+    with os.fdopen(fd, "wb") as f:
+        f.write(("[client]\nuser=%s\npassword=%s\n" % (user, pw)).encode("utf-8"))
+    remote_cnf = "/tmp/bk_rdump.cnf"
+    part = str(final_path) + ".part"
+    try:
+        sftp.put(cnf_local, remote_cnf)
+        try:
+            sftp.chmod(remote_cnf, 0o600)
+        except Exception:
+            pass
+        mysqldump_bin = _resolve_mysql_dump_bin(client, task, remote_cnf)
+        spec = _build_mysql_dump_shell(client, task, ssh_host, mysqldump_bin,
+                                       remote_cnf, compress, extra_args)
+        if spec.get("fmt") != "single" or not spec.get("shell"):
+            raise StreamDumpUnsupported("全实例（逐库 tar）产物不支持流式直采")
+        from core.engines.file import _ssh_exec_pipe_to_file
+        r = _ssh_exec_pipe_to_file(
+            client, _wrap_login(spec["shell"]), part, timeout=timeout,
+            resume=False, tee_writer=tee_writer, label="mysqldump 流式直采")
+        if int(r.get("rc") or 0) != 0:
+            if tee_writer is not None:
+                try:
+                    tee_writer.abort(RuntimeError("mysqldump rc=%s" % r.get("rc")))
+                except Exception:
+                    pass
+            try:
+                os.unlink(part)
+            except OSError:
+                pass
+            raise RuntimeError("远程 mysqldump 失败(rc=%s): %s" % (
+                r.get("rc"), str(r.get("err") or "").strip()[-400:]))
+        if tee_writer is not None:
+            tee_writer.finish()      # 池入库必须成功，否则本次备份判失败
+        os.replace(part, final_path)
+        return {"path": final_path, "size": os.path.getsize(final_path),
+                "compressed": bool(spec.get("enable")), "fmt": "single",
+                "suffix": spec.get("suffix") or "", "resumed": False,
+                "streamed": True, "sha256": db.sha256_file(final_path)}
+    finally:
+        try:
+            sftp.remove(remote_cnf)
+        except Exception:
+            pass
+        try:
+            os.remove(cnf_local)
+        except OSError:
+            pass
+        try:
+            sftp.close()
+        except Exception:
+            pass
+
+
 def _remote_mysql_dump_to_file(task: dict, ssh_host: dict, final_path: str,
                                compress: int, extra_args: str = "",
                                resume: bool = True) -> dict:
@@ -3237,22 +3689,51 @@ def _remote_mysql_dump_to_file(task: dict, ssh_host: dict, final_path: str,
         spec = _build_mysql_dump_shell(client, task, ssh_host, mysqldump_bin,
                                        remote_cnf, compress, extra_args)
         if spec["fmt"] == "multi-db-tar":
-            # 全实例：远端逐库 dump 后 tar.gz 拉回（产物本身是 tar 流，暂无续传形态）
-            data = _remote_mysql_full_instance_tar(
-                client, mysqldump_bin, remote_cnf, spec["port"], spec["extra"],
-                spec.get("flavor") or "")
-            with open(final_path, "wb") as lf:
-                lf.write(data)
-            return {"path": final_path, "size": len(data), "compressed": True,
-                    "fmt": "multi-db-tar", "suffix": ".tar.gz",
-                    "sha256": db.sha256_file(final_path), "resumed": False}
+            # 全实例：远端逐库 dump 后 tar.gz 直出（远端不写第二份 tar）。
+            # 2026-11-27 整改：接收端改**流式落盘**——原通道 `_ssh_exec_pipe`
+            # 把整包 tar 读进 bytearray，GB 级实例直接把平台内存打爆；现在用
+            # 有界缓冲边收边写盘，并顺手 tee 进去重池实现「传输即入库」。
+            from core import stream_pool as _sp
+            # 池内对象名按**最终真实后缀**命名：此刻 final_path 还是猜测后缀
+            # （.sql.zst），全实例最终会被 rename 成 .tar.gz，名字错了会让
+            # 运维按名找产物时误导。
+            _key_base = os.path.basename(final_path)
+            for _suf in (".sql.zst", ".sql.gz", ".sql", ".dump"):
+                if _key_base.endswith(_suf):
+                    _key_base = _key_base[: -len(_suf)] + ".tar.gz"
+                    break
+            _tee, _pname = _sp.pool_tee_for_task(
+                task, spec["extra"], _key_base, logging.getLogger(__name__))
+            try:
+                _res = _remote_mysql_full_instance_tar_file(
+                    client, mysqldump_bin, remote_cnf, spec["port"],
+                    spec["extra"], spec.get("flavor") or "", final_path,
+                    tee_writer=_tee,
+                    stage=prepare_stage(client, task, "mysql_full_instance",
+                                        label="MySQL 全实例逐库 dump")[0])
+                _snap = _tee.finish() if _tee is not None else None
+            except BaseException:
+                if _tee is not None:
+                    try:
+                        _tee.abort()
+                    except Exception:
+                        pass
+                raise
+            _out = {"path": final_path, "size": _res["size"],
+                    "compressed": True, "fmt": "multi-db-tar",
+                    "suffix": ".tar.gz", "sha256": _res["sha256"],
+                    "resumed": False}
+            if _snap is not None:
+                _out["pool_copy"] = _sp.snapshot_pool_copy(
+                    _tee, _res["sha256"])
+                _out["pool_copy"]["snapshot_id"] = _snap.get("id")
+            return _out
 
         stage = resolve_stage_dir(client, task)
         stage_warn = ""
         if not (meta and _meta_usable(meta, ssh_host, spec, p)):
-            # 全新导出前：空间/分区安全检查（断点续传复用时不重复写盘，跳过）
-            stage_warn = ensure_remote_stage_ok(
-                client, task, stage, label="mysqldump")
+            # 全新导出前：解析 + 建目录 + 空间/分区安全检查（断点复用时跳过）
+            stage, stage_warn = prepare_stage(client, task, label="mysqldump")
         if meta and _meta_usable(meta, ssh_host, spec, p) \
                 and not _remote_breakpoint_alive(sftp, meta):
             # 断点还"在 TTL 内"，但远端产物已经不存在（客户清过 /tmp、目标机重启、
@@ -3345,7 +3826,8 @@ def _remote_mysql_dump_to_file(task: dict, ssh_host: dict, final_path: str,
 
 def _remote_stage_pull_to_file(client, ssh_host: dict, task: dict, shell: str,
                                final_path: str, *, label: str, stage_key: str,
-                               min_size: int = 1, reuse_hours: float = 24.0) -> dict:
+                               min_size: int = 1, reuse_hours: float = 24.0,
+                               tee_writer=None) -> dict:
     """通用「远端 shell stdout → stage 落盘 → 断点续传拉回」通道。
 
     所有远端 dump（PG 系/Redis/MongoDB/MySQL 等同构）的通用三能力底座：
@@ -3356,7 +3838,10 @@ def _remote_stage_pull_to_file(client, ssh_host: dict, task: dict, shell: str,
     - 限速：transfer_params(task).rate_kbps 平台侧 sleep 限速。
     返回 dict(path, size, sha256, resumed, dumped)。
     """
-    stage = fixed_remote_path(task, stage_key, "f")
+    # 必须传 client：否则 fixed_remote_path 退回 task_stage_dir，不做 tmpfs
+    # 规避 —— Redis RDB / MongoDB 归档 / PG 系 dump 的远端 stage 就会落在
+    # 客户机 /tmp（常是 1.5G tmpfs，等于吃内存）。
+    stage = fixed_remote_path(task, stage_key, "f", client=client)
     rc_file = stage + ".rc"
     err_file = stage + ".err"
     dumped = True
@@ -3410,11 +3895,32 @@ def _remote_stage_pull_to_file(client, ssh_host: dict, task: dict, shell: str,
     else:
         _rm_remote(err_file)
 
-    res = sftp_pull_resumable(
-        client, stage, final_path, task=task,
-        key=stage_key, db_type="fixed",
-        host_key=(ssh_host or {}).get("host_key", ""),
-        has_rc=False, label=label, min_size=min_size)
+    if tee_writer is not None:
+        # 流式直采（2026-11-27）：`cat stage` 直接流进平台，边收边切块写入去重池。
+        # 注意 tee 必须收到**完整字节流**（切块依赖前缀），所以这里不用本地断点续传；
+        # 断点续传落在池侧块边界上（A 类通道已有），中断则整趟重拉。
+        from core.engines.file import _ssh_exec_pipe_to_file
+        _tp = transfer_params(task)
+        _r = _ssh_exec_pipe_to_file(
+            client, "cat %s" % shlex.quote(stage), final_path,
+            timeout=_tp["cmd_timeout"], resume=False,
+            tee_writer=tee_writer, label=label)
+        if int(_r.get("rc") or 0) != 0:
+            raise RuntimeError("拉取远端产物失败(rc=%s): %s"
+                               % (_r.get("rc"),
+                                  str(_r.get("err") or "").strip()[-400:]))
+        _size = os.path.getsize(final_path) if os.path.exists(final_path) else 0
+        if _size < int(min_size or 1):
+            raise RuntimeError("远端产物为空或过小（%d 字节）" % _size)
+        res = {"path": final_path, "size": _size,
+               "sha256": _r.get("sha256") or "", "resumed": False,
+               "streamed": True}
+    else:
+        res = sftp_pull_resumable(
+            client, stage, final_path, task=task,
+            key=stage_key, db_type="fixed",
+            host_key=(ssh_host or {}).get("host_key", ""),
+            has_rc=False, label=label, min_size=min_size)
     # 拉回成功后清 stage 残件：下次备份源可能已变化，防续到过期数据
     _rm_remote(stage, rc_file, err_file)
     res["dumped"] = dumped
@@ -3422,9 +3928,144 @@ def _remote_stage_pull_to_file(client, ssh_host: dict, task: dict, shell: str,
     return res
 
 
+# 这些库型由各自引擎/上层通道自行处理流式（stdout 直出或引擎内建 tee），
+# 统一入口不再自建 tee，避免同一产物入库两次
+_STREAM_OWNED_BY_ENGINE = {
+    "mysql", "mariadb", "tidb", "oceanbase",
+    "postgresql", "kingbase", "opengauss", "panwei", "highgo", "uxdb",
+}
+
+
+def _task_extra(task: dict) -> dict:
+    """宽松解析任务 extra_options（调用方可能传 dict 或 JSON 字符串）。"""
+    import json as _json
+    raw = (task or {}).get("extra_options")
+    if isinstance(raw, dict):
+        return raw
+    try:
+        return _json.loads(raw or "{}") or {}
+    except Exception:
+        return {}
+
+
+
+def pull_artifact_streaming(client, remote_path: str, local_path: str, *,
+                            task: dict, label: str = "", key: str = "",
+                            db_type: str = "fixed", host_key: str = "",
+                            has_rc: bool = False, rc_path: str = "",
+                            stable_secs: float = None, min_size: int = 0) -> dict:
+    """拉取远端固定产物，**同时**流式切块写入去重池（2026-11-27）。
+
+    适用所有"远端工具必须先把产物写成文件"的通道：Oracle expdp .dmp /
+    达梦 .dmp / SQLServer .bak / xtrabackup 目录 tar / VM 导出文件。
+    与旧路径的差别：不再"拉成完整本地文件 → 备份完成后再整份搬进池"，
+    而是拉取循环里同一份字节直接切块入池；入池失败会让备份失败（不静默）。
+
+    返回底层结果 + ``pool_copy``（未开启流式直采时不含该键）。
+    """
+    from core import stream_pool as _sp
+    extra = _task_extra(task)
+    tee, _pname = _sp.pool_tee_for_task(
+        task, extra, os.path.basename(local_path), logging.getLogger(__name__))
+    try:
+        res = sftp_pull_resumable(
+            client, remote_path, local_path, task=task, key=key,
+            db_type=db_type, host_key=host_key, has_rc=has_rc,
+            rc_path=rc_path, stable_secs=stable_secs, label=label,
+            min_size=min_size, tee_writer=tee)
+    except BaseException:
+        if tee is not None:
+            try:
+                tee.abort()
+            except Exception:
+                pass
+        raise
+    if tee is not None:
+        snap = tee.finish()
+        res["pool_copy"] = _sp.snapshot_pool_copy(tee, res.get("sha256") or "")
+        res["pool_copy"]["snapshot_id"] = snap.get("id")
+        res["streamed"] = True
+    return res
+
+
+def stream_cmd_to_file(client, cmd: str, local_path: str, *, task: dict = None,
+                       label: str = "", key: str = "", db_type: str = "fixed",
+                       host_key: str = "", allow_rc=(0,), min_size: int = 1,
+                       timeout: int = 0, tee_writer=None) -> dict:
+    """把远端命令的 **stdout 直接流到本地文件**，客户端不落中间产物。
+
+    与 ``pull_artifact_streaming`` 的区别：那个是"远端已有文件 → 拉回来"，
+    这个是"远端边产出边传"，因此**客户端零落盘**（少一份峰值体积）。
+    代价：没有本地断点续传（中断需整趟重传）——远端源仍在，重试可复用。
+
+    ``allow_rc``：GNU tar 读运行中的数据目录会返回 rc=1（file changed as we
+    read it）但产物完整，调用方按需放宽。
+    任务开启 ``stream_to_pool`` 时同一条字节流直接切块入池（入池失败 = 备份失败）。
+    """
+    from core import stream_pool as _sp
+    from core.engines.file import _ssh_exec_pipe_to_file
+
+    extra = _task_extra(task or {})
+    # 调用方已经建好 tee（如统一入口为未自建 tee 的库型预建）时直接复用，
+    # 否则同一产物会被入库两次。
+    tee, _pname = (tee_writer, "")
+    own_tee = tee_writer is None
+    if own_tee and task and _sp.stream_enabled(extra):
+        tee, _pname = _sp.pool_tee_for_task(
+            task, extra, os.path.basename(local_path),
+            logging.getLogger(__name__))
+    os.makedirs(os.path.dirname(os.path.abspath(local_path)), exist_ok=True)
+    tp = transfer_params(task or {})
+    try:
+        r = _ssh_exec_pipe_to_file(
+            client, _wrap_login(cmd), local_path,
+            timeout=int(timeout or tp["cmd_timeout"]),
+            tee_writer=tee, label=label or os.path.basename(local_path))
+    except BaseException:
+        if tee is not None:
+            try:
+                tee.abort()
+            except Exception:                   # noqa: BLE001
+                pass
+        raise
+    rc = int(r.get("rc") or 0)
+    if rc not in tuple(int(x) for x in allow_rc):
+        if tee is not None:
+            try:
+                tee.abort()
+            except Exception:                   # noqa: BLE001
+                pass
+        try:
+            if os.path.exists(local_path) and os.path.getsize(local_path) < 4096:
+                os.unlink(local_path)
+        except OSError:
+            pass
+        raise RuntimeError("远程 %s 失败(rc=%s): %s"
+                           % (label or "流式导出", rc,
+                              str(r.get("err") or "").strip()[-600:]))
+    size = os.path.getsize(local_path) if os.path.isfile(local_path) else 0
+    if size < int(min_size or 1):
+        if tee is not None:
+            try:
+                tee.abort()
+            except Exception:                   # noqa: BLE001
+                pass
+        raise RuntimeError("远程 %s 产物为空或过小（%d 字节）: %s"
+                           % (label or "流式导出", size,
+                              str(r.get("err") or "").strip()[-300:]))
+    res = {"path": local_path, "size": size,
+           "sha256": r.get("sha256") or db.sha256_file(local_path),
+           "written": size, "rc": rc, "streamed": True}
+    if tee is not None and own_tee:
+        snap = tee.finish()                # 入池失败必须让备份失败
+        res["pool_copy"] = _sp.snapshot_pool_copy(tee, res.get("sha256") or "")
+        res["pool_copy"]["snapshot_id"] = snap.get("id")
+        res["pool_copy"]["bytes"] = size
+    return res
+
 def remote_db_dump_to_file(task: dict, ssh_host: dict, db_type: str, final_path: str,
                            compress: int = 0, extra_args: str = "",
-                           resume: bool = True) -> dict:
+                           resume: bool = True, tee_writer=None) -> dict:
     """统一入口：把远端 dump **直接落盘**到 final_path（内存恒定，可断点续传）。
 
     与旧 remote_db_dump 的差别：不再把整个产物（可能 10GB）攒在内存里再写盘。
@@ -3433,6 +4074,38 @@ def remote_db_dump_to_file(task: dict, ssh_host: dict, db_type: str, final_path:
     其余类型保持 bytes 回退。
     返回 dict(path, size, compressed, fmt, suffix, sha256, resumed, dumped)。
     """
+    # 2026-11-27 流式直采统一挂载点：未自建 tee 的库型（Oracle/达梦/SQLServer/
+    # MongoDB/Redis/Neo4j/向量库…）在这里自动获得「边拉边切块入池」，引擎侧
+    # 无需逐个改造；MySQL 系与 PG 系由各自通道处理（避免入库两次）。
+    from core import stream_pool as _sp
+    _extra = _task_extra(task)
+    _own_tee = False
+    _tee = tee_writer
+    if (_tee is None and str(db_type or "").lower() not in _STREAM_OWNED_BY_ENGINE
+            and _sp.stream_enabled(_extra)):
+        _tee, _pname = _sp.pool_tee_for_task(
+            task, _extra, os.path.basename(final_path),
+            logging.getLogger(__name__))
+        _own_tee = _tee is not None
+    try:
+        res = _remote_db_dump_dispatch(task, ssh_host, db_type, final_path,
+                                       compress, extra_args, resume, _tee)
+    except BaseException:
+        if _own_tee and _tee is not None:
+            try:
+                _tee.abort()
+            except Exception:
+                pass
+        raise
+    if _own_tee and _tee is not None:
+        snap = _tee.finish()        # 入池失败必须让备份失败，不能默默只留本地
+        res["pool_copy"] = _sp.snapshot_pool_copy(_tee, res.get("sha256") or "")
+        res["pool_copy"]["snapshot_id"] = snap.get("id")
+    return res
+
+
+def _remote_db_dump_dispatch(task, ssh_host, db_type, final_path, compress,
+                             extra_args, resume, _tee) -> dict:
     if (db_type or "").lower() in ("mysql", "mariadb", "tidb", "oceanbase"):
         return _remote_mysql_dump_to_file(task, ssh_host, final_path, compress,
                                           extra_args, resume)
@@ -3441,25 +4114,45 @@ def remote_db_dump_to_file(task: dict, ssh_host: dict, db_type: str, final_path:
         res = _remote_stage_pull_to_file(
             client, ssh_host, task, shell, final_path,
             label=_PG_FAMILY_TOOLING[db_type]["label"] + " 逻辑导出",
-            stage_key=f"dump_{db_type}")
+            stage_key=f"dump_{db_type}", tee_writer=_tee)
         res["compressed"] = bool(compress) and fmt == "single"
         res["fmt"] = fmt
         res["suffix"] = ""
         return res
     if db_type == "redis":
         client, shell = _remote_redis_dump_shell(task, ssh_host)
-        res = _remote_stage_pull_to_file(
-            client, ssh_host, task, shell, final_path,
-            label="Redis RDB 导出", stage_key="dump_redis")
+        if _task_extra(task).get("remote_stage_pull"):
+            # 显式要求断点续传时才落远端 stage（客户端会多一份 RDB）
+            res = _remote_stage_pull_to_file(
+                client, ssh_host, task, shell, final_path,
+                label="Redis RDB 导出", stage_key="dump_redis", tee_writer=_tee)
+        else:
+            # 默认：`redis-cli --rdb -` 的 stdout 直连平台，客户端零落盘
+            # （RDB 就是二进制流，--rdb - 原生支持；早先误以为必须落文件）。
+            # min_size=20 与旧的 bytes 通道阈值一致，拦掉空帧假成功。
+            res = stream_cmd_to_file(
+                client, shell, final_path, task=task, label="Redis RDB 导出",
+                key="dump_redis", db_type="redis",
+                host_key=(ssh_host or {}).get("host_key", ""),
+                min_size=20, tee_writer=_tee)
         res["compressed"] = False
         res["fmt"] = "single"
         res["suffix"] = ""
         return res
     if db_type == "mongodb":
         client, shell, compressed = _remote_mongodb_dump_shell(task, ssh_host, compress)
-        res = _remote_stage_pull_to_file(
-            client, ssh_host, task, shell, final_path,
-            label="MongoDB 归档导出", stage_key="dump_mongodb")
+        if _task_extra(task).get("remote_stage_pull"):
+            # 显式要求断点续传时才落远端 stage（客户端会多一份产物）
+            res = _remote_stage_pull_to_file(
+                client, ssh_host, task, shell, final_path,
+                label="MongoDB 归档导出", stage_key="dump_mongodb", tee_writer=_tee)
+        else:
+            # 默认：mongodump --archive 的 stdout 直连平台，客户端零落盘
+            res = stream_cmd_to_file(
+                client, shell, final_path, task=task, label="MongoDB 归档导出",
+                key="dump_mongodb", db_type="mongodb",
+                host_key=(ssh_host or {}).get("host_key", ""),
+                min_size=1, tee_writer=_tee)
         res["compressed"] = compressed
         res["fmt"] = "single"
         res["suffix"] = ""
@@ -3582,7 +4275,8 @@ def remote_physical_backup(task: dict, ssh_host: dict, *, tool: str,
     # 固定产物形态：远端目录**确定性**（不含随机时间戳）+ 完成标记。
     # 拉回中断时重试可直接复用远端产物并断点续传拉回，不必重跑一遍 basebackup
     # （pg_basebackup 对 TB 级实例可能跑数小时）。
-    remote_tmp = fixed_remote_path(task, f"{tool}_phys", "d")
+    # 物理备份 target-dir 是整条链路里最大的一份产物，必须走 tmpfs 规避
+    remote_tmp = fixed_remote_path(task, f"{tool}_phys", "d", client=client)
     _log = logging.getLogger(__name__)
     ready = remote_artifact_ready(client, remote_tmp, is_dir=True, min_size=1)
     reuse = bool(ready["reusable"])
@@ -3662,22 +4356,22 @@ def remote_physical_backup(task: dict, ssh_host: dict, *, tool: str,
         }
 
     # 目录模式（pack_after）：openGauss gs_basebackup 的 -Ft 产出非 tar 的裸 gzip
-    # 数据流，必须 plain 目录备份后在远端打成真 tar.gz 供拉回/校验/恢复
+    # 数据流，必须 plain 目录备份。2026-11-28 起**不在远端二次打包**了：
+    # 原实现会在 remote_tmp 里再多写一份 base.tar.gz（远端 2 倍占用，且
+    # `tar` 读运行中目录还要整盘再压缩一遍），改为拉取侧
+    # `tar -czf - -C <dir> .` 直接流到平台（由 pack_stream_dir 告知调用方）。
     if pack_after and not reuse:
-        # 运行中实例的目录可能有 pg_stat 等瞬时抖动：GNU tar 对
-        # "file changed as we read it" 返回 rc=1，属可接受（产物完整）
-        pack_cmd = (f"tar -C {remote_tmp} --exclude='./base.tar.gz' -czf "
-                    f"{remote_tmp}/base.tar.gz .; rc=$?; "
-                    f"[ $rc -eq 0 ] || [ $rc -eq 1 ] || exit $rc; "
-                    f"test -s {remote_tmp}/base.tar.gz")
-        _out2, _err2, pack_rc = _ssh_exec_pipe(client, _wrap_login(pack_cmd), timeout=3600)
-        if pack_rc != 0:
-            ptext = (_out2.decode("utf-8", "replace") if isinstance(_out2, bytes) else str(_out2)) + \
-                    (_err2.decode("utf-8", "replace") if isinstance(_err2, bytes) else str(_err2))
+        check_cmd = f"find {remote_tmp} -maxdepth 1 -type f | head -1"
+        _out2, _err2, pack_rc = _ssh_exec_pipe(
+            client, _wrap_login(check_cmd), timeout=120)
+        ptext = ((_out2.decode("utf-8", "replace") if isinstance(_out2, bytes)
+                  else str(_out2 or "")) + (_err2 or "")).strip()
+        if pack_rc != 0 or not ptext:
             return {
                 "ok": False, "rc": pack_rc, "stdout": ptext, "stderr": str(_err2),
                 "remote_dir": remote_tmp,
-                "message": f"物理备份完成但远端打包失败(rc={pack_rc}): {ptext[-500:]}",
+                "message": ("物理备份完成但产物目录为空(rc=%s): %s"
+                            % (pack_rc, ptext[-500:])),
             }
 
     # 写远端完成标记：下一次重试据此复用产物，**不重跑 basebackup**
@@ -3691,6 +4385,8 @@ def remote_physical_backup(task: dict, ssh_host: dict, *, tool: str,
     return {
         "ok": True, "rc": 0, "stdout": out_text, "stderr": err,
         "remote_dir": remote_tmp, "reused": reuse,
+        # pack_after 的目录产物需要调用方用 `tar -czf -` 流式拉回（不再远端打包）
+        "pack_stream_dir": remote_tmp if pack_after else "",
         "message": (f"远端 {tool_label} 物理备份"
                     f"{'复用上次产物（未重跑备份）' if reuse else '执行成功(rc=0)'}"
                     f"，产物在 {remote_tmp}"),
@@ -3864,7 +4560,8 @@ def remote_probackup_backup(task: dict, ssh_host: dict, *, mode: str = "full",
                 "catalog_dir": catalog, "backup_id": sid, "mode": mode}
 
     # ⑦ 打包拉回用 tar（仅该备份ID目录 + 实例配置）；增量链保留远端不清理
-    remote_tmp = fixed_remote_path(task, f"probackup_{mode}", "d")
+    # pg_probackup 的备份目录同样是 GB 级产物，走 tmpfs 规避
+    remote_tmp = fixed_remote_path(task, f"probackup_{mode}", "d", client=client)
     _ssh_exec_pipe(client, _wrap_login(f"rm -rf {remote_tmp} && mkdir -p {remote_tmp}"), timeout=60)
     # 仅打包该 ID 目录 + 实例配置（避免把整条增量链重复拉回）
     tar_cmd = (f"tar -C {shlex.quote(catalog + '/backups/' + instance)} -czf "
@@ -3959,8 +4656,13 @@ def _pull_remote_tars(client, remote_dir: str, out_dir: str, *,
                       task: dict = None, host_key: str = "",
                       db_type: str = "pg_phys",
                       ssh_host: dict = None,
-                      max_workers: int = 1) -> list:
+                      max_workers: int = 1,
+                      pack_stream_dir: str = "") -> list:
     """从远端目录拉取 *.tar[.gz] 到本地 out_dir，返回 [(local_path, size)]。
+
+    ``pack_stream_dir``：目录型产物（openGauss plain 备份）走
+    `tar -czf - -C <dir> .` 直接流到本地 base.tar.gz，**远端不落第二份 tar**
+    （2026-11-28 改造；原来远端先 `tar czf base.tar.gz` 再拉，占用 2 倍）。
 
     传入 task 时**逐文件断点续传**（pg_basebackup 会产出 base.tar.gz + 若干 WAL tar，
     大实例单包可能数十 GB，断链后不该从头再传）；未传 task 时退回整文件 sftp.get，
@@ -3968,6 +4670,15 @@ def _pull_remote_tars(client, remote_dir: str, out_dir: str, *,
     P1-5：ssh_host + max_workers>1 且多包时并行拉回（extra.parallel_pull 开启）。
     """
     os.makedirs(out_dir, exist_ok=True)
+    if pack_stream_dir:
+        local_tar = os.path.join(out_dir, "base.tar.gz")
+        res = stream_cmd_to_file(
+            client, "tar -czf - -C %s ." % shlex.quote(pack_stream_dir),
+            local_tar, task=task, label="物理备份目录", key="base.tar.gz",
+            db_type=db_type, host_key=host_key,
+            # 运行中实例目录有瞬时抖动，GNU tar 返回 rc=1 属可接受（产物完整）
+            allow_rc=(0, 1), min_size=1024, timeout=7200)
+        return [(res["path"], res["size"])]
     sftp = client.open_sftp()
     try:
         names = sorted(a.filename for a in sftp.listdir_attr(remote_dir)
@@ -4189,14 +4900,19 @@ def _remote_mysql_restore(task: dict, ssh_host: dict, dump_bytes: bytes) -> None
         sftp.close()
 
 
-def _remote_mysql_full_instance_tar(client, mysqldump_bin: str, remote_cnf: str,
-                                    port: int, extra: dict,
-                                    db_type: str = "") -> bytes:
-    """MySQL/MariaDB 全实例：逐库 .sql（--databases 保证含 CREATE DATABASE/USE）
-    → tar.gz + manifest。默认排除系统库（SYSTEM_DBS），可含 schema_only/data_only。
-    """
-    from core.engines.file import _ssh_exec_pipe
+def _mysql_full_instance_script(mysqldump_bin: str, remote_cnf: str,
+                                port: int, extra: dict,
+                                db_type: str = "",
+                                stage: str = "") -> str:
+    """构造 MySQL/MariaDB 全实例逐库打包 shell（stdout 输出 tar.gz 流）。
 
+    远端形态：逐库 dump 到 ``mktemp -d`` 目录 → ``tar -czf -`` 直出 stdout
+    → ``trap EXIT`` 清理，**不额外写一份整包 tar 文件**。
+    逐库 .sql 是 mysqldump 的固有产物（工具只能写文件），优化掉的是第二份整包。
+
+    ``stage``：逐库 .sql 中间产物的工作目录基座（默认回退 /tmp）。客户机 /tmp
+    常是 tmpfs 或根分区，整实例逐库 .sql 会先把它占满——由调用方传任务暂存目录。
+    """
     mysql_bin = os.path.join(os.path.dirname(mysqldump_bin), "mysql")
     include_sys = bool(extra.get("include_system_dbs"))
     sys_dbs = SYSTEM_DBS.get("mysql") or ()
@@ -4225,13 +4941,21 @@ def _remote_mysql_full_instance_tar(client, mysqldump_bin: str, remote_cnf: str,
         dump_flags += " --set-gtid-purged=OFF"
 
     ts = time.strftime("%Y-%m-%dT%H:%M:%S%z")
+    # 工作目录基座：任务暂存目录（配置了 backup_stage_dir 时可能在独立分区）。
+    # mktemp -d 要求父目录已存在，故显式 mkdir -p（对 /tmp 无副作用）。
+    # 兜底不再写死 /tmp：调用方漏传 stage 时至少走 config.BACKUP_REMOTE_STAGE
+    # （仍受 11-28 的 tmpfs 规避约定约束，绝不无声落在客户机 /tmp 根）。
+    work_parent = (stage.rstrip("/") if stage
+                   else _remote_stage_dir().rstrip("/"))
     lines = [
         "set -eu",
+        f"mkdir -p {shlex.quote(work_parent)}",
         f"MYSQL_BIN={shlex.quote(mysql_bin)}",
         f"DUMP_BIN={shlex.quote(mysqldump_bin)}",
         f"CNF={shlex.quote(remote_cnf)}",
         f"PORT={int(port)}",
-        'WORK=$(mktemp -d /tmp/bp_mysql_fi.XXXXXX)',
+        'WORK=$(mktemp -d ' + shlex.quote(
+            work_parent + "/bp_mysql_fi.XXXXXX") + ')',
         "trap 'rm -rf \"$WORK\"' EXIT",
         'mkdir -p "$WORK/dbs"',
         f'DBS=$("$MYSQL_BIN" --defaults-file="$CNF" -h 127.0.0.1 -P $PORT '
@@ -4264,9 +4988,19 @@ def _remote_mysql_full_instance_tar(client, mysqldump_bin: str, remote_cnf: str,
         '"$DBJSON" > "$WORK/manifest.json"',
         'tar -czf - -C "$WORK" manifest.json dbs',
     ]
-    script = "\n".join(lines)
-    wrapped = _wrap_login(script)
-    out, err, rc = _ssh_exec_pipe(client, wrapped, timeout=7200)
+    return "\n".join(lines)
+
+
+def _remote_mysql_full_instance_tar(client, mysqldump_bin: str, remote_cnf: str,
+                                    port: int, extra: dict,
+                                    db_type: str = "",
+                                    stage: str = "") -> bytes:
+    """旧通道：整包 tar 读进内存（GB 级实例有 OOM 风险，仅作回退用）。"""
+    from core.engines.file import _ssh_exec_pipe
+
+    script = _mysql_full_instance_script(
+        mysqldump_bin, remote_cnf, port, extra, db_type, stage=stage)
+    out, err, rc = _ssh_exec_pipe(client, _wrap_login(script), timeout=7200)
     if rc != 0:
         raise RuntimeError(f"远程 MySQL 全实例备份失败(rc={rc}): {err[:800]}")
     if len(out) <= 100:
@@ -4274,6 +5008,38 @@ def _remote_mysql_full_instance_tar(client, mysqldump_bin: str, remote_cnf: str,
             f"远程 MySQL 全实例备份疑似失败：tar 流仅 {len(out)} 字节"
             f"（stderr: {err[:200]}）")
     return out
+
+
+def _remote_mysql_full_instance_tar_file(client, mysqldump_bin: str,
+                                         remote_cnf: str, port: int, extra: dict,
+                                         db_type: str, out_path: str,
+                                         tee_writer=None,
+                                         stage: str = "") -> dict:
+    """流式通道（2026-11-27 整改）：边收边写盘 + 可选边切块入池，内存恒定。
+
+    与 ``_remote_mysql_full_instance_tar`` 唯一差别在接收端：
+    旧通道 ``_ssh_exec_pipe`` 把整包 tar 读进 bytearray（GB 级实例直接 OOM），
+    本通道用 ``_ssh_exec_pipe_to_file`` 有界缓冲落盘，并可同时喂去重池
+    （``tee_writer``），实现「传输即入库」。
+    """
+    from core.engines.file import _ssh_exec_pipe_to_file
+
+    script = _mysql_full_instance_script(
+        mysqldump_bin, remote_cnf, port, extra, db_type, stage=stage)
+    r = _ssh_exec_pipe_to_file(client, _wrap_login(script), out_path,
+                               timeout=7200, tee_writer=tee_writer)
+    rc = int(r.get("rc") or 0)
+    if rc != 0:
+        raise RuntimeError(
+            "远程 MySQL 全实例备份失败(rc=%s): %s"
+            % (rc, str(r.get("err") or "")[:800]))
+    size = os.path.getsize(out_path) if os.path.isfile(out_path) else 0
+    if size <= 100:
+        raise RuntimeError(
+            "远程 MySQL 全实例备份疑似失败：tar 流仅 %s 字节（stderr: %s）"
+            % (size, str(r.get("err") or "")[:200]))
+    return {"path": out_path, "size": size, "sha256": db.sha256_file(out_path),
+            "written": size, "rc": rc}
 
 
 def _remote_mysql_restore_tar(task: dict, ssh_host: dict, dump_bytes: bytes) -> None:
@@ -4289,11 +5055,20 @@ def _remote_mysql_restore_tar(task: dict, ssh_host: dict, dump_bytes: bytes) -> 
     pw = db.decrypt_secret(task.get("password") or "")
     port = int(task.get("port") or 3306)
 
+    # 远端临时包/解包目录放任务暂存目录（/tmp 在小盘机上常是 tmpfs/根分区），
+    # 推送前做空间预检；不再硬编码 /tmp（小盘客户端的典型爆盘点）。
+    # 预算 = 包本身 + 解包展开（同量级）+ 余量，按已知字节数精确给出。
+    stage_dir, _stage_warn = prepare_stage(
+        client, task, "mysql_restore", label="MySQL 全实例恢复包",
+        need_bytes=int(len(dump_bytes or b"") * 2.2))
+    if _stage_warn:
+        logging.getLogger(__name__).warning("[remote_dump] %s", _stage_warn)
     tmp = tempfile.NamedTemporaryFile(suffix=".tar.gz", delete=False)
     try:
         tmp.write(dump_bytes)
         tmp.close()
-        pkg_path = f"/tmp/bp_mysql_restore_{os.getpid()}_{int(time.time())}.tar.gz"
+        pkg_path = (f"{stage_dir}/bp_mysql_restore_"
+                    f"{os.getpid()}_{int(time.time())}.tar.gz")
         sftp = client.open_sftp()
         try:
             sftp.put(tmp.name, pkg_path)
@@ -4310,7 +5085,9 @@ def _remote_mysql_restore_tar(task: dict, ssh_host: dict, dump_bytes: bytes) -> 
     fd = os.open(cnf_local, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
     with os.fdopen(fd, "wb") as f:
         f.write(f"[client]\nuser={user}\npassword={pw}\n".encode("utf-8"))
-    remote_cnf = "/tmp/bp_mysql_restore.cnf"
+    # 并发恢复同名会互相覆盖凭据文件（同远端 dump 的 bk_rdump.cnf 缺陷），
+    # 加 pid 保证任务间隔离；脚本 trap 里已负责清理。
+    remote_cnf = f"{stage_dir}/bp_mysql_restore_{os.getpid()}.cnf"
     sftp = client.open_sftp()
     try:
         sftp.put(cnf_local, remote_cnf)
@@ -4328,7 +5105,7 @@ def _remote_mysql_restore_tar(task: dict, ssh_host: dict, dump_bytes: bytes) -> 
         f"CNF={shlex.quote(remote_cnf)}",
         f"PKG={shlex.quote(pkg_path)}",
         f"PORT={int(port)}",
-        'WORK=$(mktemp -d /tmp/bp_mysql_restore.XXXXXX)',
+        f"WORK=$(mktemp -d {shlex.quote(stage_dir)}/bp_mysql_restore.XXXXXX)",
         'trap \'rm -rf "$WORK" "$PKG" "$CNF"\' EXIT',
         'tar -xzf "$PKG" -C "$WORK"',
         'RESTORED=""',
@@ -4535,12 +5312,21 @@ def _remote_pg_restore(task: dict, ssh_host: dict, dump_bytes: bytes,
 
 
 def _pg_family_tar_restore_script(cfg: dict, restore_bin: str, query_bin: str,
-                                  pkg_path: str, user: str, pw: str, port: int) -> str:
-    """构造全实例 tar 包恢复脚本：globals + 逐库（缺失自动建库，-c 清理覆盖）。"""
+                                  pkg_path: str, user: str, pw: str, port: int,
+                                  stage_dir: str = "") -> str:
+    """构造全实例 tar 包恢复脚本：globals + 逐库（缺失自动建库，-c 清理覆盖）。
+
+    ``stage_dir``：解包工作目录（默认回退 /tmp）。磁盘小的客户端上 /tmp 常是
+    tmpfs 或根分区，GB 级全实例包解开会直接撑爆，因此由调用方传任务暂存目录。
+    """
     env = _pg_family_env_exports(cfg, pw, bin_path=restore_bin)
     # 系统目录表候选探测（V8=sys_database / V9R1=pg_database）
     catalogs = cfg.get("catalog_candidates") or (cfg["catalog_table"],)
     maints = " ".join(cfg["maint_candidates"])
+    # 兜底不再写死 /tmp（同 _mysql_full_instance_script）：GB 级全实例包解在
+    # tmpfs 上会直接吃内存，宁可走 config.BACKUP_REMOTE_STAGE。
+    work_tmpl = (f"{stage_dir.rstrip('/')}/bp_restore.XXXXXX" if stage_dir
+                 else f"{_remote_stage_dir().rstrip('/')}/bp_restore.XXXXXX")
     return "\n".join([
         "set -eu",
         env,
@@ -4552,7 +5338,7 @@ def _pg_family_tar_restore_script(cfg: dict, restore_bin: str, query_bin: str,
         # openGauss：-W 密码参数
         f"WARG={shlex.quote(_pg_w_pass(cfg, pw).strip())}",
         # openGauss：-W 密码参数（sha256 认证不读 PGPASSWORD）
-        'WORK=$(mktemp -d /tmp/bp_restore.XXXXXX)',
+        f"WORK=$(mktemp -d {shlex.quote(work_tmpl)})",
         "trap 'rm -rf \"$WORK\" \"$PKG\"' EXIT",
         'tar -xzf "$PKG" -C "$WORK"',
         # pg_restore/sys_restore 低版本可能无 --if-exists，探测后再用
@@ -4621,12 +5407,19 @@ def _remote_pg_family_restore_tar(task: dict, ssh_host: dict, db_type: str,
     pw = db.decrypt_secret(task.get("password") or "")
     port = int(task.get("port") or cfg["default_port"])
 
+    # 远端临时包与解包工作目录都放任务暂存目录（/tmp 在小盘机上常是 tmpfs，
+    # GB 级全实例包会直接吃满根分区/内存），推送前做空间预检。
+    stage_dir, _stage_warn = prepare_stage(
+        client, task, "pg_restore", label="PG 系全实例恢复包",
+        need_bytes=int(len(dump_bytes or b"") * 2.2))
+    if _stage_warn:
+        logging.getLogger(__name__).warning("[remote_dump] %s", _stage_warn)
     # dump 字节流先落本地临时文件，再 SFTP 推送（tar 需远端随机访问，不能走 stdin）
     tmp = tempfile.NamedTemporaryFile(suffix=".tar.gz", delete=False)
     try:
         tmp.write(dump_bytes)
         tmp.close()
-        pkg_path = f"/tmp/bp_restore_{os.getpid()}_{int(time.time())}.tar.gz"
+        pkg_path = f"{stage_dir}/bp_restore_{os.getpid()}_{int(time.time())}.tar.gz"
         sftp = client.open_sftp()
         try:
             sftp.put(tmp.name, pkg_path)
@@ -4639,7 +5432,7 @@ def _remote_pg_family_restore_tar(task: dict, ssh_host: dict, db_type: str,
             pass
 
     script = _pg_family_tar_restore_script(
-        cfg, restore_bin, query_bin, pkg_path, user, pw, port)
+        cfg, restore_bin, query_bin, pkg_path, user, pw, port, stage_dir=stage_dir)
     out, err, rc = _ssh_exec_pipe(client, _wrap_login(script), timeout=7200)
     otext = out.decode("utf-8", "replace") if isinstance(out, bytes) else str(out)
     if rc != 0:

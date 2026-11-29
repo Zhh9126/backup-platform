@@ -49,7 +49,8 @@ def env(tmp_path, monkeypatch):
 
 def test_all_recovery_types_are_disjoint_and_obs_is_object_storage(env):
     result = catalog()
-    assert result["counts"] == {"db": 1, "file": 2, "obj": 1, "vm": 1}
+    assert result["counts"] == {"db": 1, "file": 2, "obj": 1, "vm": 1,
+                                "os": 0, "ai": 0, "netdev": 0}
     assert result["items"][0]["db_type"] == "oracle"
     obj = catalog("obj")["items"][0]
     assert obj["provider"] == "obs"
@@ -67,7 +68,8 @@ def test_catalog_never_offers_failed_or_simulated_backups(env):
     db.execute("UPDATE backup_records SET status='failed' WHERE id=?", (env.records["oracle"],))
     db.execute("UPDATE backup_records SET is_simulated=1 WHERE id=?", (env.records["file"],))
     db.execute("UPDATE vm_recovery_points SET is_simulated=1")
-    assert catalog()["counts"] == {"db": 0, "file": 1, "obj": 1, "vm": 0}
+    assert catalog()["counts"] == {"db": 0, "file": 1, "obj": 1, "vm": 0,
+                                   "os": 0, "ai": 0, "netdev": 0}
 
 
 def test_catalog_pages_all_records_and_filters_without_secrets(env):
@@ -103,7 +105,8 @@ class Bucket:
             raise client.ObjectStoreError("NoSuchKey", status=404, code="NoSuchKey")
         return {"size": len(self.objects[(bucket, key)]), "etag": "different",
                 "last_modified": "2030-01-01T00:00:00Z"}
-    def upload_file(self, bucket, key, source):
+    def upload_file(self, bucket, key, source, **kwargs):
+        # 实现侧支持分片上传参数（multipart_threshold / part_size），替身接受并忽略
         self.calls.append((bucket, key))
         self.objects[(bucket, key)] = Path(source).read_bytes()
 

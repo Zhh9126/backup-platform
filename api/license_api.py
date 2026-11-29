@@ -30,6 +30,40 @@ def get_system_license():
         return jsonify({"code": 500, "error": f"获取授权信息异常: {e}"}), 500
 
 
+@api_bp.route("/system/license/edition", methods=["POST"])
+@login_required
+def set_license_edition():
+    """切换版本模式：社区版 / 专业版（未授权体验）。
+
+    规则（诚实口径）：
+    - 已录入商业授权码 → 恒为企业永久版，该开关不生效（返回时说明）；
+    - 未授权时可选 community（受每类限额）或 professional（解除限额，但徽标
+      显示「专业版（未授权）」，不会伪装成已授权）。
+    """
+    data = request.get_json(silent=True) or {}
+    mode = data.get("edition") or data.get("mode")
+    try:
+        applied = license.set_edition_mode(mode)
+        info = license.get_license_info()
+        note = ""
+        if info.get("is_licensed"):
+            note = "已录入商业授权码，版本恒为企业永久版；版本开关仅对未授权环境生效"
+        elif applied == license.EDITION_PROFESSIONAL:
+            note = "专业版（未授权体验）：限额已解除；正式对外使用请录入商业授权码"
+        return jsonify({
+            "code": 0,
+            "data": {"edition_mode": applied, "license": info,
+                     "quotas": license.get_quotas(),
+                     "server_view": license.server_view()},
+            "note": note,
+        })
+    except ValueError as e:
+        return jsonify({"code": 400, "error": str(e)}), 400
+    except Exception as e:  # noqa: BLE001
+        logger.error("切换版本失败: %s", e)
+        return jsonify({"code": 500, "error": "切换版本失败: %s" % e}), 500
+
+
 @api_bp.route("/system/license/servers", methods=["GET"])
 @login_required
 def get_license_servers():

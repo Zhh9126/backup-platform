@@ -1,16 +1,16 @@
 {% extends "base.html" %}
 {% block content %}
-<link rel="stylesheet" href="/static/css/agent.css">
-<link rel="stylesheet" href="/static/css/agent-render.css?v=2026111102">
+<link rel="stylesheet" href="/static/css/agent.css?v=2026112828">
+<link rel="stylesheet" href="/static/css/agent-render.css?v=2026112828">
 <style>
   .agent-autobar { display:flex; flex-wrap:wrap; align-items:center; gap:8px;
-    padding:8px 12px; border-bottom:1px solid var(--border, #e2e8f0); background:#f8fafc; }
+    padding:8px 12px; border-bottom:1px solid var(--border, var(--border-base)); background:var(--page-bg); }
   .agent-autopanel { max-height:360px; overflow:auto; padding:12px;
-    border-bottom:1px solid var(--border, #e2e8f0); background:#fff; }
+    border-bottom:1px solid var(--border, var(--border-base)); background:var(--card-bg); }
   .agent-autopanel .aa-grid { display:flex; flex-wrap:wrap; gap:6px; margin-bottom:10px; }
   .agent-autopanel table { font-size:12px; }
   .agent-autopanel .aa-explain { white-space:pre-wrap; font-size:12px;
-    background:#f1f5f9; border-radius:6px; padding:8px 10px; margin-bottom:10px; }
+    background:var(--page-bg); border-radius:6px; padding:8px 10px; margin-bottom:10px; }
 </style>
 
 <div class="agent-wrap" id="agentWrap">
@@ -76,7 +76,7 @@
     <div class="agent-msg-area" id="agentMessages">
       <div class="agent-empty">
         <i class="bi bi-robot"></i>
-        <div class="ae-title">AI 智能助手</div>
+        <div class="ae-title">AI智能助手</div>
         <div>用自然语言直接下达指令：说"帮我执行 XX 库的备份"即可立即备份并回报真实结果；
           查询类信息随时可问，全量巡检等高风险操作会先请你确认。</div>
         <div class="agent-actions agent-empty-actions">
@@ -165,5 +165,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="/static/js/agent-render.js?v=2026111203"></script>
+<script src="/static/js/agent-render.js?v=2026111801"></script>
 {% endblock %}

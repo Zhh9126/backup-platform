@@ -1,24 +1,15 @@
 {% extends "base.html" %}
 {% block content %}
-<link rel="stylesheet" href="/static/css/restore-center.css?v=2026112011">
+<link rel="stylesheet" href="/static/css/restore-center.css?v=2026112831">
 <div class="rc-shell">
   <header class="rc-header">
-    <div><div class="rc-eyebrow">业务连续性 · 数据恢复</div><h1>恢复工作台</h1><p>选择恢复点，确认目标，让数据与业务重新就绪。</p></div>
+    <div><div class="rc-eyebrow">业务连续性 · 数据恢复</div><h1>恢复工作台</h1>
+      <p>选择恢复点，确认目标，让数据与业务重新就绪。
+        <span class="rc-current-type" id="rcCurrentType">数据库恢复</span>
+      </p>
+    </div>
     <div class="rc-header-actions"><a class="btn btn-outline-secondary btn-sm" href="/restore-verify"><i class="bi bi-shield-check"></i> 恢复校验</a><button class="btn btn-outline-secondary btn-sm" id="rcRefresh"><i class="bi bi-arrow-clockwise"></i> 刷新</button></div>
   </header>
-  <div class="rc-types" role="group" aria-label="恢复类型">
-    {% for key,icon,title,desc in [
-      ('db','database','数据库','逻辑备份 · 物理备份 · 全量与增量'),
-      ('file','folder2-open','文件与 NAS','文件目录 · 归档 · 共享数据'),
-      ('obj','cloud-arrow-down','对象存储','OBS · OSS · COS · S3 · MinIO'),
-      ('vm','pc-display','虚拟机','整机还原 · 新虚拟机克隆')
-    ] %}
-    <button class="rc-type{% if key=='db' %} active{% endif %}" type="button" data-rc-type="{{ key }}" aria-pressed="{{ 'true' if key=='db' else 'false' }}">
-      <span class="rc-type-icon"><i class="bi bi-{{ icon }}"></i></span>
-      <span class="rc-type-copy"><strong>{{ title }}</strong><small>{{ desc }}</small></span><span class="rc-type-count" id="rcCount_{{ key }}">—</span>
-    </button>
-    {% endfor %}
-  </div>
   <div class="rc-warning d-none" id="rcLoadWarning" role="alert"></div>
   <div class="rc-workspace">
     <section class="rc-card rc-source">
@@ -37,10 +28,19 @@
           <label class="form-label" for="rcDbMode">恢复位置</label><select class="form-select" id="rcDbMode"><option value="same">源数据库实例</option><option value="remote">其他主机</option></select>
           <label class="form-label" for="rcDatabase">目标数据库 / 实例</label><input id="rcDatabase" class="form-control" placeholder="留空表示恢复到源库"><div class="form-text">请核对目标库名，原位恢复可能覆盖现有数据。</div>
           <div id="rcPitrFields" class="d-none"><label class="form-label" for="rcTargetTime">目标时间（PITR）</label><input id="rcTargetTime" class="form-control" placeholder="YYYY-MM-DD HH:MM:SS"><div class="form-text">留空恢复到最新；时间点须在备份日志覆盖范围内。</div></div>
+          <div id="rcWalFields" class="d-none">
+            <label class="form-check mt-2"><input id="rcLogsOnly" type="checkbox" class="form-check-input"><span class="form-check-label">仅还原日志文件（只下载 WAL/归档，不应用）</span></label>
+            <input id="rcWalTargetDir" class="form-control font-monospace mt-2" placeholder="目标机日志目录（留空放暂存目录）">
+            <div class="form-text">不启动实例、不做 recovery，交给 DBA 手工接续。</div>
+          </div>
         </div>
         <div id="rcFileFields" class="rc-field-group d-none">
           <label class="form-label" for="rcFileMode">恢复位置</label><select class="form-select" id="rcFileMode"><option value="local">平台本机</option><option value="remote">其他主机</option></select>
           <label class="form-label" for="rcDirectory">目标恢复目录</label><input id="rcDirectory" class="form-control font-monospace" placeholder="/data/restore"><div class="form-text">建议使用独立目录，避免与现有文件混用。</div>
+          <label class="form-label mt-2" for="rcOnlyPaths" data-i18n="仅恢复指定路径（可选）">仅恢复指定路径（可选）</label>
+          <textarea id="rcOnlyPaths" class="form-control font-monospace" rows="2"
+                    placeholder="dir/subdir&#10;dir/*/subdir&#10;dir/a/b/file.txt"></textarea>
+          <div class="form-text" data-i18n="留空表示整份恢复；填写后只恢复命中的条目，并保留原多级目录层级（不会拍平到目标根）。">留空表示整份恢复；填写后只恢复命中的条目，并保留原多级目录层级（不会拍平到目标根）。</div>
         </div>
         <div id="rcHostFields" class="rc-field-group d-none">
           <label class="form-label" for="rcHost">目标主机</label><select id="rcHost" class="form-select"><option value="">直接输入主机信息</option></select>
@@ -85,4 +85,4 @@
   <div class="modal-dialog modal-dialog-centered"><div class="modal-content"><div class="modal-header"><h5 class="modal-title" id="rcConfirmTitle">核对恢复方案</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button></div><div class="modal-body" id="rcConfirmBody"></div><div class="modal-footer"><button class="btn btn-outline-secondary" data-bs-dismiss="modal">返回修改</button><button class="btn btn-primary" id="rcConfirmGo">开始恢复</button></div></div></div>
 </div>
 {% endblock %}
-{% block scripts %}<script src="/static/js/restore-center.js?v=2026112011"></script>{% endblock %}
+{% block scripts %}<script src="/static/js/restore-center.js?v=2026112902"></script>{% endblock %}

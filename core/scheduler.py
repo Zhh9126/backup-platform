@@ -49,6 +49,13 @@ class _ConcurrencyController:
         self._limit = None
         self._checked = 0.0
         self._permits = set()
+        # 按「客户端主机」的第二道闸：同一台被备份主机同时只允许 N 个备份
+        # （默认 1）。客户现场 ENOSPC 最典型的触发方式就是同一台小磁盘主机上
+        # 两个整库备份并发，各自往暂存目录写一份完整产物。
+        self._permit_host = {}
+        self._host_active = {}
+        self._host_limit = None
+        self._host_checked = 0.0
         self._condition = threading.Condition()
 
     def limit(self) -> int:
@@ -76,27 +83,85 @@ class _ConcurrencyController:
             self._limit = self.limit()
             self._checked = now
 
-    def acquire(self):
+    def host_limit(self) -> int:
+        """同一客户端主机同时允许的备份数（0 = 不限）。
+
+        优先级：环境变量 AIDBM_MAX_CONCURRENT_PER_HOST > system_config
+        ``max_concurrent_per_host`` > 缺省 1。
+        """
+        try:
+            env_limit = int(os.environ.get("AIDBM_MAX_CONCURRENT_PER_HOST") or 0)
+        except Exception:
+            env_limit = 0
+        if env_limit > 0:
+            return max(1, min(env_limit, 32))
+        try:
+            raw = db.get_system_config("max_concurrent_per_host")
+        except Exception:
+            raw = None
+        # 注意不能写 `int(raw or 1)`：0 是合法值（= 关闭每主机限制），
+        # 会被 `or` 吞成 1，导致想关的人关不掉。
+        if raw is None or str(raw).strip() == "":
+            val = 1
+        else:
+            try:
+                val = int(raw)
+            except Exception:
+                val = 1
+        return max(0, min(val, 32))
+
+    def _ensure_host(self):
+        now = time.monotonic()
+        if self._host_limit is None or now - self._host_checked >= self._CONFIG_TTL:
+            self._host_limit = self.host_limit()
+            self._host_checked = now
+
+    def acquire(self, host_key: str = ""):
         # 共用活动许可集合，热更新不会生成第二套并发预算。
+        host_key = (host_key or "").strip()
         with self._condition:
             while True:
                 self._ensure()
-                if len(self._permits) < self._limit:
-                    permit = object()
-                    self._permits.add(permit)
-                    return permit
-                self._condition.wait(timeout=self._CONFIG_TTL)
+                self._ensure_host()
+                if len(self._permits) >= self._limit:
+                    self._condition.wait(timeout=self._CONFIG_TTL)
+                    continue
+                if (host_key and self._host_limit
+                        and self._host_active.get(host_key, 0) >= self._host_limit):
+                    self._condition.wait(timeout=self._CONFIG_TTL)
+                    continue
+                permit = object()
+                self._permits.add(permit)
+                if host_key:
+                    self._permit_host[permit] = host_key
+                    self._host_active[host_key] = self._host_active.get(host_key, 0) + 1
+                return permit
 
     def release(self, sem=None):
         with self._condition:
             if sem in self._permits:
                 self._permits.remove(sem)
+                hk = self._permit_host.pop(sem, "")
+                if hk:
+                    left = self._host_active.get(hk, 0) - 1
+                    if left > 0:
+                        self._host_active[hk] = left
+                    else:
+                        self._host_active.pop(hk, None)
                 self._condition.notify_all()
+
+    def snapshot(self) -> dict:
+        """可观测快照（管理接口/排障用）。"""
+        with self._condition:
+            return {"limit": self._limit, "active": len(self._permits),
+                    "host_limit": self._host_limit,
+                    "hosts": dict(self._host_active)}
 
     def invalidate(self):
         """配置变化后唤醒等待者，按新上限重新检查活动数量。"""
         with self._condition:
             self._checked = 0.0
+            self._host_checked = 0.0
             self._condition.notify_all()
 
 
@@ -190,6 +255,42 @@ _RUNNING_LOCK = threading.Lock()
 _RUNNING_TASKS: set = set()          # 已提交但尚未结束的 task_id（进程内去重）
 _RUNNING_IDS: dict = {}              # task_id -> 提交时间（可观测）
 _WAIT_LOCAL = threading.local()      # 每线程的排队等待秒数（drift 归因，见 _execute_backup）
+
+
+def _host_group_key(task: dict) -> str:
+    """按「同一台被备份客户端」分组，用于 per-host 并发限制。
+
+    - 纳管主机：用 ``ssh_host_id``（同一台机器上的多个库实例共享配额）；
+    - 未纳管但有 SSH 凭据：用凭据里的 host；
+    - 平台本机（host 为空/回环）：返回空串 —— 不参与限制，平台自身资源由
+      全局并发与资源预算管控，本机多实例串行化会明显降低吞吐。
+    """
+    # AIDBM_MAX_CONCURRENT_PER_HOST=0 显式关闭「每主机串行」
+    if str(os.environ.get("AIDBM_MAX_CONCURRENT_PER_HOST") or "").strip() == "0":
+        return ""
+    sid = str(task.get("ssh_host_id") or "").strip()
+    extra = {}
+    raw = task.get("extra_options")
+    if isinstance(raw, dict):
+        extra = raw
+    elif isinstance(raw, str) and raw.strip():
+        try:
+            import json as _json
+            obj = _json.loads(raw)
+            extra = obj if isinstance(obj, dict) else {}
+        except Exception:                            # noqa: BLE001
+            extra = {}
+    # ssh_host_id 存在 extra_options 里（任务表单下拉框写入），不是任务表字段
+    sid = str(extra.get("ssh_host_id") or sid or "").strip()
+    if sid:
+        return "ssh:%s" % sid
+    cred = extra.get("ssh_cred") if isinstance(extra, dict) else None
+    if isinstance(cred, dict) and (cred.get("hostname") or cred.get("host")):
+        return "cred:%s" % (cred.get("hostname") or cred.get("host"))
+    h = str(task.get("host") or "").strip().lower()
+    if not h or h in ("127.0.0.1", "localhost", "::1", "0.0.0.0"):
+        return ""
+    return "host:%s" % h
 
 
 def _task_lease_name(task_id: int) -> str:
@@ -439,17 +540,43 @@ def submit_task_now(task_id: int, backup_type: str = None, operator: str = None)
     except Exception as _bge:  # noqa: BLE001
         _logger.debug("[resource_budget] 入队前检查跳过: %s", _bge)
     from core import task_queue
-    qid, duplicate=task_queue.enqueue(int(task_id), backup_type or task.get("backup_type") or "full", operator or "")
+    # 入队本身可能失败（DB 锁竞争 / 磁盘满 / 队列表损坏）。以前异常会直接冒到
+    # 调用方（前端 500、API 返回 HTML 错误页），且任务去重标记可能残留成
+    # 「僵尸 running」——这里兜住并如实返回 accepted=False（2026-11-29 测试抓到）。
+    _bt = backup_type or task.get("backup_type") or "full"
+    try:
+        qid, duplicate = task_queue.enqueue(int(task_id), _bt, operator or "")
+    except Exception as _qe:      # noqa: BLE001
+        _logger.warning("[queue] 任务 %s 入队失败: %s", task_id, _qe)
+        try:
+            _RUNNING_TASKS.discard(int(task_id))
+        except Exception:      # noqa: BLE001
+            pass
+        return {"accepted": False, "task_id": int(task_id),
+                "error": "入队失败：%s" % (str(_qe)[:200] or type(_qe).__name__)}
     _ensure_queue_worker()
     if duplicate:
         return {"accepted":False,"duplicate":True,"task_id":int(task_id),"status":"running","queue_id":qid,"message":"任务已在持久化队列中"}
     return {"accepted":True,"task_id":int(task_id),"queue_id":qid,"status":"queued","async":True,"message":"已进入持久化多实例执行队列"}
 
+def _should_use_parallel_queue(task: dict) -> bool:
+    """文件级备份是否走异步并行队列。
+
+    文件 / NAS / 容器 / K8s / LAN-Free 都可能非常耗时（大目录 SSH 传输、
+    容器导出、磁带回写），塞进同步通道会让「立即备份」HTTP 请求一直挂到
+    传输完成甚至超时。类型清单统一取 config.FILE_LEVEL_BACKUP_TYPES，
+    新增负载类型自动生效（旧实现只认 db_type == "file"）。
+    """
+    allowed = getattr(config, "FILE_LEVEL_BACKUP_TYPES", ("file",))
+    return (task.get("db_type") or "") in allowed
+
+
 def run_task_now(task_id: int, backup_type: str = None,
                  operator: str = None) -> Optional[dict]:
     """立即执行一次备份（API 手动触发或调度触发）。返回生成的备份记录。
 
-    文件备份(db_type=file)走异步队列，API 立即返回 {"accepted": True}；
+    文件级备份（file/NAS/容器/K8s/LAN-Free）走异步队列，API 立即返回
+    {"accepted": True}；
     其他类型保持同步执行并返回完整 record（兼容既有 E2E/调度/API 契约）。
     需要并行发起多个任务请改用 submit_task_now() / 一键备份接口。
     """
@@ -470,8 +597,8 @@ def run_task_now(task_id: int, backup_type: str = None,
         _logger.warning("任务 %s 插件策略未满足，本次不执行：%s", task_id, exc)
         return None
 
-    # 文件/目录备份可能耗时很长(SSH 传输大目录)，统一走并行队列
-    if task.get("db_type") == "file":
+    # 文件级备份统一走并行队列（判断见 _should_use_parallel_queue）
+    if _should_use_parallel_queue(task):
         return submit_task_now(task_id, backup_type=backup_type,
                                 operator=operator)
 
@@ -587,7 +714,7 @@ def _execute_backup(task: dict, backup_type: str = None,
     # 排队等待时长单独计时：平台并发上限配小时批量/组合任务的成员会在这里
     # 排队，排队时间正是 drift（完成时间偏离计划）的主因，必须可观测。
     _wait_t0 = time.time()
-    sem = _CONCURRENCY.acquire()
+    sem = _CONCURRENCY.acquire(_host_group_key(task))
     # 排队时长存线程局部（不改变 _execute_backup_core 的签名，避免破坏
     # 既有替身/调用方的契约），供记录消息与操作日志归因 drift。
     _WAIT_LOCAL.queue_wait = round(time.time() - _wait_t0, 3)
@@ -687,7 +814,13 @@ def _execute_backup_core(task: dict, bt, operator: str = None) -> dict:
                 _logger.info("备份前置提示 task=%s: %s", task["id"], pre_detail)
             # 任务级自定义环境变量：注入本机执行与所有远程 SSH 命令
             from core import remote_dump as _rd
-            _env_token = _rd.set_task_env_export(_rd.task_env_export(task))
+            _env_token = _rd.set_task_env_export(
+                _rd.task_env_export(task),
+                remote_nice=_rd.remote_nice_from_task(task))
+            # 客户端资源上限（CPU/内存/IO/并发）：全局默认 + 任务 extra 覆盖，
+            # 由 remote_dump 的命令前缀统一施加（2026-11-28）。
+            from core import client_guard as _cg
+            _cg_token = _cg.set_context(_cg.get_config(task))
             try:
                 with op.step("执行备份"):
                     result = engine.run_backup(bt)
@@ -702,6 +835,7 @@ def _execute_backup_core(task: dict, bt, operator: str = None) -> dict:
                         op.info("引擎 %s:\n%s", _extra, _v)
             finally:
                 _rd.reset_task_env_export(_env_token)
+                _cg.reset_context(_cg_token)
     except Exception as e:
         from core import cancel as _cancel
         if isinstance(e, _cancel.CancelledError):
@@ -772,6 +906,21 @@ def _execute_backup_core(task: dict, bt, operator: str = None) -> dict:
         (finished, _elapsed_sec(t0), status, size, path,
          checksum, is_sim, msg, original, algo, ratio, rec_id))
 
+    # 流式直采登记（2026-11-27）：产物在传输过程中已块级写入去重池 →
+    # 写进 remote_copies（source=stream_direct）。作用有三：
+    #   1) 三级复制跳过该池，不再"备份完再整份搬运一遍"；
+    #   2) 本地产物被清理/磁盘损坏时，恢复入口自动从池回取（既有机制）；
+    #   3) 页面可显示"副本在哪"。
+    try:
+        _pc = getattr(result, "pool_copy", None)
+        if result.success and not is_sim and _pc and _pc.get("object_key"):
+            from core import tier_replication as _tier
+            _tier._flush_remote_copies(rec_id, [dict(
+                _pc, source="stream_direct",
+                created_at=db.now_iso())])
+    except Exception as e:  # noqa: BLE001
+        _logger.warning("[stream-pool] 记录 %s 直采副本登记失败: %s", rec_id, e)
+
     # CDC 基线捕获（MySQL binlog / PG WAL）
     if result.success and not is_sim:
         try:
@@ -840,8 +989,11 @@ def _execute_backup_core(task: dict, bt, operator: str = None) -> dict:
     if result.success and path:
         try:
             from core import tier_replication
-            # 异步执行，不阻塞通知和返回
-            tier_replication.replicate_async(path, task, rec_id, _logger)
+            # 异步执行，不阻塞通知和返回；已流式直采的池不再整文件复制
+            _pc = getattr(result, "pool_copy", None) or {}
+            tier_replication.replicate_async(
+                path, task, rec_id, _logger,
+                skip_target_ids=[_pc.get("target_id")] if _pc.get("target_id") else None)
         except Exception as e:
             _logger.warning("[tier] 三级复制启动失败（不影响备份结果）: %s", e)
         # 池复制两地三中心（P1-3）：按「站点链」编排，与层级复制并行互不影响
@@ -898,6 +1050,13 @@ def _execute_backup_core(task: dict, bt, operator: str = None) -> dict:
         html = None
     notifier.Notifier(task, _logger).notify_async(
         "success" if result.success else "failure", title, text=text, html=html)
+    # 站内通知中心（2026-11-29）：备份成功/失败都进铃铛，可按已读/未读管理
+    try:
+        from core import notifications as _notif
+        _notif.notify_backup(task, rec_id, bool(result.success),
+                             msg or status, size)
+    except Exception as _ne:      # noqa: BLE001 - 通知失败不影响备份结论
+        _logger.warning("[notify] 站内通知写入失败: %s", str(_ne)[:160])
     db.add_log("INFO" if result.success else "ERROR", "scheduler",
                f"task={task['id']} {task['name']} -> {status} ({db.human_size(size)})",
                task_id=task["id"], record_id=rec_id,
@@ -941,9 +1100,18 @@ def _execute_backup_core(task: dict, bt, operator: str = None) -> dict:
 
 # 对象存储恢复的可选参数白名单（由「数据恢复 → 对象存储恢复」表单提交）。
 # 走白名单而不是整体 **kwargs 展开，避免把对象存储专有参数误传给其它引擎。
+# 恢复参数白名单：对象存储（桶/前缀）+ 容器化负载（容器名/命名空间）
 _OBJ_RESTORE_KEYS = ("target_bucket", "target_prefix", "overwrite",
                      "apply_deleted", "restore_keys", "create_bucket", "target_task_id",
-                     "restore_to_nas", "target_nas_path")
+                     "restore_to_nas", "target_nas_path",
+                     # Docker 容器恢复：目标容器名 / 是否覆盖同名容器
+                     "target_container", "container_name",
+                     # Kubernetes 恢复：目标命名空间 / 是否回灌 PVC 数据
+                     "target_namespace", "pvc_data",
+                     # 对象存储「恢复到非对象存储环境」：Linux/Unix 文件系统 / HDFS
+                     "restore_to_fs", "restore_to_hdfs",
+                     # 文件/NAS 按路径选择恢复（保留原多级目录层级）
+                     "only_paths")
 
 
 class RestorePrecheckBlocked(ValueError):
@@ -1230,6 +1398,12 @@ def run_restore_now(record_id: int, target_host: str = None,
                 "username": target_host_user or m.group(1) or "root",
                 "password": target_host_password or "",
             }
+            # host_key 必填：remote_dump._connect / 恢复预检 / 跨主机通道都用它
+            # 建连（2026-11-27 实测缺陷：直接输入主机时缺这个键 → 预检报
+            # 「恢复目标 SSH 主机不可达: 'host_key'」，用户完全无法排查）
+            target_host_info["host_key"] = "%s@%s:%s" % (
+                target_host_info["username"], target_host_info["hostname"],
+                target_host_info["port"])
             target_host_label = f"{target_host_info['hostname']}:{target_host_info['port']} (直接输入)"
         else:
             target_host_label = target_host
@@ -1239,7 +1413,14 @@ def run_restore_now(record_id: int, target_host: str = None,
     # 放在反勒索安全门与受保护主机校验之后：安全类拒绝优先于参数提示。
     if not (target_db or target_schema or tables or restore_options):
         _db_type = rec.get("db_type") or (task or {}).get("db_type")
-        if _db_type not in ("file", "object_storage") and not confirm_same_db:
+        # 2026-11-27：Redis / 虚拟机 / NAS 等**没有"库名"概念**，恢复目标是
+        # 「实例/目录/新虚拟机」而不是"覆盖同名库"，一律要求 target_db 会让
+        # 这些库型根本走不通恢复（实测 Redis 恢复被这条拦成 400，用户只能
+        # 传 confirm_same_db 才能过，语义完全错的）。
+        # 容器化负载（docker/k8s）同样没有"库名"语义：恢复目标是容器名/命名空间
+        _no_dbname = {"file", "object_storage", "redis", "vm", "synology",
+                      "docker", "k8s"}
+        if _db_type not in _no_dbname and not confirm_same_db:
             raise ValueError(
                 "未指定目标库：本次恢复会按源库名原位覆盖（%s），现有数据将被"
                 "覆盖且不可撤销。异名恢复请指定 target_db / target_schema；"
@@ -1319,7 +1500,12 @@ def run_restore_now(record_id: int, target_host: str = None,
         op.info("恢复引擎: %s", engine.__class__.__name__)
         # 任务级自定义环境变量：注入本机执行与所有远程 SSH 命令
         from core import remote_dump as _rd
-        _env_token = _rd.set_task_env_export(_rd.task_env_export(task))
+        _env_token = _rd.set_task_env_export(
+            _rd.task_env_export(task),
+            remote_nice=_rd.remote_nice_from_task(task))
+        # 客户端资源上限：恢复同样不能把目标机 CPU/内存吃满（2026-11-28）
+        from core import client_guard as _cg2
+        _cg_token2 = _cg2.set_context(_cg2.get_config(task))
         try:
             with op.step("执行恢复"):
                 # 对象存储恢复参数白名单透传（见 _OBJ_RESTORE_KEYS 注释）
@@ -1338,6 +1524,9 @@ def run_restore_now(record_id: int, target_host: str = None,
                                         skip_existing_tables=skip_existing_tables,
                                         oplog_replay=bool((restore_options or {}).get("oplog_replay")),
                                         oplog_limit=str((restore_options or {}).get("oplog_limit") or ""),
+                                        # PG 系「仅还原日志文件（只下载不应用）」
+                                        logs_only=bool((restore_options or {}).get("logs_only")),
+                                        wal_target_dir=str((restore_options or {}).get("wal_target_dir") or ""),
                                         target_schema=target_schema,
                                         # 演练模式：禁止引擎做任何"清 binlog /
                                         # 重置 GTID"之类污染生产实例的动作
@@ -1345,6 +1534,7 @@ def run_restore_now(record_id: int, target_host: str = None,
                                         **_obj_kw)
         finally:
             _rd.reset_task_env_export(_env_token)
+            _cg2.reset_context(_cg_token2)
         detail_log_lines.append(f"[引擎结果] success={result.success}, status={getattr(result, 'status', '-')}")
         detail_log_lines.append(f"[引擎结果] message={getattr(result, 'message', '')}")
         if getattr(result, "stdout", None):
@@ -1413,6 +1603,14 @@ def run_restore_now(record_id: int, target_host: str = None,
          restored.get("size_bytes"),
          db.now_iso() if restored.get("ok") else None,
          restored.get("note") or None, rid))
+    # 站内通知中心：恢复成功/失败同样进铃铛
+    try:
+        from core import notifications as _notif
+        _notif.notify_restore(rec or {}, task or {}, rid,
+                              bool(result.success),
+                              getattr(result, "message", "") or status)
+    except Exception as _ne:      # noqa: BLE001
+        _logger.warning("[notify] 恢复站内通知写入失败: %s", str(_ne)[:160])
     if task.get("db_type") == "object_storage" and restore_options:
         destination = restore_options.get("target_bucket") or ""
         prefix = restore_options.get("target_prefix") or ""
@@ -1953,6 +2151,41 @@ def _register_ai_alert(sched):
                   id="ai_alert_engine", replace_existing=True,
                   misfire_grace_time=3600)
     _logger.info("[ai_alert] 已注册周期分析任务，间隔 %d 小时", hours)
+
+
+def _agent_upgrade_job_wrapper():
+    """周期检查 Agent 版本：auto 模式且处于维护窗口时自动升级（每批 N 台）。"""
+    try:
+        from core import agent_upgrade as _au
+        res = _au.auto_tick()
+        if res.get("skipped"):
+            _logger.debug("[agent-upgrade] 跳过：%s", res.get("reason"))
+        else:
+            _logger.info("[agent-upgrade] 自动升级结果: %s",
+                         (res.get("result") or {}).get("message"))
+    except Exception:
+        _logger.exception("[agent-upgrade] 周期任务异常")
+
+
+def _register_agent_upgrade(sched):
+    """注册 Agent 版本检查/自动升级周期任务（默认每 30 分钟，幂等）。"""
+    from apscheduler.triggers.interval import IntervalTrigger
+    raw = db.get_system_config("agent_upgrade_check_minutes")
+    try:
+        minutes = int(raw) if raw else 30
+    except Exception:
+        minutes = 30
+    if minutes <= 0:
+        return
+    try:
+        sched.remove_job("agent_upgrade")
+    except Exception:
+        pass
+    sched.add_job(_agent_upgrade_job_wrapper, IntervalTrigger(minutes=minutes),
+                  id="agent_upgrade", replace_existing=True,
+                  misfire_grace_time=1800)
+    _logger.info("[agent-upgrade] 已注册 Agent 升级检查周期任务，间隔 %d 分钟",
+                 minutes)
 
 
 def _synthesize_job_wrapper():
@@ -2805,6 +3038,7 @@ def start_scheduler():
     _register_lifecycle(_scheduler)
     _register_clone_expire(_scheduler)
     _register_ai_alert(_scheduler)
+    _register_agent_upgrade(_scheduler)
     _register_drill_schedule(_scheduler)
     _register_restore_verify(_scheduler)
     _register_data_compare(_scheduler)
@@ -2882,6 +3116,7 @@ def _reload_scheduler_locked():
     _register_lifecycle(_scheduler)
     _register_clone_expire(_scheduler)
     _register_ai_alert(_scheduler)
+    _register_agent_upgrade(_scheduler)
     _register_drill_schedule(_scheduler)
     _register_restore_verify(_scheduler)
     _register_data_compare(_scheduler)

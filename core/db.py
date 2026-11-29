@@ -765,6 +765,7 @@ CREATE TABLE IF NOT EXISTS backup_tasks (
     auth_mode       TEXT DEFAULT 'password',
     backup_type     TEXT DEFAULT 'full',
     backup_mode     TEXT DEFAULT 'logical',
+    backup_transport TEXT DEFAULT 'auto',   -- auto|lan|lanfree（与库型正交的传输通道）
     schedule_type   TEXT DEFAULT 'none',
     cron_expr       TEXT,
     interval_minutes INTEGER,
@@ -2327,6 +2328,8 @@ def init_schema(conn=None, backend: str = None, close_conn: bool = None) -> None
                 ("incremental_schedule_days", "TEXT"),
                 ("bandwidth_limit", "INTEGER DEFAULT 0"),
                 ("compress_level", "INTEGER DEFAULT 0"),
+                # 备份通道（LAN-Free 是通道而不是库型，2026-11-28）
+                ("backup_transport", "TEXT DEFAULT 'auto'"),
             ]:
                 try:
                     conn.execute(f"ALTER TABLE backup_tasks ADD COLUMN {col} {typedef}")
@@ -2365,9 +2368,17 @@ def init_schema(conn=None, backend: str = None, close_conn: bool = None) -> None
                     "id INTEGER PRIMARY KEY AUTOINCREMENT, "
                     "chain_id INTEGER NOT NULL, record_id INTEGER NOT NULL, "
                     "seq INTEGER, target_id INTEGER, target_name TEXT, "
-                    "status TEXT DEFAULT 'pending', "       # success | failed | skipped
+                    "status TEXT DEFAULT 'pending', "       # success | failed | skipped*
                     "object_key TEXT, size_bytes INTEGER DEFAULT 0, "
+                    # checksum 用于「增量去重」判定：同站点已有同内容副本就不再传
+                    # （跨中心带宽宝贵，2026-11-29）
+                    "checksum TEXT DEFAULT '', "
+                    # _log_site() 一直在写 manifest_key，但建表缺这一列 →
+                    # 复制日志 INSERT 直接报 no such column（2026-11-29 发现）
+                    "manifest_key TEXT DEFAULT '', "
                     "error TEXT, duration_sec REAL DEFAULT 0, "
+                    # 巡检时间：副本不能只校验一次，之后要能重新确认还在且完整
+                    "verified_at TEXT, integrity_status TEXT DEFAULT '', "
                     "created_at TEXT)")
                 conn.execute(
                     "CREATE INDEX IF NOT EXISTS idx_pool_logs_record "
@@ -2522,10 +2533,20 @@ def init_schema(conn=None, backend: str = None, close_conn: bool = None) -> None
                     "first_task_id INTEGER, "             # 首次写入的任务
                     "first_set_id INTEGER, "              # 首次写入的备份集
                     "object_key TEXT, "                   # 实际物理块存储路径
+                    # 指纹池（2026-11-29）：global=全任务共享；job:<id>=作业专属；
+                    # 自定义名=按业务线划分。同内容在不同池里是独立条目，
+                    # 专属池才不会因为别的任务先存过而"看起来命中"。
+                    "pool TEXT DEFAULT 'global', "
                     "created_at TEXT)")
+                # 唯一性必须是 (block_hash, pool)：老索引只按 block_hash，
+                # 会让「同一内容进不同池」直接冲突（真机验证时踩到）。
+                try:
+                    conn.execute("DROP INDEX IF EXISTS uq_dedup_block_hash")
+                except Exception:
+                    pass
                 conn.execute(
                     "CREATE UNIQUE INDEX IF NOT EXISTS "
-                    "uq_dedup_block_hash ON dedup_index(block_hash)")
+                    "uq_dedup_block_hash_pool ON dedup_index(block_hash, pool)")
             except Exception:
                 pass
 

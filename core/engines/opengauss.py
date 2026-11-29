@@ -149,7 +149,8 @@ class OpenGaussEngine(PostgreSQLEngine):
         out_dir = self._output_dir()
         pieces = remote_dump._pull_remote_tars(
             client, res["remote_dir"], out_dir, task=self.task,
-            host_key=ssh_host.get("host_key", ""), db_type=f"{self.db_type}_probackup")
+            host_key=ssh_host.get("host_key", ""), db_type=f"{self.db_type}_probackup",
+            pack_stream_dir=res.get("pack_stream_dir") or "")
         # 仅清理拉回用临时目录；增量链目录（catalog）必须保留
         remote_dump.cleanup_remote_artifacts(client, [], dirs=[res["remote_dir"]])
         if not pieces:
@@ -330,7 +331,9 @@ class OpenGaussEngine(PostgreSQLEngine):
         ssh_host = remote_dump.resolve_ssh_host(self.task)
         if ssh_host:
             client = remote_dump._connect(ssh_host)
-            remote_tmp = remote_dump.fixed_remote_path(self.task, "probackup_restore", "d")
+            # 恢复产物推送目录同样是 GB 级，必须走 tmpfs 规避（传 client）
+            remote_tmp = remote_dump.fixed_remote_path(
+                self.task, "probackup_restore", "d", client=client)
             remote_dump.cleanup_remote_artifacts(client, [], dirs=[remote_tmp])
             rc, out, err = remote_dump._ssh_exec_pipe(
                 client, remote_dump._wrap_login(

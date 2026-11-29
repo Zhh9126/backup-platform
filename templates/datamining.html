@@ -39,6 +39,11 @@
   <li class="nav-item" role="presentation">
     <button class="nav-link" data-bs-toggle="tab" data-bs-target="#dmExport" type="button">脱敏导出</button>
   </li>
+  <li class="nav-item" role="presentation">
+    <button class="nav-link" data-bs-toggle="tab" data-bs-target="#dmSqlExport" type="button">
+      <i class="bi bi-box-arrow-down"></i> SQL 导出
+    </button>
+  </li>
 </ul>
 
 <div class="tab-content">
@@ -262,6 +267,12 @@
     <div class="page-card">
       <div class="card-section-title"><i class="bi bi-shield-lock"></i> 脱敏导出</div>
 
+      <div class="alert alert-warning py-2 small" role="alert">
+        <i class="bi bi-exclamation-triangle"></i>
+        <span data-i18n="当前为仿真示例：本页生成的是仿真行（用于演示脱敏规则效果），不读取备份里的真实数据。">当前为仿真示例：本页生成的是仿真行（用于演示脱敏规则效果），不读取备份里的真实数据。</span>
+        <span data-i18n="需要导出真实数据请用「SQL 导出」标签页（只读 SELECT / 整表分批，可再叠加列脱敏）。">需要导出真实数据请用「SQL 导出」标签页（只读 SELECT / 整表分批，可再叠加列脱敏）。</span>
+      </div>
+
       <div class="row g-3">
         <div class="col-md-6">
           <label class="form-label">来源备份记录 <span class="text-danger">*</span></label>
@@ -348,6 +359,101 @@
       敏感字段已脱敏（手机号 138****1234 / 邮箱打码 / 身份证打码 / 姓名仿真替换），
       文件存放于 <code>backups/anonymized_exports/</code>。请按数据分级与最小必要原则使用。
     </div>
+
+  <!-- ============ Tab 6: SQL 导出（2026-11-29 由独立页面并入本页） ============ -->
+  <div class="tab-pane fade" id="dmSqlExport">
+    <div class="page-card">
+      <div class="card-section-title"><i class="bi bi-box-arrow-down"></i> <span data-i18n="SQL导出（真实取数）">SQL导出（真实取数）</span></div>
+      <div class="form-text mb-2" data-i18n="平台侧原生直连、服务端游标分批取数：内存只与批大小有关，可导出远超内存的结果集；只读（单条 SELECT / WITH）。">平台侧原生直连、服务端游标分批取数：内存只与批大小有关，可导出远超内存的结果集；只读（单条 SELECT / WITH）。</div>
+
+      <div class="row g-3">
+        <div class="col-md-3">
+          <label class="form-label" data-i18n="连接来源">连接来源</label>
+          <select class="form-select" id="seSource">
+            <option value="task" data-i18n="从备份任务带入">从备份任务带入</option>
+            <option value="manual" data-i18n="手工填写连接">手工填写连接</option>
+          </select>
+        </div>
+        <div class="col-md-5" id="seTaskWrap">
+          <label class="form-label" data-i18n="备份任务">备份任务</label>
+          <select class="form-select" id="seTask"><option value="">请选择任务</option></select>
+        </div>
+        <div class="col-md-4 d-flex align-items-end">
+          <div class="form-text" data-i18n="选择任务会复用其连接参数（含密码），无需重复输入。">选择任务会复用其连接参数（含密码），无需重复输入。</div>
+        </div>
+      </div>
+
+      <div class="row g-2 mt-1" id="seManualFields">
+        <div class="col-md-2"><label class="form-label">库型</label>
+          <select class="form-select" id="seDbType"></select></div>
+        <div class="col-md-3"><label class="form-label">主机</label>
+          <input class="form-control" id="seHost" placeholder="127.0.0.1"></div>
+        <div class="col-md-1"><label class="form-label">端口</label>
+          <input class="form-control" id="sePort" type="number"></div>
+        <div class="col-md-2"><label class="form-label">库 / 实例</label>
+          <input class="form-control" id="seDb"></div>
+        <div class="col-md-2"><label class="form-label">用户名</label>
+          <input class="form-control" id="seUser"></div>
+        <div class="col-md-2"><label class="form-label">密码</label>
+          <input class="form-control" id="sePass" type="password" autocomplete="off"></div>
+      </div>
+
+      <div class="row g-2 mt-2">
+        <div class="col-md-3"><label class="form-label" data-i18n="导出方式">导出方式</label>
+          <select class="form-select" id="seMode">
+            <option value="sql" data-i18n="自定义 SQL（只读）">自定义 SQL（只读）</option>
+            <option value="table" data-i18n="整表导出">整表导出</option>
+          </select></div>
+        <div class="col-md-2"><label class="form-label" data-i18n="格式">格式</label>
+          <select class="form-select" id="seFmt">
+            <option value="csv">CSV</option>
+            <option value="tsv">TSV</option>
+            <option value="sql">SQL（INSERT）</option>
+          </select></div>
+        <div class="col-md-2"><label class="form-label" data-i18n="批大小">批大小</label>
+          <input class="form-control" id="seBatch" type="number" value="1000" min="1" max="20000"></div>
+        <div class="col-md-2"><label class="form-label" data-i18n="最大行数（0=不限）">最大行数（0=不限）</label>
+          <input class="form-control" id="seMaxRows" type="number" value="0" min="0"></div>
+        <div class="col-md-3 d-flex align-items-end">
+          <div class="form-check"><input class="form-check-input" type="checkbox" id="seCompress" checked>
+            <label class="form-check-label" for="seCompress" data-i18n="gzip 压缩">gzip 压缩</label></div>
+        </div>
+      </div>
+
+      <div class="row g-2 mt-1" id="seTableWrap">
+        <div class="col-md-4"><label class="form-label" data-i18n="表名">表名</label>
+          <input class="form-control" id="seTable" placeholder="orders"></div>
+        <div class="col-md-4"><label class="form-label" data-i18n="WHERE（可选）">WHERE（可选）</label>
+          <input class="form-control" id="seWhere" placeholder="created_at > '2026-01-01'"></div>
+        <div class="col-md-4"><label class="form-label" data-i18n="ORDER BY（可选）">ORDER BY（可选）</label>
+          <input class="form-control" id="seOrderBy" placeholder="id"></div>
+      </div>
+
+      <div class="mt-2" id="seSqlWrap">
+        <label class="form-label" data-i18n="只读 SQL">只读 SQL</label>
+        <textarea class="form-control font-monospace" id="seSql" rows="4"
+                  placeholder="SELECT id, name FROM t WHERE id &lt; 100"></textarea>
+        <div class="form-text" data-i18n="仅允许单条 SELECT / WITH；写操作会被拒绝。">仅允许单条 SELECT / WITH；写操作会被拒绝。</div>
+      </div>
+
+      <div class="mt-3 d-flex gap-2">
+        <button class="btn btn-primary" id="seRunBtn"><i class="bi bi-download"></i> <span data-i18n="开始导出">开始导出</span></button>
+        <button class="btn btn-outline-secondary" id="seRefreshBtn" data-i18n="刷新产物列表">刷新产物列表</button>
+      </div>
+      <div class="mt-2 small" id="seResult"></div>
+    </div>
+
+    <div class="page-card mt-3">
+      <div class="card-section-title"><i class="bi bi-clock-history"></i> <span data-i18n="最近产物">最近产物</span></div>
+      <div class="table-responsive">
+        <table class="table table-hover align-middle mb-0">
+          <thead><tr><th data-i18n="文件">文件</th><th data-i18n="库型">库型</th><th data-i18n="行数">行数</th>
+            <th data-i18n="大小">大小</th><th data-i18n="生成时间">生成时间</th><th class="text-end" data-i18n="操作">操作</th></tr></thead>
+          <tbody id="seTableBody"></tbody>
+        </table>
+      </div>
+    </div>
+  </div>
   </div>
 </div>
 
@@ -399,7 +505,7 @@
 
 {% block scripts %}
 {{ super() }}
-<script src="{{ url_for('static', filename='js/datamining.js') }}?v=2026111107"></script>
+<script src="{{ url_for('static', filename='js/datamining.js') }}?v=2026112903"></script>
 <script>
   document.addEventListener("DOMContentLoaded", function () {
     if (window.DataminingPage) window.DataminingPage.init();

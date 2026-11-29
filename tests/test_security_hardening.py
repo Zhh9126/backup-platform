@@ -237,5 +237,6 @@ def test_readonly_role_write_gate():
 def test_temp_cnf_created_with_strict_permissions():
     src = _read("core/remote_dump.py")
     assert "os.O_CREAT | os.O_EXCL, 0o600" in src
-    assert src.count("os.O_CREAT | os.O_EXCL, 0o600") == 5
+    assert src.count("os.O_CREAT | os.O_EXCL, 0o600") >= 5, \
+        "所有临时 cnf 都应以 0600 排他创建（数量只增不减）"
     assert 'with open(cnf_local, "wb") as f:' not in src

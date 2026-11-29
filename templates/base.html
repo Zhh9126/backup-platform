@@ -6,11 +6,29 @@
   <title>{% block title %}AIDBM · AI 原生智能数据库灾备管理平台{% endblock %}</title>
   <!-- 防菜单点击"闪一下"：整页跳转时 CSS 文件就绪前，侧栏/页面底色先以内联
        关键样式呈现（与 app.css 设计令牌一致），消除深色侧栏区域的白闪 -->
+  <!-- 主题：解析期同步应用（localStorage 记忆），先于 CSS 与首帧渲染，
+       避免「先白底再变深」的闪烁。默认浅色主题。 -->
+  <script>
+    (function () {
+      var t = "light";
+      try {
+        var saved = localStorage.getItem("aidbm-theme");
+        if (saved === "dark") t = "dark";
+      } catch (e) { /* 忽略 */ }
+      document.documentElement.setAttribute("data-theme", t);
+    })();
+  </script>
   <style>
     html { background: #F8FAFC; }
-    .sidebar { background: #1E293B; color: #CBD5E1; }
-    .sidebar .nav-link { color: #CBD5E1; }
-    .sidebar .brand-text .brand-name { color: #FFFFFF; }
+    html[data-theme="dark"] { background: #0B1220; }
+    .sidebar { background: #FFFFFF; color: #334155; border-right: 1px solid #E6EBF2; }
+    html[data-theme="dark"] .sidebar { background: #1E293B; color: #CBD5E1; border-right: 0; }
+    .sidebar .nav-link { color: #334155; }
+    html[data-theme="dark"] .sidebar .nav-link { color: #CBD5E1; }
+    .sidebar .nav-link.active { color: #0F172A; background: #EAF2FA; box-shadow: inset 3px 0 0 #0D9488; }
+    html[data-theme="dark"] .sidebar .nav-link.active { color: #FFFFFF; background: #0D9488; }
+    .sidebar .brand-text .brand-name { color: #0F172A; }
+    html[data-theme="dark"] .sidebar .brand-text .brand-name { color: #FFFFFF; }
     /* 跨文档视图过渡（View Transitions API，Chrome/Edge 126+）：点击菜单
        整页跳转时，侧栏作为命名元素跨页面无缝保留（浏览器截旧帧过渡到新帧），
        彻底消除"闪一下"；Firefox/Safari 等不支持的浏览器自动忽略回退原行为。 */
@@ -36,16 +54,80 @@
       border: 1px solid rgba(245, 158, 11, .45) !important;
       box-shadow: 0 0 8px rgba(245, 158, 11, .25);
     }
+    /* 专业版（未授权体验）：与已授权企业版明显区分，不伪装成商业授权 */
+    .brand .brand-edition-pro {
+      color: #c7d2fe !important;
+      background: rgba(99, 102, 241, .18) !important;
+      border: 1px solid rgba(99, 102, 241, .48) !important;
+    }
   </style>
   <link href="/static/css/bootstrap.min.css?v=2026111102" rel="stylesheet">
   <link href="/static/vendor/bootstrap-icons/bootstrap-icons-inline.css?v=2026111102" rel="stylesheet">
-  <link href="/static/css/app.css?v=2026112704" rel="stylesheet">
+  <link href="/static/css/app.css?v=2026112912" rel="stylesheet">
 </head>
 <body data-page="{{ page }}">
+  <!-- 全类型显示名（数据库/容器/虚拟机/对象存储/NAS/LAN-Free/网络设备…）：
+       巡检、报表、记录页统一用它渲染类型列，避免暴露 object_storage 这类原始 key。 -->
+  <script>window.__dbTypeNames = {{ (db_type_names or {})|tojson }};</script>
+  <!-- 主题切换：右上角图标（浅色 / 深色，localStorage 记忆） -->
+  <button type="button" id="themeToggleTop" class="theme-fab" title="切换浅色 / 深色主题" aria-label="切换浅色 / 深色主题">
+    <i class="bi bi-moon-stars" id="themeToggleIcon"></i>
+  </button>
+  <!-- 站内通知中心（备份/恢复/告警/系统事件统一收件箱，2026-11-29） -->
+  <button type="button" id="notifFab" class="notif-fab" title="通知"
+          aria-label="通知" data-i18n-title="通知">
+    <i class="bi bi-bell"></i>
+    <span class="notif-badge" id="notifBadge">0</span>
+  </button>
+  <div class="notif-panel" id="notifPanel" role="dialog" aria-label="通知中心"
+       data-i18n-aria-label="通知中心">
+    <div class="notif-panel-head">
+      <span class="notif-title" data-i18n="通知中心">通知中心</span>
+      <span class="notif-panel-tools">
+        <select class="notif-filter" id="notifFilter" aria-label="筛选">
+          <option value="unread" data-i18n="未读">未读</option>
+          <option value="all" data-i18n="全部">全部</option>
+          <option value="read" data-i18n="已读">已读</option>
+        </select>
+        <button type="button" class="btn btn-sm btn-outline-secondary"
+                id="notifReadAll" data-i18n="全部已读">全部已读</button>
+      </span>
+    </div>
+    <div class="notif-list" id="notifList"></div>
+    <div class="notif-panel-foot">
+      <span class="text-muted" data-i18n="备份与恢复结果自动通知">备份与恢复结果自动通知</span>
+    </div>
+  </div>
   <!-- 语言切换：右上角悬浮按钮 -->
   <button type="button" id="langToggleTop" class="lang-fab" title="中文 / English">
     <i class="bi bi-translate"></i><span id="langLabelTop">English</span>
   </button>
+  <script>
+    (function () {
+      var KEY = "aidbm-theme";
+      function tr(s) { return window.T ? window.T(s) : s; }
+      function sync() {
+        var dark = document.documentElement.getAttribute("data-theme") === "dark";
+        var ic = document.getElementById("themeToggleIcon");
+        if (ic) ic.className = dark ? "bi bi-sun" : "bi bi-moon-stars";
+        var btn = document.getElementById("themeToggleTop");
+        if (btn) btn.title = tr(dark ? "切换浅色 / 深色主题（当前深色）"
+                                     : "切换浅色 / 深色主题（当前浅色）");
+      }
+      document.addEventListener("DOMContentLoaded", function () {
+        sync();
+        var btn = document.getElementById("themeToggleTop");
+        if (!btn) return;
+        btn.addEventListener("click", function () {
+          var next = document.documentElement.getAttribute("data-theme") === "dark"
+            ? "light" : "dark";
+          document.documentElement.setAttribute("data-theme", next);
+          try { localStorage.setItem(KEY, next); } catch (e) { /* 忽略 */ }
+          sync();
+        });
+      });
+    })();
+  </script>
   <!-- 自动刷新开关：列表/定时任务类页面按 30 秒刷新一次（弹窗打开时暂停） -->
   <button type="button" id="autoRefreshFab" class="auto-fab d-none"
           title="自动刷新（每 30 秒；打开弹窗时自动暂停）">
@@ -80,8 +162,10 @@
           <span class="brand-sub">智能灾备管理平台</span>
           {% if license_info and license_info.is_licensed %}
             <span class="brand-edition brand-edition-enterprise" id="brandEditionBadge" title="已激活永久商业授权（客户: {{ license_info.customer }}）"><i class="bi bi-shield-fill-check"></i> 企业永久版</span>
+          {% elif license_info and license_info.get('edition') == 'professional_trial' %}
+            <span class="brand-edition brand-edition-pro" id="brandEditionBadge" title="专业版（未授权体验）：限额已解除，正式使用请在「系统设置 → 系统授权」录入商业授权码"><i class="bi bi-star-fill"></i> 专业版</span>
           {% else %}
-            <span class="brand-edition" id="brandEditionBadge" title="社区免费版（每类受控功能最多纳管 {{ license_info.get('quota_limit', 100) if license_info else 100 }} 个）"><i class="bi bi-box"></i> 社区版</span>
+            <span class="brand-edition" id="brandEditionBadge" data-quota-limit="{{ license_info.get('quota_limit', 100) if license_info else 100 }}" title="社区版（受每类功能上限约束）；可在「系统设置 → 系统授权」切换版本"><i class="bi bi-box"></i> 社区版</span>
           {% endif %}
         </span>
         <button class="sidebar-toggle" id="sidebarToggle" type="button" title="收起 / 展开侧边栏" aria-label="收起或展开侧边栏">
@@ -93,14 +177,15 @@
         <div class="nav-group-label">概览</div>
         <a class="nav-link {% if page=='dashboard' %}active{% endif %}" href="/" title="仪表盘"><i class="bi bi-speedometer2"></i> <span class="nav-label">仪表盘</span></a>
         <div class="nav-group-label">备份管理</div>
-        <a class="nav-link {% if page=='tasks' %}active{% endif %}" href="/tasks" title="数据库备份" data-perm="backup.task.view"><i class="bi bi-list-check"></i> <span class="nav-label">数据库备份</span></a>
+        <a class="nav-link {% if page=='tasks' and not (request.args.get('db_type') and 'docker' in request.args.get('db_type')) %}active{% endif %}" href="/tasks" title="数据库备份" data-perm="backup.task.view"><i class="bi bi-list-check"></i> <span class="nav-label">数据库备份</span></a>
         <a class="nav-link {% if page=='file_backup' %}active{% endif %}" href="/file_backup" title="文件备份" data-perm="backup.task.view"><i class="bi bi-folder2-open"></i> <span class="nav-label">文件备份</span></a>
         <a class="nav-link {% if page=='object_storage' %}active{% endif %}" href="/object_storage" title="对象存储备份（MinIO / 阿里云 OSS / 腾讯云 COS / 华为云 OBS / S3 兼容，桶级保护，桶侧零安装）" data-perm="backup.task.view"><i class="bi bi-cloud-arrow-up"></i> <span class="nav-label">对象存储备份</span></a>
         <a class="nav-link {% if page=='synology' %}active{% endif %}" href="/synology" title="NAS 存储：群晖 DSM 设备探活 / 共享文件夹资产 / 全量+增量备份 / 恢复到 DSM 目录" data-perm="backup.task.view"><i class="bi bi-hdd-network"></i> <span class="nav-label">NAS备份</span></a>
         <a class="nav-link {% if page=='netdev' %}active{% endif %}" href="/netdev" title="网络设备备份（交换机 / 路由器配置备份 / SSH / 远程 FTP）" data-perm="backup.task.view"><i class="bi bi-router"></i> <span class="nav-label">网络设备备份</span></a>
         <a class="nav-link {% if page=='os_backup' %}active{% endif %}" href="/os-backup" title="操作系统备份与恢复"><i class="bi bi-pc-display"></i> <span class="nav-label">操作系统备份</span></a>
         <a class="nav-link {% if page=='vm' %}active{% endif %}" href="/vm" title="虚拟机备份（整机恢复点 / 永久增量 / 克隆新 VM）"><i class="bi bi-pc-display-horizontal"></i> <span class="nav-label">虚拟机备份</span></a>
-        <a class="nav-link {% if page=='ai_backup' %}active{% endif %}" href="/ai_backup" title="AI 模型备份：模型权重/检查点、向量索引（Qdrant/Chroma）、训练数据集与元数据的跨层一致性保护计划"><i class="bi bi-cpu"></i> <span class="nav-label">AI 模型备份</span></a>
+        <a class="nav-link {% if page=='container' %}active{% endif %}" href="/container" title="容器与 Kubernetes 备份：Docker 容器（镜像 + 运行配置 + 命名卷）/ K8s 命名空间（资源对象 + PVC 数据），宿主机与管理节点零安装" data-perm="backup.task.view"><i class="bi bi-boxes"></i> <span class="nav-label">容器/K8s备份</span></a>
+        <a class="nav-link {% if page=='ai_backup' %}active{% endif %}" href="/ai_backup" title="AI模型备份：模型权重/检查点、向量索引（Qdrant/Chroma）、训练数据集与元数据的跨层一致性保护计划"><i class="bi bi-cpu"></i> <span class="nav-label">AI模型备份</span></a>
         <div class="nav-parent {% if page in ('storage-media','storage','tape') %}active{% endif %}" id="storageNavParent" data-nav-group data-target="storageNavSub" role="button" tabindex="0" title="存储管理：备份落点与介质（存储池 / 磁带库 / FTP / NFS / 外挂）" data-perm="backup.storage.manage">
           <i class="bi bi-hdd-rack"></i> <span class="nav-label">存储管理</span>
           <i class="bi bi-chevron-down nav-caret"></i>
@@ -109,27 +194,40 @@
           <a class="nav-link {% if page=='storage-media' %}active{% endif %}" href="/storage-media" title="存储介质总览：所有介质的状态 / 用量 / 最近备份（一张表看全）" data-perm="backup.storage.manage"><i class="bi bi-hdd-stack"></i> <span class="nav-label">存储介质总览</span></a>
           <a class="nav-link {% if page=='storage' and not request.args.get('kind') %}active{% endif %}" href="/storage" title="存储池配置：本地 / MinIO / S3 / SFTP / 磁带 / FTP / 外挂挂载点，分层与保留策略" data-perm="backup.storage.manage"><i class="bi bi-hdd-network"></i> <span class="nav-label">存储池配置</span></a>
           <a class="nav-link {% if page=='tape' %}active{% endif %}" href="/tape" title="磁带库与介质管理：设备识别 / 机械手 / 介质轮换 / 写后校验" data-perm="backup.storage.manage"><i class="bi bi-cassette"></i> <span class="nav-label">磁带库</span></a>
-          <a class="nav-link {% if page=='storage' and request.args.get('kind')=='ftp' %}active{% endif %}" href="/storage?kind=ftp" title="FTP / FTPS 存储：标准库 ftplib 直连，产物上传与回取（无校验和，仅按大小核对）" data-perm="backup.storage.manage"><i class="bi bi-server"></i> <span class="nav-label">FTP 存储</span></a>
-          <a class="nav-link {% if page=='storage' and request.args.get('kind')=='nfs' %}active{% endif %}" href="/storage?kind=nfs" title="NFS 挂载点存储：已由操作系统挂载的共享目录，平台只校验可写与挂载状态" data-perm="backup.storage.manage"><i class="bi bi-hdd"></i> <span class="nav-label">NFS 挂载</span></a>
+          <a class="nav-link {% if page=='storage' and request.args.get('kind')=='ftp' %}active{% endif %}" href="/storage?kind=ftp" title="FTP / FTPS 存储：标准库 ftplib 直连，产物上传与回取（无校验和，仅按大小核对）" data-perm="backup.storage.manage"><i class="bi bi-server"></i> <span class="nav-label">FTP存储</span></a>
+          <a class="nav-link {% if page=='storage' and request.args.get('kind')=='nfs' %}active{% endif %}" href="/storage?kind=nfs" title="NFS挂载点存储：已由操作系统挂载的共享目录，平台只校验可写与挂载状态" data-perm="backup.storage.manage"><i class="bi bi-hdd"></i> <span class="nav-label">NFS挂载</span></a>
           <a class="nav-link {% if page=='storage' and request.args.get('kind')=='mount' %}active{% endif %}" href="/storage?kind=mount" title="外挂存储：USB 移动硬盘 / 本地磁盘阵列 / CIFS 共享等已挂载介质" data-perm="backup.storage.manage"><i class="bi bi-usb-drive"></i> <span class="nav-label">外挂存储</span></a>
         </div>
         <a class="nav-link {% if page=='protection' %}active{% endif %}" href="/protection" title="备份策略" data-perm="backup.policy.manage"><i class="bi bi-shield-lock"></i> <span class="nav-label">备份策略</span></a>
         <a class="nav-link {% if page in ('rt_timeline', 'realtime', 'cdc') %}active{% endif %}" href="/realtime" title="实时备份：持续捕获日志产出恢复点（任意时间点恢复），并可下钻到行级变更回滚" data-perm="rt.manage"><i class="bi bi-broadcast-pin"></i> <span class="nav-label">实时备份</span></a>
+        <a class="nav-link {% if page=='volume_cdp' %}active{% endif %}" href="/volume_cdp" title="卷级持续保护：整卷（块设备/磁盘镜像）按周期持续捕获，只存变化块，可恢复到任意时间点（RPO=捕获周期）" data-perm="backup.task.view"><i class="bi bi-layers-half"></i> <span class="nav-label">卷级持续保护</span></a>
         <div class="nav-group-label">数据恢复管理</div>
-        <a class="nav-link {% if page=='restore' %}active{% endif %}" href="/restore" title="数据恢复" data-perm="restore.run"><i class="bi bi-arrow-counterclockwise"></i> <span class="nav-label">数据恢复</span></a>
-        <a class="nav-link {% if page=='restore-verify' %}active{% endif %}" href="/restore-verify" title="恢复校验" data-perm="restore.verify.manage"><i class="bi bi-patch-check"></i> <span class="nav-label">恢复校验</span></a>
-        <a class="nav-link {% if page=='scan-fs' %}active{% endif %}" href="/scan-fs" title="特殊恢复：常规恢复不可用时的最后手段——SSH 只读扫描文件系统，按库型列出残留的数据文件/日志/控制文件（Oracle、MySQL、PG、金仓、openGauss、达梦、SQL Server、Redis、MongoDB、SQLite）并拉回平台；不自动修复数据库一致性（文件系统层，非扇区雕刻）" data-perm="backup.task.view"><i class="bi bi-life-preserver"></i> <span class="nav-label">特殊恢复</span></a>
+        <div class="nav-parent {% if page in ('restore','restore-verify','scan-fs') %}active{% endif %}"
+             id="rcNavParent" data-nav-group data-target="rcNavSub" role="button" tabindex="0"
+             title="数据恢复：按备份类型分别恢复（数据库 / 文件与 NAS / 对象存储 / 虚拟机 / 操作系统 / AI 大模型 / 网络设备），另含恢复校验与特殊恢复" data-perm="restore.run">
+          <i class="bi bi-arrow-counterclockwise"></i> <span class="nav-label">数据恢复</span>
+          <i class="bi bi-chevron-down nav-caret"></i>
+        </div>
+        <div class="nav-sub" id="rcNavSub">
+          <a class="nav-link {% if page=='restore' and request.args.get('cat','db')=='db' %}active{% endif %}" href="/restore?cat=db" title="数据库恢复：逻辑/物理备份、全量与增量、任意时间点（PITR/SCN）" data-perm="restore.run"><i class="bi bi-database"></i> <span class="nav-label">数据库恢复</span></a>
+          <a class="nav-link {% if page=='restore' and request.args.get('cat')=='file' %}active{% endif %}" href="/restore?cat=file" title="文件与 NAS 恢复：文件目录 / 归档 / 群晖共享 / 容器与 K8s 文件级产物" data-perm="restore.run"><i class="bi bi-folder2-open"></i> <span class="nav-label">文件/NAS恢复</span></a>
+          <a class="nav-link {% if page=='restore' and request.args.get('cat')=='obj' %}active{% endif %}" href="/restore?cat=obj" title="对象存储恢复：OBS / OSS / COS / S3 / MinIO（可按对象清单颗粒级恢复）" data-perm="restore.run"><i class="bi bi-cloud-arrow-down"></i> <span class="nav-label">对象存储恢复</span></a>
+          <a class="nav-link {% if page=='restore' and request.args.get('cat')=='vm' %}active{% endif %}" href="/restore?cat=vm" title="虚拟机恢复：整机还原 / 新虚拟机克隆 / 隔离网络启动" data-perm="restore.run"><i class="bi bi-pc-display"></i> <span class="nav-label">虚拟机恢复</span></a>
+          <a class="nav-link {% if page=='restore' and request.args.get('cat')=='os' %}active{% endif %}" href="/restore?cat=os" title="操作系统恢复：整机裸机/文件级还原到目标主机" data-perm="restore.run"><i class="bi bi-hdd-stack"></i> <span class="nav-label">操作系统恢复</span></a>
+          <a class="nav-link {% if page=='restore' and request.args.get('cat')=='ai' %}active{% endif %}" href="/restore?cat=ai" title="AI大模型恢复：权重 / 数据集 / 向量索引 / 元数据跨层一致恢复点" data-perm="restore.run"><i class="bi bi-cpu"></i> <span class="nav-label">AI大模型恢复</span></a>
+          <a class="nav-link {% if page=='restore' and request.args.get('cat')=='netdev' %}active{% endif %}" href="/restore?cat=netdev" title="网络设备恢复：配置备份回滚到设备或暂存目录" data-perm="restore.run"><i class="bi bi-router"></i> <span class="nav-label">网络设备恢复</span></a>
+          <a class="nav-link {% if page=='restore-verify' %}active{% endif %}" href="/restore-verify" title="恢复校验：对产物做工具级深度校验（达梦 dmrman / Oracle RMAN VALIDATE / SQL Server VERIFYONLY / PG pg_restore --list）" data-perm="restore.verify.manage"><i class="bi bi-patch-check"></i> <span class="nav-label">恢复校验</span></a>
+          <a class="nav-link {% if page=='scan-fs' %}active{% endif %}" href="/scan-fs" title="特殊恢复：常规恢复不可用时的最后手段——SSH 只读扫描文件系统，按库型列出残留的数据文件/日志/控制文件并拉回平台；不自动修复数据库一致性（文件系统层，非扇区雕刻）" data-perm="backup.task.view"><i class="bi bi-life-preserver"></i> <span class="nav-label">特殊恢复</span></a>
+        </div>
         <a class="nav-link {% if page=='data-compare' %}active{% endif %}" href="/data-compare" title="数据对比（恢复数据 vs 生产库）" data-perm="data_compare.run"><i class="bi bi-clipboard-data"></i> <span class="nav-label">数据对比</span></a>
         <a class="nav-link {% if page=='deploy' %}active{% endif %}" href="/deploy" title="数据库部署" data-perm="deploy.manage"><i class="bi bi-rocket-takeoff"></i> <span class="nav-label">数据库部署</span></a>
         <div class="nav-group-label">记录</div>
         <a class="nav-link {% if page=='records' %}active{% endif %}" href="/records" title="备份记录" data-perm="backup.task.view"><i class="bi bi-archive"></i> <span class="nav-label">备份记录</span></a>
-        <a class="nav-link {% if page=='ransomware' %}active{% endif %}" href="/ransomware" title="防勒索保护：自动检测 / 保留锁定 / 恢复安全门 / 最后可信恢复点" data-perm="backup.task.view"><i class="bi bi-shield-exclamation"></i> <span class="nav-label">防勒索保护</span></a>
         <a class="nav-link {% if page=='restore_records' %}active{% endif %}" href="/restore_records" title="恢复记录" data-perm="restore.run"><i class="bi bi-clock-history"></i> <span class="nav-label">恢复记录</span></a>
         <div class="nav-group-label">灾备管理</div>
         <a class="nav-link {% if page=='migration' %}active{% endif %}" href="/migration" title="数据迁移" data-perm="dr.migration.manage"><i class="bi bi-arrow-repeat"></i> <span class="nav-label">数据迁移</span></a>
         <a class="nav-link {% if page=='sync' %}active{% endif %}" href="/sync" title="数据同步" data-perm="dr.sync.manage"><i class="bi bi-arrow-left-right"></i> <span class="nav-label">数据同步</span></a>
-        <a class="nav-link {% if page=='clone' %}active{% endif %}" href="/clone" title="克隆服务" data-perm="dr.clone.manage"><i class="bi bi-layers"></i> <span class="nav-label">克隆服务</span></a>
-        <a class="nav-link {% if page=='vdb' %}active{% endif %}" href="/vdb" title="克隆库（VDB）：已拉起的隔离克隆实例、连接串与快照回滚" data-perm="dr.clone.manage"><i class="bi bi-hdd-stack"></i> <span class="nav-label">克隆库</span></a>
+        <a class="nav-link {% if page=='clone' %}active{% endif %}" href="/clone" title="克隆服务：从备份记录拉起隔离克隆库（VDB）、校验使用、快照回滚与销毁" data-perm="dr.clone.manage"><i class="bi bi-layers"></i> <span class="nav-label">克隆服务</span></a>
         <div class="nav-parent {% if page in ('dr','dr-link','dr-switch','drills') %}active{% endif %}"
              id="drNavParent" data-nav-group data-target="drNavSub" role="button" tabindex="0"
              title="容灾管理：容灾总览 / 容灾链路 / 一键切换 / 切换演练" data-perm="dr.link.manage">
@@ -146,7 +244,7 @@
         </div>
         <div class="nav-group-label">运维与设置</div>
         {% if has_ai_agent %}
-                <a class="nav-link {% if page=='agent' %}active{% endif %}" href="/agent" title="AI 智能助手" data-perm="agent.use"><i class="bi bi-robot"></i> <span class="nav-label">AI 智能助手</span></a>
+                <a class="nav-link {% if page=='agent' %}active{% endif %}" href="/agent" title="AI智能助手" data-perm="agent.use"><i class="bi bi-robot"></i> <span class="nav-label">AI智能助手</span></a>
         {% endif %}
         <div class="nav-parent {% if page in ('operations','inspection','monitor','reports','alert','datamining') %}active{% endif %}"
              id="opsNavParent" data-nav-group data-target="opsNavSub" role="button" tabindex="0"
@@ -156,22 +254,23 @@
         </div>
         <div class="nav-sub" id="opsNavSub">
           <a class="nav-link {% if page=='operations' %}active{% endif %}" href="/operations" title="运维运营分析（超长 / 超频备份统计与阈值配置）" data-perm="operations.view"><i class="bi bi-graph-up-arrow"></i> <span class="nav-label">运维运营分析</span></a>
-          <a class="nav-link {% if page=='inspection' %}active{% endif %}" href="/inspection" title="巡检" data-perm="inspection.manage"><i class="bi bi-shield-check"></i> <span class="nav-label">巡检</span></a>
+          <a class="nav-link {% if page=='inspection' %}active{% endif %}" href="/inspection" title="任务巡检：备份任务健康度巡检（成功/失败、连续失败、未按计划执行、RPO 逾期）" data-perm="inspection.manage"><i class="bi bi-shield-check"></i> <span class="nav-label">任务巡检</span></a>
           <a class="nav-link {% if page=='monitor' %}active{% endif %}" href="/monitor" title="备份任务监控（作业健康/连续失败/未按计划执行/RPO 逾期）" data-perm="inspection.manage"><i class="bi bi-activity"></i> <span class="nav-label">任务监控</span></a>
           <a class="nav-link {% if page=='reports' %}active{% endif %}" href="/reports" title="报表中心" data-perm="inspection.manage"><i class="bi bi-file-earmark-bar-graph"></i> <span class="nav-label">报表中心</span></a>
           <a class="nav-link {% if page=='alert' %}active{% endif %}" href="/alert" title="智能告警" data-perm="alert.manage"><i class="bi bi-bell"></i> <span class="nav-label">智能告警</span></a>
           <a class="nav-link {% if page=='datamining' %}active{% endif %}" href="/datamining" title="数据价值挖掘" data-perm="alert.manage"><i class="bi bi-database-check"></i> <span class="nav-label">数据价值挖掘</span></a>
         </div>
-        <div class="nav-parent {% if page in ('settings','agentless','plugins','users','logs','integration') %}active{% endif %}"
+        <div class="nav-parent {% if page in ('settings','ransomware','agentless','plugins','users','logs','integration') %}active{% endif %}"
              id="sysNavParent" data-nav-group data-target="sysNavSub" role="button" tabindex="0"
-             title="系统设置：系统参数 / Agent 管理 / 备份插件 / 用户与权限 / 系统日志 / 接口对接" data-perm="system.settings">
+             title="系统设置：系统参数 / 数据安全（防勒索，平台级生效）/ Agent管理 / 备份插件 / 用户与权限 / 系统日志 / 接口对接" data-perm="system.settings">
           <i class="bi bi-gear"></i> <span class="nav-label">系统设置</span>
           <i class="bi bi-chevron-down nav-caret"></i>
         </div>
         <div class="nav-sub" id="sysNavSub">
           <a class="nav-link {% if page=='settings' %}active{% endif %}" href="/settings" title="系统参数（备份根目录 / 调度 / 通知 / 安全）" data-perm="system.settings"><i class="bi bi-sliders"></i> <span class="nav-label">系统参数</span></a>
+          <a class="nav-link {% if page=='ransomware' %}active{% endif %}" href="/ransomware" title="数据安全：平台级能力——对所有任务/所有备份自动检测、可疑隔离、保留锁定、恢复安全门、每任务保留最后一个可信恢复点、产物不可变（chattr +i）" data-perm="system.settings"><i class="bi bi-shield-exclamation"></i> <span class="nav-label">数据安全</span></a>
           <a class="nav-link {% if page=='integration' %}active{% endif %}" href="/integration" title="接口对接中心：主动拉取 / 主动推送外部接口日志，JSONPath 提取、关键字过滤、告警命中，保存前可测试" data-perm="system.settings"><i class="bi bi-plug"></i> <span class="nav-label">接口对接中心</span></a>
-          <a class="nav-link {% if page=='agentless' %}active{% endif %}" href="/agentless" title="Agent 管理：无 Agent（SSH 通道）与有 Agent（执行器插件）两种备份方式，插件一键安装到主机"><i class="bi bi-shield-check"></i> <span class="nav-label">Agent 管理</span></a>
+          <a class="nav-link {% if page=='agentless' %}active{% endif %}" href="/agentless" title="Agent管理：无 Agent（SSH 通道）与有 Agent（执行器插件）两种备份方式，插件一键安装到主机"><i class="bi bi-shield-check"></i> <span class="nav-label">Agent管理</span></a>
           <a class="nav-link {% if page=='plugins' %}active{% endif %}" href="/plugins" title="备份依赖插件（一键安装 xtrabackup / percona / mariabackup 等）" data-perm="backup.plugins.manage"><i class="bi bi-plug"></i> <span class="nav-label">备份插件</span></a>
           <a class="nav-link {% if page=='users' %}active{% endif %}" href="/users" title="用户与角色管理（RBAC）" data-perm="users.manage"><i class="bi bi-people"></i> <span class="nav-label">用户管理</span></a>
           <a class="nav-link {% if page=='logs' %}active{% endif %}" href="/logs" title="系统日志" data-perm="logs.view"><i class="bi bi-journal-text"></i> <span class="nav-label">系统日志</span></a>
@@ -255,12 +354,13 @@
   <!-- 首屏注入 META（数据库类型/显示名/默认端口）：必须在 bkp-core.js 之前，
        否则依赖 BKP.META 的下拉会被填成空（见 app.py context_processor 注释） -->
   <script>window.__BKP_META__ = {{ bkp_meta | default({}) | tojson }};</script>
-  <script src="/static/js/i18n.js?v=2026112705"></script>
-  <script src="/static/js/bkp-core.js?v=2026112011"></script>
+  <script src="/static/js/i18n.js?v=2026112908"></script>
+  <script src="/static/js/notifications.js?v=2026112908"></script>
+  <script src="/static/js/bkp-core.js?v=2026112101"></script>
   <script src="/static/js/pager.js?v=2026111102"></script>
-  <script src="/static/js/precheck.js?v=2026111301"></script>
-  <script src="/static/js/app.js?v=2026112704"></script>
-  {% if has_ai_agent %}<script src="/static/js/ai-agent.js?v=2026111102"></script>{% endif %}
+  <script src="/static/js/precheck.js?v=2026112711"></script>
+  <script src="/static/js/app.js?v=2026112911"></script>
+  {% if has_ai_agent %}<script src="/static/js/ai-agent.js?v=2026111801"></script>{% endif %}
   <script>
     // 按权限隐藏菜单（每个 <a class="nav-link" data-perm="..."> 命中则可见）
     document.addEventListener("DOMContentLoaded", function () {

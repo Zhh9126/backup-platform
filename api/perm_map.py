@@ -46,10 +46,35 @@ SEGMENT_PERMS = {
     # 无备份目录扫描恢复（pull 会拉回数据，按任务管理权限校验）
     "scan-fs": "backup.task.manage",
     "file-sync": "backup.task.manage",
+    # 卷级持续保护：注册/启停/抓点属任务管理；「恢复到时间点」按恢复权限（见 ACTION_RULES）
+    "volume-cdp": "backup.task.manage",
+    # 块设备备份 / 即时挂载 / 资源标签：此前无映射，落 system.settings 兜底，
+    # 等于「能改系统设置的人就能发起块级恢复」，权限面过大。
+    "block": "backup.task.manage",
+    "instant-mount": "restore.run",
+    "tags": "backup.task.manage",
     "hosts": "backup.task.manage",
     "vm": "backup.task.manage",
+    # 容器化负载（Docker/K8s）：与备份任务同一权限面
+    "container": "backup.task.manage",
+    # 平台侧 SQL 导出：只读取数导出，按备份任务管理权限（含删除产物）
+    "sql-export": "backup.task.manage",
     "netdev": "backup.task.manage",
     "synology": "backup.task.manage",
+    # 2026-11-29 补齐（权限映射缺口 = 停用功能后接口仍可写，属安全问题）：
+    #   - NDMP（NAS 带外）与 AI 模型备份：同属备份任务权限面
+    "ndmp": "backup.task.manage",
+    "ai-backup": "backup.task.manage",
+    #   - 对外 Open API：写操作等同触发备份/恢复，恢复另受「允许触发恢复」开关约束
+    "open": "backup.task.manage",
+    #   - 通知中心：任何登录用户都要能标记已读（自身收件箱），不设管理权限
+    "notifications": "backup.task.view",
+    #   - 传输通道 / 客户机防护 / 云网关 / 按需读 / 块加密：系统级能力配置
+    "transport": "system.settings",
+    "client-guard": "system.settings",
+    "cloud-gateway": "backup.storage.manage",
+    "demandread": "backup.task.manage",
+    "blob-crypto": "security.manage",
     # 接口对接中心（外联第三方接口，按系统设置权限校验）
     "integration": "system.settings",
     "integration-tasks": "system.settings",
@@ -58,6 +83,7 @@ SEGMENT_PERMS = {
     "backup-cleanup": "backup.task.manage",
     "policy": "backup.policy.manage",
     "storage": "backup.storage.manage",
+    "storage-networks": "backup.storage.manage",
     "host-tuning": "backup.storage.manage",
     "bw-broker": "backup.storage.manage",
     "chunk-store": "backup.storage.manage",
@@ -107,6 +133,9 @@ SEGMENT_PERMS = {
     "inspection": "inspection.manage",
     "agent": "agent.use",
     "agents": "agent.use",
+    # Agent 执行器插件（安装/调用）同属 Agent 能力面；此前漏配会落到
+    # system.settings 兜底并刷 WARNING，门禁也会判未映射。
+    "agent-plugins": "agent.use",
     "ai-plans": "agent.use",
     "rag-kb": "agent.use",
     "alerts": "alert.manage",
@@ -130,7 +159,13 @@ SEGMENT_PERMS = {
 }
 
 # ---- 自助类：任何登录用户都不需要额外权限点 ----
-SELF_SERVICE = frozenset({"/api/rbac/me/password"})
+SELF_SERVICE = frozenset({
+    "/api/rbac/me/password",
+    # 通知中心：标记已读/未读、删除自己的通知属自服务，不设管理权限
+    "/api/notifications",
+    "/api/notifications/read",
+    "/api/notifications/unread",
+})
 
 # ---- 看似探测、实则有写副作用：必须校验权限（优先于豁免） ----
 FORCE_CHECK = tuple(re.compile(p) for p in (
@@ -157,6 +192,8 @@ ACTION_RULES = tuple((re.compile(p), perm) for p, perm in (
     (r"^/api/ransomware/(scan/\d+|scan-recent)$", "backup.task.manage"),
     # 把推荐窗口写入任务 cron 属于任务配置变更
     (r"^/api/source-guard/window/\d+/apply$", "backup.task.manage"),
+    # 卷级 CDP 恢复到时间点：产物落盘属于恢复动作，按恢复权限校验（不被一级段降级）
+    (r"^/api/volume-cdp/\d+/restore$", "restore.run"),
 ))
 
 # ---- 只读语义动作词（POST 且为路径末段，精确相等；非子串匹配） ----

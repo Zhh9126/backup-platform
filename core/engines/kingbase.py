@@ -190,7 +190,8 @@ class KingbaseEngine(BackupEngine):
         # 逐 tar 包断点续传拉回（金仓 sys_basebackup 同样产出 base + WAL 多份 tar）
         pieces = remote_dump._pull_remote_tars(
             client, res["remote_dir"], out_dir, task=self.task,
-            host_key=ssh_host.get("host_key", ""), db_type=f"{self.db_type}_phys")
+            host_key=ssh_host.get("host_key", ""), db_type=f"{self.db_type}_phys",
+            pack_stream_dir=res.get("pack_stream_dir") or "")
         if not pieces:
             return BackupResult(
                 success=False, status=BackupStatus.FAILED,

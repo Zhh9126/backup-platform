@@ -191,6 +191,15 @@ class SinkWriter(ABC):
         """按 save_mode 准备目标表。"""
         pass
 
+    def finalize_table(self, conn: Any, columns: List[ColumnMeta]) -> None:
+        """整表数据写入完成后的收尾钩子（默认空实现）。
+
+        需要「数据落库后」才能做的结构修正放在这里，例如 PG 自增列的序列
+        归位（setval）——建表时无法知道最终 MAX 值，只有灌完数据才能对齐。
+        失败不应阻断数据迁移结论：抛异常由调用方记录为 warning。
+        """
+        return None
+
     @abstractmethod
     def write_batch(self, conn: Any, records: List[List[Any]],
                     columns: List[str]) -> int:

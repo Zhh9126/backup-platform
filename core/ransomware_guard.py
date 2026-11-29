@@ -504,4 +504,47 @@ def summary() -> dict:
             "OR COALESCE(quarantined,0)=1 ORDER BY id DESC LIMIT 20")]
     except Exception:  # noqa: BLE001
         s["suspects"] = []
+    s["coverage"] = coverage(s)
     return s
+
+
+def coverage(base: dict = None) -> dict:
+    """全平台覆盖率：这条防线到底作用在多少任务/备份/恢复入口上。
+
+    平台级语义（不是可选模块，也不是单独一个页面）：
+      - 备份后自动检测：scheduler 每次备份成功后调 after_backup()；
+      - 恢复安全门：scheduler.run_restore_now 对**所有**恢复入口调 assert_restorable()；
+      - 删除/清理保护：backup_cleanup 跳过 locked 标记与不可变路径；
+      - 每任务保留最后一个可信恢复点：trusted_point_ids()。
+    这里统计真实覆盖率与各道闸门是否真的开着，让用户看到"保护了多少"。
+    """
+    s = base or summary()
+    cfg = s.get("config") or get_config()
+    total = int(s.get("total") or 0)
+    unscanned = int(s.get("unscanned") or 0)
+    out = {
+        "tasks": 0, "records": total, "scanned": max(total - unscanned, 0),
+        "coverage_pct": 0.0, "last_checked_at": "",
+        "gates": {
+            "backup_auto_scan": bool(cfg.get("ransomware_auto_scan")),
+            "restore_gate": bool(cfg.get("ransomware_block_suspect_restore")),
+            "auto_quarantine": bool(cfg.get("ransomware_auto_quarantine")),
+            "keep_last_clean": bool(cfg.get("ransomware_keep_last_clean")),
+            "alert_webhook": bool(cfg.get("ransomware_alert_webhook")),
+            "fs_immutable": bool(cfg.get("ransomware_fs_immutable")),
+        },
+    }
+    try:
+        out["tasks"] = int((db.query_one(
+            "SELECT COUNT(*) n FROM backup_tasks") or {}).get("n") or 0)
+    except Exception:  # noqa: BLE001
+        pass
+    try:
+        r = db.query_one(
+            "SELECT MAX(security_checked_at) m FROM backup_records") or {}
+        out["last_checked_at"] = str(r.get("m") or "")
+    except Exception:  # noqa: BLE001
+        pass
+    if total:
+        out["coverage_pct"] = round(out["scanned"] * 100.0 / total, 1)
+    return out

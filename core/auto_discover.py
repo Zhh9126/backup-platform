@@ -22,10 +22,37 @@ from core import db, models
 
 logger = logging.getLogger("auto_discover")
 
-# 支持自动发现（有 list_databases 实现）的数据库类型
+# 已确认支持自动发现的库型（**仅用于展示/文档**）。
+# 真正的判定走 :func:`discover_capability`——按引擎是否覆盖了
+# ``list_databases`` 动态判断。历史上这里是硬编码白名单，漏掉了
+# tidb/oceanbase/highgo/uxdb/mogdb/antdb/gaussdb 等协议兼容引擎（它们
+# 继承 MySQL/PG 引擎，列库完全可用），导致这些库型「自动纳管」形同虚设。
 SUPPORTED_DB_TYPES = {"mysql", "mariadb", "postgresql", "kingbase",
                       "dameng", "opengauss", "panwei", "oracle", "sqlserver",
                       "mongodb", "redis"}
+
+
+def discover_capability(db_type: str) -> tuple:
+    """按引擎能力判断是否支持「新建库自动发现」。返回 (ok, 原因)。
+
+    判据是**引擎是否覆盖了 list_databases**：基类实现返回空列表，覆盖实现
+    才会真的连库枚举。这样协议兼容层（TiDB/OceanBase/瀚高/优炫/MogDB/
+    AntDB/GaussDB…）无需逐个登记即可继承该能力。
+    """
+    try:
+        from core.engines import ENGINE_REGISTRY
+        from core.engines.base import BackupEngine
+    except Exception as e:      # noqa: BLE001 —— 注册表不可用不应阻断备份
+        return False, "引擎注册表不可用: %s" % (str(e) or type(e).__name__)
+    key = (db_type or "").lower()
+    cls = ENGINE_REGISTRY.get(key)
+    if cls is None:
+        return False, "库型 %s 未注册引擎" % (db_type or "(空)")
+    impl = getattr(cls, "list_databases", None)
+    if impl is None or impl is BackupEngine.list_databases:
+        return False, ("%s 引擎没有列库通道（如需支持，请为该引擎实现 "
+                       "list_databases）" % key)
+    return True, ""
 
 
 def _is_full_instance(task: dict) -> bool:
@@ -51,10 +78,13 @@ def _save_seen(task_id: int, extra: dict, seen: list) -> None:
 def list_instance_databases(task: dict) -> tuple:
     """枚举源实例数据库列表。返回 (dbs, note)；异常返回 ([], 原因)。"""
     from core.engines import get_engine
+    from core.engines.base import BackupEngine
     try:
         eng = get_engine(task.get("db_type"), task, config.BACKUP_ROOT)
-        if not hasattr(eng, "list_databases"):
-            return [], "该引擎未实现列库通道"
+        # 基类 list_databases 返回 []，只有覆盖实现才真的连库枚举。
+        # 之前用 hasattr 判断恒为真，缺通道时会被误报成「未枚举到任何数据库」。
+        if type(eng).list_databases is BackupEngine.list_databases:
+            return [], "该引擎未实现列库通道（自动发现不可用）"
         dbs = eng.list_databases() or []
         return [str(x) for x in dbs if x and str(x).strip()], ""
     except Exception as e:  # noqa: BLE001 —— 发现失败不阻断备份
@@ -67,8 +97,9 @@ def discover_for_task(task_id: int, operator: str = "") -> dict:
     if not task:
         return {"ok": False, "message": "任务不存在"}
     db_type = (task.get("db_type") or "").lower()
-    if db_type not in SUPPORTED_DB_TYPES:
-        return {"ok": False, "message": f"{db_type} 不支持新建库自动发现"}
+    ok_cap, why = discover_capability(db_type)
+    if not ok_cap:
+        return {"ok": False, "message": why}
 
     extra = task.get("extra_options") or {}
     if isinstance(extra, str):

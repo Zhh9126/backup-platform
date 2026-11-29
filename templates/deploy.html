@@ -47,15 +47,18 @@
             <div class="col-md-4">
               <label class="form-label">数据库类型 *</label>
               <select class="form-select" id="d_db_type" onchange="onDeployTypeChange()">
+                {% for gname, types in deploy_type_groups or [] %}
+                <optgroup label="{{ gname }}">
+                  {% for t in types %}
+                  <option value="{{ t }}">{{ deploy_type_labels.get(t, t) if deploy_type_labels else t }}</option>
+                  {% endfor %}
+                </optgroup>
+                {% endfor %}
+                {% if not deploy_type_groups %}
                 <option value="mysql">MySQL</option>
-                <option value="mariadb">MariaDB</option>
                 <option value="postgresql">PostgreSQL</option>
                 <option value="oracle">Oracle</option>
-                <option value="kingbase">kingbase</option>
-                <option value="opengauss">openGauss</option>
-                <option value="dameng">DM 达梦</option>
-                <option value="redis">Redis</option>
-                <option value="mongodb">MongoDB</option>
+                {% endif %}
               </select>
             </div>
             <div class="col-md-4 d-flex align-items-end">

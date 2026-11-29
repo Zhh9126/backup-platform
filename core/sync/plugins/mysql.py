@@ -42,6 +42,11 @@ def _format_time_value(v: Any) -> str:
 
 class MySQLSourceReader(SourceReader):
     def connect(self) -> Any:
+        from . import jdbc_bridge
+        # 数据通道：默认 JDBC（平台内置驱动，目标端零安装）；
+        # SYNC_DB_TRANSPORT=native / flink_config.db_transport 可回退原生驱动
+        if jdbc_bridge.enabled(self.config):
+            return jdbc_bridge.connect(self.config, "src")
         import pymysql
         cfg = self.config
         port = config.resolve_port(cfg.src_db_type, cfg.src_port)
@@ -188,10 +193,16 @@ class MySQLSourceReader(SourceReader):
         desc = cursor.description
         if not desc:
             return ReadResult(has_more=False)
+        from .jdbc_bridge import is_jdbc_cursor
         columns = [d[0] for d in desc]
-        records = [[self.plugin.type_to_java(str(desc[i][1]), v)
-                    for i, v in enumerate(row)]
-                   for row in rows]
+        if is_jdbc_cursor(cursor):
+            # JDBC：type_code 是 JDBC SQL 类型码，不是 pymysql 的 FIELD_TYPE，
+            # 按 pymysql 码表翻译会误判类型；值本身已是 Python 原生类型，直接透传
+            records = [[v for v in row] for row in rows]
+        else:
+            records = [[self.plugin.type_to_java(str(desc[i][1]), v)
+                        for i, v in enumerate(row)]
+                       for row in rows]
 
         next_value = None
         if cfg.incremental_column and rows:
@@ -204,6 +215,11 @@ class MySQLSourceReader(SourceReader):
 
 class MySQLSinkWriter(SinkWriter):
     def connect(self) -> Any:
+        from . import jdbc_bridge
+        # 数据通道：默认 JDBC（平台内置驱动，目标端零安装）；
+        # SYNC_DB_TRANSPORT=native / flink_config.db_transport 可回退原生驱动
+        if jdbc_bridge.enabled(self.config):
+            return jdbc_bridge.connect(self.config, "tgt")
         import pymysql
         cfg = self.config
         port = config.resolve_port(cfg.tgt_db_type, cfg.tgt_port)
@@ -376,6 +392,15 @@ class MySQLSinkWriter(SinkWriter):
             return " DEFAULT " + s, False
         return " DEFAULT '%s'" % s.replace("'", "''"), False
 
+    def _warn_type(self, col, tgt_type: str, reason: str) -> None:
+        """记录类型降级（静默兜底必须进报告，否则用户不知道精度/长度被改）。"""
+        w = getattr(self, "_type_warnings", None)
+        if w is None:
+            self._type_warnings = w = []
+        w.append({"column": getattr(col, "name", ""),
+                  "source_type": getattr(col, "type", ""),
+                  "target_type": tgt_type, "reason": reason})
+
     def _map_to_mysql_type(self, col: ColumnMeta) -> str:
         t = (col.type or "VARCHAR").upper().strip()
         # COLUMN_TYPE 携带完整修饰（'decimal(12,3)' / 'varchar(100)' / 'int unsigned'），
@@ -415,6 +440,9 @@ class MySQLSinkWriter(SinkWriter):
             return t if "(" in t else "VECTOR"
         # 标准类型
         if base in ("VARCHAR", "CHAR"):
+            if not col.max_length:
+                self._warn_type(col, "%s(255)" % base,
+                                "源列长度未采集到，按 255 建列（可能截断）")
             return f"{base}({col.max_length or 255})"
         if base in ("DECIMAL", "NUMERIC"):
             return f"{base}({col.numeric_precision or 10},{col.numeric_scale or 0})"
@@ -438,6 +466,8 @@ class MySQLSinkWriter(SinkWriter):
             if sug in ("DECIMAL", "NUMERIC"):
                 return f"DECIMAL({col.numeric_precision or 10},{col.numeric_scale or 0})"
             return sug
+        self._warn_type(col, "VARCHAR(255)",
+                        "源类型无已知目标映射，已降级为 VARCHAR(255)（可能截断）")
         return "VARCHAR(255)"
 
     def prepare_table(self, conn: Any, columns: List[ColumnMeta]) -> None:
@@ -452,17 +482,23 @@ class MySQLSinkWriter(SinkWriter):
             )
             exists = bool(cur.fetchone())
             if mode == "overwrite":
+                # overwrite = 按当前字段映射**重建**表（与 PG/达梦 writer 一致）。
+                # 旧实现只 TRUNCATE 不重建：目标表已存在时列名/类型/主键仍是
+                # 上一次建表的形态，字段映射改了也不生效（结构迁移形同空转）。
                 if exists:
                     try:
-                        cur.execute(f"TRUNCATE TABLE {self._table_ref(table)}")
-                    except Exception:
-                        # MySQL 下被外键引用的表 TRUNCATE 会失败(1701)，
-                        # 即使 FOREIGN_KEY_CHECKS=0；降级为 DELETE 清空
-                        cur.execute(f"DELETE FROM {self._table_ref(table)}")
-                    conn.commit()
-                else:
-                    cur.execute(self._create_table_sql(table, columns))
-                    conn.commit()
+                        cur.execute("SET FOREIGN_KEY_CHECKS=0")
+                    except Exception:  # noqa: BLE001
+                        pass
+                    try:
+                        cur.execute(f"DROP TABLE IF EXISTS {self._table_ref(table)}")
+                    finally:
+                        try:
+                            cur.execute("SET FOREIGN_KEY_CHECKS=1")
+                        except Exception:  # noqa: BLE001
+                            pass
+                cur.execute(self._create_table_sql(table, columns))
+                conn.commit()
             elif not exists:
                 # create_if_not_exists / upsert / 默认：目标表不存在则自动建表
                 cur.execute(self._create_table_sql(table, columns))
@@ -483,6 +519,9 @@ class MySQLSinkWriter(SinkWriter):
             target_cols.append(target_name)
 
         # 写入类型转换：按 mapping 中 target_type 或默认推断
+        from . import jdbc_bridge as _jb
+        _use_jdbc = _jb.enabled(cfg)
+
         def convert_row(row):
             out = []
             for i, src_col in enumerate(columns):
@@ -490,6 +529,12 @@ class MySQLSinkWriter(SinkWriter):
                 target_type = JavaType.STRING
                 if mapped and mapped.get("target_type"):
                     target_type = mapped.get("target_type")
+                # JDBC：值必须是 Python 原生类型（同 postgresql.py 的处理）
+                if _use_jdbc and not (mapped and mapped.get("target_type")):
+                    _ctype = (getattr(self, "_src_types", {}) or {}).get(
+                        str(src_col).lower(), "")
+                    out.append(_jb.coerce_for_column(row[i], _ctype))
+                    continue
                 # bytes 原样透传（BLOB/VARBINARY 等二进制列）：默认 target_type
                 # 为 STRING 时 to_db 会 str() 成 "b'...'" 字面量损坏二进制数据
                 # （与 postgresql.py 的同款处理保持一致）
@@ -546,15 +591,23 @@ class MySQLSinkWriter(SinkWriter):
         pks = self._get_primary_keys(conn, t)
 
         def build_where(old: dict):
+            """构造定位条件：优先主键；无主键退化为全列匹配。
+
+            NULL 安全比较：``col = NULL`` 在 SQL 里恒为 UNKNOWN，命中 0 行——
+            旧实现用 ``= %s`` 直接绑 None，含 NULL 列的删除/更新会**静默漏删**
+            （真机已复现）。这里统一改成
+            ``(col = %s OR (col IS NULL AND %s IS NULL))``，跨库型通用。
+            """
+            keys = [pk for pk in pks if pk in old] or list(old.keys())
+            if not pks:
+                logger.warning(
+                    "[sync] 表 %s 无主键，binlog 删除/更新按全列匹配定位"
+                    "（同值多行会被一并影响，建议补主键）", t)
             parts, vals = [], []
-            for pk in pks:
-                if pk in old:
-                    parts.append(f"`{tcol(pk)}` = %s")
-                    vals.append(self._binlog_value(old[pk]))
-            if not parts:
-                for c in old:
-                    parts.append(f"`{tcol(c)}` = %s")
-                    vals.append(self._binlog_value(old[c]))
+            for c in keys:
+                v = self._binlog_value(old[c])
+                parts.append(f"(`{tcol(c)}` = %s OR (`{tcol(c)}` IS NULL AND %s IS NULL))")
+                vals.extend([v, v])
             return parts, vals
 
         with conn.cursor() as cur:
@@ -626,17 +679,18 @@ class MySQLPlugin(BasePlugin):
         # 值仍是 bytes 就只可能是二进制列——必须原样透传，否则 str(bytes)
         # 变成 "b'\\x01'" 字面量，写入 PG/金仓 bytea 列报
         # "invalid input syntax for type bytea"（与 TEXT/BLOB 共用码 252 同款处理）。
+        # BIT 列（pymysql 类型码 16）返回 bytes——必须先按数值型处理。
+        # 2026-11-28 修复：此前「bytes 原样透传」排在前面，BIT 的 bytes 被
+        # 提前短路返回，下面的 bytes→int 永远走不到；同步到数值目标列时会以
+        # bytea 写入并触发 DatatypeMismatch 整批失败（test_sync_bit 实测）。
+        if jt == JavaType.LONG:
+            if isinstance(value, (bytes, bytearray)):
+                return int.from_bytes(bytes(value), "big")
+            return int(value)
         if isinstance(value, (bytes, bytearray)):
             return bytes(value)
         if jt == JavaType.BOOLEAN:
             return bool(value)
-        if jt == JavaType.LONG:
-            # BIT 列（pymysql 类型码 16）返回 bytes——按大端转整数，兼容
-            # PG SMALLINT / MySQL BIT / 布尔等数值型目标列（bytes 透传会
-            # 以 bytea 写入数值列，触发 DatatypeMismatch 整批失败）
-            if isinstance(value, (bytes, bytearray)):
-                return int.from_bytes(bytes(value), "big")
-            return int(value)
         if jt == JavaType.DOUBLE:
             return float(value)
         if jt == JavaType.DECIMAL:

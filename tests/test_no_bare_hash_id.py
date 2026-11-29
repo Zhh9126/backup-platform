@@ -26,7 +26,7 @@ EXEMPT = re.compile(
     r"href=[\"']#|data-bs-target=[\"']#|a\[href=|&#\d|&#x|"
     r"#[0-9a-fA-F]{6}\b|#[0-9a-fA-F]{3}\b|^\s*#|^\s*//|^\s*\*|"
     r"HexColor|#[=-]{3,}|Aidbm#|#\{1,4\}|ts#=|ag-cand-id|"
-    r"<th[^>]*>\s*#\s*</th>|执行 #12|f?[\"']\s*##?\s", re.I)
+    r"<th[^>]*>\s*#\s*</th>|执行 #12|f?[\"']\s*##?\s|C##", re.I)
 
 
 def _line_has_bare_hash(line: str) -> bool:

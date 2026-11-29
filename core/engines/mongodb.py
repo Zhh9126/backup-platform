@@ -112,12 +112,13 @@ class MongoEngine(BackupEngine):
                 "mongodump 或认证失败。请在数据库主机安装 mongodb-database-tools "
                 "（或在「备份插件」页一键安装），或确认任务已填写正确的认证库。" % size)
         note = "（断点续传拉回）" if res_d.get("resumed") else ""
-        return BackupResult(
+        _res = BackupResult(
             success=True, status=BackupStatus.SUCCESS,
             backup_path=archive_path, size_bytes=size, duration_sec=duration,
             compress_algo="zstd" if compress else "none",
             simulated=False, checksum=res_d.get("sha256") or "",
             message="MongoDB 远程归档备份成功(mongodump --archive)" + note)
+        return self._attach_pool_copy(_res, res_d)
 
     def _backup_local(self, backup_type: BackupType) -> BackupResult:
         """本机执行 MongoDB 逻辑备份。"""
@@ -405,3 +406,89 @@ class MongoEngine(BackupEngine):
         mongosh/mongo 列举库较为复杂，此处简化返回空列表。
         """
         return []
+
+    # ---------------- 深度校验：mongorestore --dryRun ----------------
+    def verify_record(self, record: dict, options: dict = None):
+        """文件级校验 + 目标机 `mongorestore --dryRun`（只解析不入库）。"""
+        base = super().verify_record(record, options)
+        if not base.success:
+            return base
+        path = record.get("backup_path") or record.get("output_path") or ""
+        deep = self._verify_archive_dryrun(path)
+        return deep or base
+
+    def _verify_archive_dryrun(self, backup_path: str):
+        """把归档推到目标机，用 mongorestore --dryRun 真解析一遍。
+
+        返回 BackupResult；环境不具备（无 SSH/无 mongorestore/版本 <4.4/
+        zstd 归档）时返回 None，由调用方用文件级结论兜底。
+        """
+        import os as _os
+        import shlex as _sh
+
+        from core import remote_dump as _rd
+        from core.engines.file import _ssh_exec_pipe
+
+        p = str(backup_path or "")
+        lower = p.lower()
+        if not _os.path.isfile(p):
+            return None
+        if lower.endswith(".zst"):
+            return None          # mongorestore 不认 zstd 归档，不做假校验
+        gzip_flag = " --gzip" if lower.endswith(".gz") else ""
+        ssh_host = _rd.resolve_ssh_host(self.task)
+        if not ssh_host:
+            return None
+        tool = _rd.resolve_remote_tool(ssh_host, "mongorestore") or ""
+        if not tool:
+            return None
+        client = _rd._connect(ssh_host)
+        tmp = ""
+        try:
+            size = _os.path.getsize(p)
+            stage, _warn = _rd.prepare_stage(
+                client, self.task, "mongo_verify",
+                label="Mongo 归档深度校验", need_bytes=int(size * 1.2))
+            tmp = _os.path.join(stage, "verify_%s%s" % (
+                self._timestamp(), _os.path.splitext(p)[1]))
+            _rd.sftp_put_resumable(client, p, tmp, label="Mongo 归档推送")
+            inner = ("%s --dryRun --archive=%s%s" % (tool, _sh.quote(tmp),
+                                                     gzip_flag))
+            out, err, rc = _ssh_exec_pipe(
+                client, _rd._wrap_login(inner), timeout=7200)
+            blob = ((out.decode("utf-8", "replace") if isinstance(out, bytes)
+                     else str(out or ""))
+                    + (err.decode("utf-8", "replace") if isinstance(err, bytes)
+                       else str(err or "")))
+            low = blob.lower()
+            if "unknown option" in low or "unrecognized" in low:
+                return BackupResult(
+                    success=True, status=BackupStatus.SUCCESS, verified=True,
+                    message=("MongoDB 归档结构校验通过；**未做深度校验**：目标机 "
+                             "mongorestore 版本过低（--dryRun 需 4.4+），"
+                             "建议升级 mongodb-database-tools"))
+            if rc != 0 or "error" in low:
+                return BackupResult(
+                    success=False, status=BackupStatus.FAILED,
+                    message=("MongoDB 归档深度校验失败（mongorestore --dryRun，"
+                             "rc=%s）：%s" % (rc, blob[-400:])))
+            return BackupResult(
+                success=True, status=BackupStatus.SUCCESS, verified=True,
+                message=("MongoDB 归档深度校验通过：mongorestore --dryRun 已成功"
+                         "解析归档（未写入任何数据）"))
+        except Exception as exc:  # noqa: BLE001 - 环境不具备则降级
+            self.logger.warning("[%s] Mongo 深度校验不可用，降级文件级: %s",
+                                self.task_name, str(exc)[:160])
+            return None
+        finally:
+            try:
+                if tmp:
+                    _ssh_exec_pipe(client, _rd._wrap_login(
+                        "rm -f " + _sh.quote(tmp)), timeout=120)
+            except Exception:  # noqa: BLE001
+                pass
+            try:
+                client.close()
+            except Exception:  # noqa: BLE001
+                pass
+

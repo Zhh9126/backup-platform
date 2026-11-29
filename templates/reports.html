@@ -26,16 +26,16 @@
 <div class="row g-3">
   <div class="col-lg-6">
     <div class="page-card p-3">
-      <div class="card-section-title"><i class="bi bi-diagram-3"></i> 按库型聚合（备份）</div>
+      <div class="card-section-title"><i class="bi bi-diagram-3"></i> 按类型聚合（备份）</div>
       <div class="table-responsive"><table class="table table-sm table-hover mb-0">
-        <thead><tr><th>库型</th><th>总数</th><th>成功</th><th>失败</th><th>数据量</th></tr></thead>
+        <thead><tr><th>类型</th><th>总数</th><th>成功</th><th>失败</th><th>数据量</th></tr></thead>
         <tbody id="rcByType"><tr><td colspan="5" class="text-muted">加载中…</td></tr></tbody>
       </table></div>
     </div>
   </div>
   <div class="col-lg-6">
     <div class="page-card p-3">
-      <div class="card-section-title"><i class="bi bi-exclamation-triangle"></i> 失败任务 Top 10</div>
+      <div class="card-section-title"><i class="bi bi-exclamation-triangle"></i> 失败任务Top 10</div>
       <div class="table-responsive"><table class="table table-sm table-hover mb-0">
         <thead><tr><th>任务</th><th>失败次数</th><th>最近失败</th></tr></thead>
         <tbody id="rcTopFail"><tr><td colspan="3" class="text-muted">加载中…</td></tr></tbody>
@@ -47,7 +47,7 @@
 <div class="page-card p-3 mt-3">
   <div class="card-section-title"><i class="bi bi-list-ul"></i> 备份明细（导出文件含完整明细行，每页 10 条）</div>
   <div class="table-responsive"><table class="table table-sm table-hover mb-0">
-    <thead><tr><th>#</th><th>开始时间</th><th>任务</th><th>数据库 IP</th><th>库型</th><th>类型</th><th>状态</th><th>大小</th><th>耗时</th></tr></thead>
+    <thead><tr><th>#</th><th>开始时间</th><th>任务</th><th>对象 / 主机</th><th>类型</th><th>备份类型</th><th>状态</th><th>大小</th><th>耗时</th></tr></thead>
     <tbody id="rcDetail"><tr><td colspan="9" class="text-muted">加载中…</td></tr></tbody>
   </table></div>
 </div>
@@ -113,7 +113,8 @@
       ? pg.list.map((x, i) => "<tr><td>" + (pg.startNo + i) + "</td><td class=\"text-muted\">" +
           esc((x.started_at || "").slice(0, 19)) + "</td><td>" + esc(x.task_name || "-") +
           "</td><td class=\"text-muted\">" + esc(x.host_ip || "-") +
-          "</td><td>" + esc(x.db_type || "-") + "</td><td>" + esc(x.backup_type || "-") +
+          "</td><td>" + esc(x.db_type_display || x.db_type || "-") +
+          "</td><td>" + esc(x.backup_type_display || x.backup_type || "-") +
           "</td><td>" + B.statusBadge(x.status) + "</td><td>" +
           esc(x.size_human || "-") + "</td><td>" + esc(x.duration_sec ?? "-") +
           "</td></tr>").join("")

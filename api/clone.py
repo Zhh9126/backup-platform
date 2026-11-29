@@ -11,10 +11,13 @@
 - POST /api/clone/<id>/destroy        手动销毁
 - POST /api/clone/<id>/expire         到期自动销毁（scheduler 调用）
 """
+import threading
+
 from flask import request, jsonify
 
+import core.db as db
 import core.clone_service as clone_mod
-from auth import login_required, verify_code_gate, current_operator
+from auth import login_required, permission_required, verify_code_gate, current_operator
 from . import api_bp
 
 _service = clone_mod.clone_service
@@ -126,6 +129,116 @@ def api_reject_clone(request_id):
         msg = str(e) or type(e).__name__
         return jsonify({"error": msg, "error_type": type(e).__name__}), 400
     return jsonify({"ok": True, "request": req})
+
+
+@api_bp.route("/clone/<int:request_id>/restore-to-host", methods=["POST"])
+@login_required
+@permission_required("restore.run")
+def api_clone_restore_to_host(request_id):
+    """把克隆对应的备份数据恢复到目标主机（支持异机）。
+
+    Body::
+
+        {
+          "target_host_id": 2,              // 纳管主机（与 target_host 二选一）
+          "target_host": "192.168.220.171", // 手工填写异机地址
+          "target_port": 3306,
+          "target_host_user": "root",
+          "target_host_password": "...",
+          "target_db": "orders_restore",    // 留空=原位覆盖源库，需 confirm_same_db
+          "tables": ["t1","t2"],            // 可选：仅部分表
+          "overwrite": "always"             // 可选（if_newer/always/never）
+        }
+
+    为什么要走克隆页：用户在这里已经"看得到数据和连接"，决定把它转成正式库
+    或落到另一台机器时，不应再去恢复页重新找一遍备份记录。
+    """
+    req = _service.get_clone(request_id)
+    if not req:
+        return jsonify({"error": "克隆请求不存在"}), 404
+    if str(req.get("status")) != "ready":
+        return jsonify({"error": "克隆当前状态为 %s，只有就绪（ready）的克隆才能"
+                                 "恢复到目标主机" % req.get("status")}), 400
+    record_id = req.get("source_record_id")
+    if not record_id:
+        return jsonify({"error": "该克隆没有关联的备份记录，无法恢复"}), 400
+
+    data = request.get_json(force=True, silent=True) or {}
+    target_host_id = data.get("target_host_id")
+    target_host = (data.get("target_host") or "").strip()
+    if not target_host_id and not target_host:
+        return jsonify({"error": "请指定目标主机：target_host_id（纳管主机）"
+                                 "或 target_host（手工填写异机地址）"}), 400
+    target_db = (data.get("target_db") or "").strip()
+    confirm_same_db = str(data.get("confirm_same_db") or "").lower() in (
+        "1", "true", "yes", "on")
+    if not target_db and not confirm_same_db:
+        return jsonify({
+            "error": "目标库不能为空。留空表示原位覆盖源库，需显式确认"
+                     "（confirm_same_db=true）",
+            "same_db_requires_confirm": True}), 400
+
+    restore_options = {}
+    if data.get("overwrite"):
+        restore_options["overwrite"] = str(data["overwrite"]).strip()
+    tables = data.get("tables")
+    if isinstance(tables, str):
+        tables = [t.strip() for t in tables.replace("\n", ",").split(",") if t.strip()]
+
+    payload = {
+        "clone_id": int(request_id),
+        "record_id": int(record_id),
+        "target_host_id": target_host_id,
+        "target_host": target_host or None,
+        "target_port": data.get("target_port"),
+        "target_db": target_db or None,
+        "target_host_user": (data.get("target_host_user") or "").strip() or None,
+        "target_host_password": data.get("target_host_password") or None,
+        "tables": tables or None,
+        "operator": current_operator(),
+        "confirm_same_db": confirm_same_db,
+        "restore_options": restore_options or None,
+    }
+    try:
+        from core import scheduler as _sched
+        res = _sched.run_restore_now(
+            payload["record_id"],
+            target_host_id=payload.get("target_host_id"),
+            target_host=payload.get("target_host"),
+            target_db=payload.get("target_db"),
+            target_port=payload.get("target_port"),
+            target_host_user=payload.get("target_host_user"),
+            target_host_password=payload.get("target_host_password"),
+            tables=payload.get("tables"),
+            operator=payload.get("operator"),
+            confirm_same_db=bool(payload.get("confirm_same_db")),
+            restore_options=payload.get("restore_options") or None,
+        )
+    except Exception as exc:      # noqa: BLE001
+        # 预检拦截/勒索门/业务校验：把结构化原因原样透出，前端提示可操作
+        report = getattr(exc, "report", None)
+        db.add_log("ERROR", "clone",
+                   "克隆 %s 异机恢复失败: %s"
+                   % (request_id, (str(exc) or type(exc).__name__)[:300]))
+        body = {"ok": False, "error": str(exc) or type(exc).__name__,
+                "clone_id": int(request_id)}
+        if report:
+            body["precheck"] = report
+        return jsonify(body), 400
+    if not res:
+        return jsonify({"ok": False, "error": "备份记录不存在"}), 404
+    db.add_log("INFO", "clone",
+               "克隆 %s 异机恢复完成：记录 %s → %s/%s（记录 %s）"
+               % (request_id, record_id,
+                  target_host or ("host_id=%s" % target_host_id),
+                  target_db or "(原位覆盖)", res.get("id")))
+    return jsonify({
+        "ok": True, "clone_id": int(request_id),
+        "record_id": int(record_id),
+        "restore": res,
+        "message": res.get("message") or "恢复到目标主机完成",
+        "restore_url": "/restore-records",
+    }), 201
 
 
 @api_bp.route("/clone/<int:request_id>/destroy", methods=["POST"])

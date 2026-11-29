@@ -18,6 +18,7 @@ MySQL / MariaDB binlog 流式捕获守护。
 """
 from __future__ import annotations
 
+import glob as _glob
 import os
 import re
 import shutil
@@ -153,14 +154,109 @@ class MySQLBinlogDaemon(CDCDaemon):
     # ------------------------------------------------------------------
     # 能力探测
     # ------------------------------------------------------------------
+    #: 解析到的 mysqlbinlog 绝对路径（None=未解析）
+    _BIN: Optional[str] = None
+    _BIN_META: str = ""
+
+    @classmethod
+    def _resolve_bin(cls) -> str:
+        """解析 mysqlbinlog：优先 MySQL 官方版，其次 PATH。
+
+        为什么必须区分风味：MariaDB 的 ``mysqlbinlog``（Ver 3.4，平台
+        /usr/bin 就是它）读 MySQL 8.0 的 binlog 会直接报
+        "Master reported unrecognized MySQL version '8.0.42'"，进程退出、
+        守护显示 running 却 **0 字节捕获**——表面健康、实际没有保护
+        （2026-11-29 170 真机实测）。
+        """
+        if cls._BIN is not None:
+            return cls._BIN
+        cands = []
+        for pat in ("/opt/mysql*/bin/mysqlbinlog",
+                    "/usr/local/mysql*/bin/mysqlbinlog",
+                    "/opt/mariadb*/bin/mysqlbinlog",
+                    "/usr/local/mariadb*/bin/mysqlbinlog",
+                    "/usr/bin/mysqlbinlog", "/usr/local/bin/mysqlbinlog"):
+            cands.extend(sorted(_glob.glob(pat)))
+        w = shutil.which("mysqlbinlog")
+        if w:
+            cands.append(w)
+        seen, best = set(), ""
+        for path in cands:
+            if path in seen or not os.path.isfile(path):
+                continue
+            seen.add(path)
+            try:
+                out = subprocess.run([path, "--version"], capture_output=True,
+                                     text=True, timeout=10).stdout or ""
+            except Exception:     # noqa: BLE001
+                continue
+            cls._BIN_META = out.strip().splitlines()[0][:120] if out else ""
+            # 风味判定：MySQL 官方 mysqlbinlog 的版本号 >= 8.x（5.7 为 5.x），
+            # MariaDB 的 mysqlbinlog 版本号是 3.x/4.x 且不一定打印 "MariaDB"
+            # （平台 /usr/bin 的 "Ver 3.4" 就是 MariaDB，直接读 MySQL 8 binlog 会失败）。
+            _m = re.search(r"Ver\s+(\d+)\.", out)
+            _major = int(_m.group(1)) if _m else 0
+            if "MariaDB" not in out and _major >= 6:
+                cls._BIN = path
+                return path
+            if not best:
+                best = path
+        cls._BIN = best
+        return best
+
+    #: 源库主版本缓存（host,port）→ major
+    _SRV_VER: Dict[Tuple, int] = {}
+
+    @classmethod
+    def _server_major(cls, task: dict) -> int:
+        key = (str(task.get("host") or ""), int(task.get("port") or 3306))
+        if key in cls._SRV_VER:
+            return cls._SRV_VER[key]
+        major = 0
+        try:
+            import pymysql
+            conn = pymysql.connect(host=key[0], port=key[1],
+                                   user=task.get("username") or "root",
+                                   password=task.get("password") or "",
+                                   connect_timeout=3, read_timeout=3)
+            try:
+                major = int(str(conn.get_server_info() or "0").split(".")[0])
+            finally:
+                conn.close()
+        except Exception:      # noqa: BLE001 —— 探测失败不拦截
+            major = 0
+        cls._SRV_VER[key] = major
+        return major
+
     @classmethod
     def is_available(cls, task: dict) -> Tuple[bool, str]:
-        """mysqlbinlog 可用 + 主机信息齐全时才可用。"""
+        """mysqlbinlog 可用 + **风味匹配** + 主机信息齐全时才可用。"""
+        # 先解析（同时填充版本元信息），否则下面的风味判断拿不到 _BIN_META
+        if not cls._resolve_bin():
+            return False, "缺少客户端工具: mysqlbinlog"
         ok, reason = cls.check_client()
         if not ok:
             return False, reason
         if not (task or {}).get("host"):
             return False, "任务未配置数据库主机"
+        want = ("mariadb" if (task.get("db_type") or "").lower() == "mariadb"
+                else "mysql")
+        _m = re.search(r"Ver\s+(\d+)\.", cls._BIN_META or "")
+        _major = int(_m.group(1)) if _m else 0
+        got = ("mariadb" if ("MariaDB" in (cls._BIN_META or "")
+                             or (0 < _major < 6)) else "mysql")
+        # MariaDB 客户端读 MySQL 5.7 binlog 通常可用，只有 MySQL 8.x 会因
+        # 版本识别失败（"unrecognized MySQL version '8.0.42'"）→ 仅 8.x 拦截，
+        # 避免把本来能用的 5.7 现场一刀切禁掉。探测失败不拦截（宁放过不误杀）。
+        if want != got:
+            _srv = cls._server_major(task)
+            if not (want == "mysql" and got == "mariadb" and _srv and _srv >= 8):
+                return True, ""
+            return False, (
+                "平台 mysqlbinlog 为 %s（%s），无法读取 %s 源库的 binlog；"
+                "请安装 %s 官方 mysqlbinlog，或对该任务设置 "
+                "extra_options.rt_transport=agent 走服务器自带 mysql 客户端通道"
+                % (got, cls._BIN_META or "版本未知", want, want))
         return True, ""
 
     # ------------------------------------------------------------------
@@ -213,7 +309,7 @@ class MySQLBinlogDaemon(CDCDaemon):
         self.position["binlog_file"] = start_file
 
         cmd = [
-            "mysqlbinlog",
+            (self._resolve_bin() or "mysqlbinlog"),
             # --no-defaults 必须最前：屏蔽 /root/.my.cnf 等残留 [client]
             # password——配置文件优先级高于 MYSQL_PWD 环境变量，会导致
             # "Access denied"（与 restore_extras 同源问题）

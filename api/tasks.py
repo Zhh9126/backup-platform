@@ -412,6 +412,18 @@ def list_tasks():
     db_type_exclude = request.args.get("db_type_exclude")
     tasks = models.list_tasks(include_secret=False, db_type=db_type,
                               db_type_exclude=db_type_exclude)
+    # 标签筛选（对标鼎甲「标签管理」）：?tag=核心生产 只返回打了该标签的任务
+    _tag = (request.args.get("tag") or "").strip()
+    if _tag:
+        from core import tags as _tags
+        _ids = set(_tags.entity_ids("task", _tag))
+        tasks = [t for t in tasks if int(t.get("id") or 0) in _ids]
+    # 列表直接带标签（前端徽章展示；一次查询避免 N+1）
+    try:
+        from core import tags as _tags2
+        tasks = _tags2.annotate("task", tasks)
+    except Exception:                          # noqa: BLE001 - 标签异常不影响任务列表
+        pass
     # 注入真实运行状态：last_status 是任务表缓存，进程中断/服务重启后可能
     # 陈旧地停在 running（僵尸态）——停止按钮必须以 backup_records 的真实
     # running 记录为准，否则点了「停止」后端却报「当前没有运行中的备份任务」。
@@ -488,6 +500,18 @@ def create_task():
         return jsonify({"error": f"不支持的备份类型: {_bt}（可选 full/"
                                  "incremental/differential/snapshot）"}), 400
     data["backup_type"] = _bt
+    # 容器化负载没有「逻辑/物理」之分：backup_mode 归一为 db_type 本身，
+    # 记录页「备份方式」才能如实显示「容器备份（Docker/Kubernetes）」。
+    # 容器化/存储直连没有「逻辑/物理」之分：backup_mode 归一为 db_type 本身，
+    # 备份通道（与库型正交）：只接受 auto / lan / lanfree，避免脏值静默生效
+    _tp = str(data.get("backup_transport") or "").strip().lower()
+    if _tp and _tp not in ("auto", "lan", "lanfree"):
+        return jsonify({"error": "backup_transport 只能是 auto / lan / lanfree"}), 400
+    if _tp:
+        data["backup_transport"] = _tp
+    # 记录页「备份方式」才能如实显示。
+    if data.get("db_type") in ("docker", "k8s"):
+        data["backup_mode"] = data["db_type"]
     # 新建通道强校验（设计 §4.2.1 / §8.6）
     err = _validate_biz_system(data.get("biz_system"), required=True)
     if err:
@@ -562,6 +586,14 @@ def update_task(task_id):
         except Exception:
             pass
         data["extra_options"] = _secure_ssh_cred(data["extra_options"])
+    # 容器化负载的 backup_mode 恒等于 db_type（与创建通道同一口径）
+    _cur_task = models.get_task(task_id) or {}
+    _eff_dt = data.get("db_type") or _cur_task.get("db_type")
+    if _eff_dt in ("docker", "k8s"):
+        data["backup_mode"] = _eff_dt
+    # 2026-11-29 真机暴露：此处的「更新 + 返回」段曾被一次局部编辑误删，
+    # 函数直接落到结尾返回 None → PUT /api/v1/tasks/<id> 恒 500，且**什么都没保存**
+    # （前端编辑任务看起来失败，用户无法修改任何任务配置）。恢复该逻辑。
     try:
         models.update_task(task_id, data)
     except ValueError as ve:

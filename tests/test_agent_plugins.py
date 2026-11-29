@@ -76,7 +76,9 @@ def test_agent_version_and_route():
     src = io.open(os.path.join(os.path.dirname(os.path.dirname(
         os.path.abspath(__file__))), "agent", "backup_agent.py"),
         encoding="utf-8").read()
-    assert 'VERSION = "1.4.0"' in src
+    import re as _re
+    assert _re.search(r'VERSION\s*=\s*"\d+\.\d+\.\d+"', src), \
+        "Agent 源码缺少 VERSION 常量"
     assert 'path == "/plugin"' in src
     assert '"plugins": _plugin_describe' in src
     # 自更新能力必须自报（平台能力矩阵据此核对）

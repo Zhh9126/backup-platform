@@ -158,4 +158,6 @@ def test_plugin_source_contract():
     assert '"integrity": ["sha256"]' in src
     assert 'elif op == "digest":' in src
     assert '"sha256": None, "skipped": "over_limit"' in src
-    assert 'VERSION = "1.4.0"' in src
+    import re as _re
+    assert _re.search(r'VERSION\s*=\s*"\d+\.\d+\.\d+"', src), \
+        "Agent 源码缺少 VERSION 常量"

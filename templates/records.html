@@ -143,6 +143,26 @@
           <input type="datetime-local" class="form-control" id="pitr_target_time">
           <div class="form-text">格式：YYYY-MM-DDTHH:MM:SS，将恢复到该时刻之前的数据状态</div>
         </div>
+        <div class="mb-3 ora-only" style="display:none">
+          <label class="form-label">或按 SCN 恢复（Oracle）</label>
+          <input class="form-control" id="pitr_until_scn" type="number" min="1"
+                 placeholder="例如 1234567（与时间点二选一，SCN 优先）">
+          <div class="form-text">对应 <code>SET UNTIL SCN n</code>，适合已知精确 SCN 的误操作回滚</div>
+        </div>
+        <div class="mb-3 ora-only" style="display:none">
+          <div class="form-check">
+            <input class="form-check-input" type="checkbox" id="pitr_dryrun" checked>
+            <label class="form-check-label" for="pitr_dryrun">
+              仅做可恢复性校验（<code>RESTORE DATABASE VALIDATE</code>，不停库、不改库）
+            </label>
+          </div>
+          <div class="form-check">
+            <input class="form-check-input" type="checkbox" id="pitr_confirm">
+            <label class="form-check-label text-danger" for="pitr_confirm">
+              我确认执行破坏性回退（整库回退到该时点并 OPEN RESETLOGS）
+            </label>
+          </div>
+        </div>
         <div class="mb-3">
           <label class="form-label">目标主机 *</label>
           <div class="input-group">
@@ -171,7 +191,7 @@
           <label class="form-label">目标库（可选）</label>
           <input class="form-control" id="pitr_target_db" placeholder="默认沿用备份库名">
         </div>
-        <div class="alert alert-info py-2 mb-0">
+        <div class="alert alert-info py-2 mb-0" id="pitrHint">
           <small>PITR 流程：<strong>全量恢复</strong> + 调用 <code>mysqlbinlog</code> replay 到目标时间</small>
         </div>
       </div>

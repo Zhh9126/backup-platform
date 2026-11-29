@@ -438,16 +438,36 @@ class SQLServerEngine(BackupEngine):
         ver_note = ""
         if major == 9:
             ver_note = "；检测到 SQL Server 2005，已按版本关闭 COMPRESSION（2008 才支持）"
+
+        # P1-3 Always On 感知：备份必须落到主副本——辅助副本上的**常规**备份
+        # 会打断日志链（2016+ 才允许辅助副本做 COPY_ONLY）。这里先判定本地角色：
+        #   SECONDARY → 自动改用 COPY_ONLY（安全）+ 明确提示改连监听器/主副本；
+        #   PRIMARY   → 常规备份，消息里标注已识别主副本。
+        ag_role = self._ag_role(ssh_host)
+        copy_only = ""
+        ag_note = ""
+        if ag_role == "SECONDARY":
+            _pri = self._ag_primary_name(ssh_host)
+            copy_only = "COPY_ONLY, "
+            ag_note = ("；当前连的是可用性组**辅助副本**，已自动改用 COPY_ONLY"
+                       "以免打断日志链——正式备份请把任务主机改为 AG 监听器"
+                       "或主副本%s" % (("（主副本: %s）" % _pri) if _pri else ""))
+        elif ag_role == "PRIMARY":
+            ag_note = "；已识别 Always On 主副本，按常规备份"
+        elif ag_role == "RESOLVING":
+            ag_note = "；可用性组处于 RESOLVING（故障转移中），备份结果可能不稳定"
+
         if bt == BackupType.INCREMENTAL:
             tsql = (f"BACKUP LOG [{db_name}] TO DISK = N'{disk_path}' "
-                    f"WITH NAME = N'backup-platform', {compress}CHECKSUM, "
+                    f"WITH NAME = N'backup-platform', {copy_only}{compress}CHECKSUM, "
                     f"STATS = 10, INIT")
         elif bt == BackupType.DIFFERENTIAL:
             tsql = (f"BACKUP DATABASE [{db_name}] TO DISK = N'{disk_path}' "
-                    f"WITH DIFFERENTIAL, {compress}CHECKSUM, STATS = 10, INIT")
+                    f"WITH DIFFERENTIAL, {copy_only}{compress}CHECKSUM, "
+                    f"STATS = 10, INIT")
         else:
             tsql = (f"BACKUP DATABASE [{db_name}] TO DISK = N'{disk_path}' "
-                    f"WITH NAME = N'backup-platform', {compress}CHECKSUM, "
+                    f"WITH NAME = N'backup-platform', {copy_only}{compress}CHECKSUM, "
                     f"STATS = 10, INIT")
 
         # 复用探测：上次 BACKUP 已完成但产物拉回中断 → 跳过重跑 BACKUP
@@ -525,7 +545,7 @@ class SQLServerEngine(BackupEngine):
         try:
             client = remote_dump._connect(ssh_host)
             try:
-                _r = remote_dump.sftp_pull_resumable(
+                _r = remote_dump.pull_artifact_streaming(
                     client, remote_ref, local_path, task=self.task,
                     key="mssql.bak", db_type=f"{self.db_type}_bak",
                     host_key=(ssh_host or {}).get("host_key", ""),
@@ -568,7 +588,7 @@ class SQLServerEngine(BackupEngine):
                f"{'（' + stage_note + '）' if stage_note else ''}"
                f"{'（复用上次远端产物，未重跑备份）' if reuse else ''}"
                f"{'（断点续传）' if resumed else ''}"
-               f"{ver_note}")
+               f"{ver_note}{ag_note}")
         return BackupResult(
             success=True, status=BackupStatus.SUCCESS,
             backup_path=local_path, size_bytes=size,
@@ -732,6 +752,46 @@ class SQLServerEngine(BackupEngine):
         自己报错，不在这里猜测。
         """
         return "COMPRESSION, " if (major == 0 or major >= 10) else ""
+
+    def _ag_role(self, ssh_host: dict = None) -> str:
+        """当前实例在 Always On 可用性组中的角色。
+
+        返回 PRIMARY / SECONDARY / RESOLVING，未启用 AG 或查询失败返回空串。
+        走已有的 sqlcmd/SSH 通道（零安装），不额外依赖任何客户端。
+        """
+        try:
+            rc, out, _e = self._exec_tsql(
+                "SET NOCOUNT ON; SELECT role_desc FROM "
+                "sys.dm_hadr_availability_replica_states WHERE is_local = 1;",
+                ssh_host=ssh_host, timeout=120)
+        except Exception:  # noqa: BLE001 - 老版本/无权限都按"非 AG"处理
+            return ""
+        if rc != 0:
+            return ""
+        for line in (out or "").splitlines():
+            t = line.strip().upper()
+            if t in ("PRIMARY", "SECONDARY", "RESOLVING"):
+                return t
+        return ""
+
+    def _ag_primary_name(self, ssh_host: dict = None) -> str:
+        """可用性组主副本名（仅用于提示用户改连目标），查不到返回空串。"""
+        try:
+            rc, out, _e = self._exec_tsql(
+                "SET NOCOUNT ON; SELECT ar.replica_server_name FROM "
+                "sys.dm_hadr_availability_replica_states s JOIN "
+                "sys.availability_replicas ar ON ar.replica_id = s.replica_id "
+                "WHERE s.role_desc = 'PRIMARY';", ssh_host=ssh_host, timeout=120)
+        except Exception:  # noqa: BLE001
+            return ""
+        if rc != 0:
+            return ""
+        for line in (out or "").splitlines():
+            t = line.strip()
+            low = t.lower()
+            if t and not t.startswith("(") and "rows affected" not in low:
+                return t
+        return ""
 
     def _server_major(self, ssh_host: dict = None) -> int:
         """探测 SQL Server 主版本：9=2005、10=2008、11=2012…，失败返回 0。

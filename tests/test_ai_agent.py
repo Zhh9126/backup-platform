@@ -687,10 +687,14 @@ class TestDangerousConfirm(unittest.TestCase):
 
     def test_run_backup_task_requires_confirm(self):
         """run_backup_task 为低风险操作，显式指令直接执行、不再拦截确认。"""
-        result = self.executor.execute("run_backup_task", {"task_id": "1"}, {})
-        # 备份不再返回 needs_confirm；任务 1 不存在时本地执行器如实返回错误
+        # 用**必然不存在**的任务号：此前写死 task_id=1，单独跑时库里没有 1 号
+        # 任务（返回 error 通过），全量跑时别的用例建了 1 号任务 → 真的提交执行
+        # 返回 ok → 断言失败（典型用例间状态耦合）
+        result = self.executor.execute("run_backup_task", {"task_id": "999999"}, {})
+        # 备份不再返回 needs_confirm；任务不存在时本地执行器如实返回错误
         self.assertFalse(result.get("needs_confirm", False))
-        self.assertIn("error", result)
+        self.assertIn("error", result,
+                      "不存在的任务必须如实报错：%s" % str(result)[:200])
 
     def test_run_inspection_requires_confirm(self):
         """run_inspection 执行返回 needs_confirm。"""

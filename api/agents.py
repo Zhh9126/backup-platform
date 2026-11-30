@@ -306,7 +306,7 @@ def install_cmd(aid):
     rec = agent_hosts.get_by_id(aid)
     if not rec:
         return jsonify({"error": "注册记录不存在"}), 404
-    mode = (request.args.get("mode") or "python").strip().lower()
+    mode = (request.args.get("mode") or "elf").strip().lower()
     try:
         token = agent_hosts.get_token(rec)
         import re
@@ -401,7 +401,7 @@ def remote_install():
         host_id = int(data.get("host_id") or 0)
         port = int(data.get("agent_port") or 8466)
         phase = data.get("phase") or "install"
-        prefer = (data.get("prefer") or "auto").strip().lower()
+        prefer = (data.get("prefer") or "elf").strip().lower()
         platform_url = _platform_url_for_agent(request, data.get("platform_url") or "")
         if not 1 <= port <= 65535 or phase not in ("precheck", "stage", "install"):
             raise ValueError("部署端口或阶段非法")

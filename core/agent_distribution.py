@@ -188,7 +188,7 @@ def source_bundle() -> dict:
     return bundle
 
 
-def resolve_package(arch: str, glibc: str, python_ver: str, prefer: str = "auto") -> dict:
+def resolve_package(arch: str, glibc: str, python_ver: str, prefer: str = "elf") -> dict:
     """选择发布物：**统一发布物**——一个包通吃所有架构与系统。
 
     用户口径（2026-11-26）：「只安装一次，所有功能都支持，不区分类型」。
@@ -338,7 +338,7 @@ def _parse_facts(output: str) -> dict:
     return facts
 
 
-def precheck(client, prefer="auto"):
+def precheck(client, prefer="elf"):
     raw = _command(client, _facts_command(), timeout=90)
     facts = _parse_facts(raw)
     if facts.get("UID") != "0":

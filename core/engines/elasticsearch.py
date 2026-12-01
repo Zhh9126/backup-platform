@@ -49,7 +49,10 @@ import fnmatch
 import json
 import os
 import shutil
-import ssl
+try:
+    import ssl
+except ImportError:
+    ssl = None
 import tarfile
 import time
 import urllib.error

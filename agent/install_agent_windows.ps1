@@ -60,11 +60,29 @@ param(
 $ErrorActionPreference = "Stop"
 $TaskName = "AIDBM Agent"
 
+# 平台经 SSH 读脚本输出：统一为 UTF-8，避免中文系统 GBK 控制台把诊断消息变乱码
+try { [Console]::OutputEncoding = [System.Text.Encoding]::UTF8 } catch { }
+
 if (-not $PlatformUrl) { Write-Host "缺少 -PlatformUrl（平台地址）" -ForegroundColor Red; exit 1 }
 if (-not $Token) { Write-Host "缺少 -Token（Agent 通道令牌）" -ForegroundColor Red; exit 1 }
 
 function Write-Step($msg) { Write-Host "[AIDBM] $msg" -ForegroundColor Cyan }
 function Fail($msg) { Write-Host "[AIDBM][错误] $msg" -ForegroundColor Red; exit 1 }
+
+# native 命令（schtasks）安全封装：PowerShell 5.1 在 $ErrorActionPreference=Stop 时，
+# 会把 native 命令写到 stderr 的内容转成「终止性错误」——首次安装时计划任务尚不存在，
+# schtasks /Query 报「系统找不到指定的文件」就曾把整个脚本 rc=1 打断（2026-12-01 真机踩坑）。
+# 这里临时降级 EAP、stderr 并入变量消化，返回真实退出码；输出文本存 $script:__stOut 供诊断。
+function Invoke-Schtasks {
+    $prev = $ErrorActionPreference
+    $ErrorActionPreference = "Continue"
+    try {
+        $script:__stOut = (& schtasks.exe @args 2>&1 | ForEach-Object { "$_" }) -join " "
+        return $LASTEXITCODE
+    } finally {
+        $ErrorActionPreference = $prev
+    }
+}
 
 # ---------- 0. 管理员检查 ----------
 $isAdmin = ([Security.Principal.WindowsPrincipal] `
@@ -85,7 +103,8 @@ Write-Step "本机架构: $Arch"
 
 # ---------- 2. 获取发布物（本地包优先，其次平台下载） ----------
 if (-not (Test-Path $InstallDir)) { New-Item -ItemType Directory -Path $InstallDir -Force | Out-Null }
-$pkgTmp = Join-Path $env:TEMP ("aidbm-agent-pkg-{0}.bin" -f (Get-Random))
+# 临时包固定 .zip 扩展名：Expand-Archive（PS5.1）按扩展名识别格式，.pkg/.bin 会被拒
+$pkgTmp = Join-Path $env:TEMP ("aidbm-agent-pkg-{0}.zip" -f (Get-Random))
 if ($PackagePath -and (Test-Path $PackagePath)) {
     Write-Step "使用本地发布物: $PackagePath"
     Copy-Item -Path $PackagePath -Destination $pkgTmp -Force
@@ -126,11 +145,11 @@ if (-not $want) {
 }
 
 # ---------- 3. 停旧任务与进程 ----------
-schtasks /Query /TN $TaskName *> $null
-if ($LASTEXITCODE -eq 0) {
+# 首次安装任务不存在 → Query rc 非 0 是预期，不是错误
+if ((Invoke-Schtasks /Query /TN $TaskName) -eq 0) {
     Write-Step "停止并删除旧任务"
-    schtasks /End /TN $TaskName *> $null
-    schtasks /Delete /TN $TaskName /F *> $null
+    $null = Invoke-Schtasks /End /TN $TaskName
+    $null = Invoke-Schtasks /Delete /TN $TaskName /F
 }
 Get-Process aidbm-agent -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
 Start-Sleep -Milliseconds 500
@@ -139,9 +158,14 @@ Start-Sleep -Milliseconds 500
 if ($IsBundle) {
     Write-Step "发布物为便携包（embeddable Python + 编译字节码，目标机零安装零源码）"
     $stageDir = Join-Path $env:TEMP ("aidbm-agent-unpack-{0}" -f (Get-Random))
-    Expand-Archive -Path $pkgTmp -DestinationPath $stageDir -Force
-    Copy-Item -Path (Join-Path $stageDir '*') -Destination $InstallDir -Recurse -Force
-    Remove-Item $stageDir -Recurse -Force -ErrorAction SilentlyContinue
+    try {
+        Expand-Archive -Path $pkgTmp -DestinationPath $stageDir -Force
+        Copy-Item -Path (Join-Path $stageDir '*') -Destination $InstallDir -Recurse -Force
+        Remove-Item $stageDir -Recurse -Force -ErrorAction SilentlyContinue
+    } catch {
+        Fail ("便携包展开失败（发布物可能被杀毒软件拦截或磁盘空间不足）: " +
+              $_.Exception.Message)
+    }
     $exePath = Join-Path $InstallDir "python.exe"
     $exeArgs = "agent.pyc"
     if (-not (Test-Path $exePath)) { Fail "便携包内缺 python.exe（发布物不完整或被拦截）" }
@@ -176,8 +200,10 @@ Write-Step "启动脚本: $cmdPath"
 
 # ---------- 6. 注册开机自启（SYSTEM 身份） ----------
 Write-Step "注册开机自启计划任务（SYSTEM 身份）"
-schtasks /Create /TN $TaskName /TR "`"$cmdPath`"" /SC ONSTART /RU "SYSTEM" /RL HIGHEST /F | Out-Null
-if ($LASTEXITCODE -ne 0) { Fail "计划任务注册失败" }
+$createRc = Invoke-Schtasks /Create /TN $TaskName /TR "`"$cmdPath`"" /SC ONSTART /RU "SYSTEM" /RL HIGHEST /F
+if ($createRc -ne 0) {
+    Fail ("计划任务注册失败（schtasks rc={0}）：{1}。常见原因：组策略禁用 schtasks、账号非管理员、任务名被安全软件拦截" -f $createRc, $script:__stOut)
+}
 
 # ---------- 7. 防火墙放行 ----------
 if (-not $SkipFirewall) {
@@ -195,7 +221,10 @@ if (-not $SkipFirewall) {
 
 # ---------- 8. 启动并探活 ----------
 Write-Step "启动 Agent"
-schtasks /Run /TN $TaskName | Out-Null
+$runRc = Invoke-Schtasks /Run /TN $TaskName
+if ($runRc -ne 0) {
+    Fail ("计划任务启动失败（schtasks rc={0}）：{1}" -f $runRc, $script:__stOut)
+}
 $ok = $false
 for ($i = 0; $i -lt 20; $i++) {
     Start-Sleep -Seconds 2
@@ -215,6 +244,16 @@ for ($i = 0; $i -lt 20; $i++) {
 if (-not $ok) {
     Write-Host ("[AIDBM][错误] 探活失败。查看日志: {0}\agent.out.log" -f $InstallDir) -ForegroundColor Red
     Write-Host "常见原因：端口被占用、杀软拦截未签名可执行文件、令牌无效。" -ForegroundColor Yellow
+    # 把 Agent 日志尾部直接吐出来（平台远程安装时可直接读到真实失败原因）
+    $logPath = Join-Path $InstallDir "agent.out.log"
+    if (Test-Path $logPath) {
+        Write-Host "----- agent.out.log 尾部 -----" -ForegroundColor DarkGray
+        Get-Content $logPath -Tail 30 -ErrorAction SilentlyContinue | ForEach-Object { Write-Host $_ }
+    } else {
+        Write-Host "agent.out.log 不存在 —— 计划任务可能没有真正拉起 run_agent.cmd" -ForegroundColor Yellow
+        $null = Invoke-Schtasks /Query /TN $TaskName /V /FO LIST
+        Write-Host $script:__stOut
+    }
     exit 1
 }
 

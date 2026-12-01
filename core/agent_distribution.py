@@ -591,6 +591,21 @@ def _deploy_windows(client, hostname, port, phase, platform_url, facts):
         lease.release(name=name, owner=owner)
 
 
+def _decode_ps_output(raw: bytes) -> str:
+    """PowerShell 输出解码：脚本运行期输出为 UTF-8（ps1 已设 Console UTF8），
+    解析期错误发生在编码设置之前，仍随 GBK 控制台——utf-8 出现替换符时回退 GBK。"""
+    try:
+        text = raw.decode("utf-8")
+        if text.count("\ufffd") > len(text) * 0.05:      # 替换符过多 → 实际是 GBK
+            raise UnicodeDecodeError("utf-8", raw, 0, 1, "mojibake")
+        return text
+    except UnicodeDecodeError:
+        try:
+            return raw.decode("gbk", "replace")
+        except Exception:  # noqa: BLE001
+            return raw.decode("utf-8", "replace")
+
+
 def _install_windows(client, hostname, port, pkg_remote, ps1_remote, meta,
                      facts, result, platform_url=""):
     """Windows 安装执行：注册/复用 Agent 记录 → 跑安装脚本 → 平台侧探活。"""
@@ -616,8 +631,8 @@ def _install_windows(client, hostname, port, pkg_remote, ps1_remote, meta,
             args += ' -PlatformUrl "%s"' % platform_url.rstrip("/")
         cmd = 'powershell -NoProfile -ExecutionPolicy Bypass -File "%s" %s' % (ps1_win, args)
         _, stdout, stderr = client.exec_command(cmd, timeout=420)
-        out = stdout.read().decode("utf-8", "replace")
-        err = stderr.read().decode("utf-8", "replace")
+        out = _decode_ps_output(stdout.read())
+        err = _decode_ps_output(stderr.read())
         rc = stdout.channel.recv_exit_status()
         result["install"]["output_tail"] = (out or err)[-2000:]
         if rc != 0:

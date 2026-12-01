@@ -15,7 +15,7 @@ Oracle · MySQL · MariaDB · PostgreSQL · Kingbase（金仓） · DM（达梦�
 
 **备份 · 恢复 · PITR · 数据迁移 · 数据同步 · 数据对比 · 容灾切换 · 恢复演练 · 预校验 · 克隆（VDB） · 不可变备份 · 巡检 · 监控 · AI 告警**
 
-[![Version](https://img.shields.io/badge/Version-v4.1.0-0D9488)](#更新日志)
+[![Version](https://img.shields.io/badge/Version-v4.1.1-0D9488)](#更新日志)
 [![License](https://img.shields.io/badge/License-MIT-green)](#许可证)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-blue)](https://www.python.org/)
 [![Docker](https://img.shields.io/badge/Docker-ghcr.io-2496ED)](#docker-部署含离线运行)
@@ -858,6 +858,15 @@ docker build -t backup-platform:local .
 - 默认账号请立即修改（首登会标记 `must_change_password`）；生产环境建议限制来源 IP
 
 ## 更新日志
+
+### v4.1.1（2026-12-01 热修）
+
+- Windows 远程安装真机三轮修复：①PS5.1 在 `$ErrorActionPreference=Stop` 下把 schtasks 的
+  stderr 转终止性错误（首次安装任务不存在即 rc=1）——schtasks 全部收敛到 `Invoke-Schtasks`
+  封装；②跨行相邻字符串字面量（C# 风格）导致整脚本解析失败——改单行；③`Expand-Archive`
+  按扩展名识别格式，临时包改 `.zip`；④脚本输出统一 UTF-8（平台侧诊断不再乱码）。
+- 平台侧 PowerShell 输出解码 UTF-8 优先、GBK 回退。
+- **192.168.1.24 真机验证通过**：便携包部署 → Agent 1.5.0 计划任务托管 → 探活/命令执行硬核对。
 
 ### v4.1.0（2026-12-01）
 

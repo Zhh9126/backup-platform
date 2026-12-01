@@ -145,3 +145,17 @@ def test_bundle_build_script_exists():
     assert "py_compile" in src
     assert "aidbm-agent-windows-{arch}.zip" in src or "aidbm-agent-windows-%s.zip" in src \
         or "aidbm-agent-windows-" in src
+
+
+def test_installer_no_native_stderr_termination():
+    """PS5.1 在 EAP=Stop 下会把 native stderr 转终止性错误（首次安装必踩真机坑）——
+    schtasks 必须全部经 Invoke-Schtasks 封装，禁止裸调用与裸 stderr 重定向。"""
+    ps1 = (ROOT / "dist" / "agents" / "installers" / "install_agent_windows.ps1")
+    text = ps1.read_text(encoding="utf-8-sig")
+    assert "function Invoke-Schtasks" in text
+    assert text.count("Invoke-Schtasks ") >= 5, "schtasks 调用必须全部走封装"
+    assert "schtasks /Query /TN $TaskName *>" not in text
+    # Expand-Archive 按扩展名识别格式：临时包必须 .zip（真机 .pkg/.bin 被拒）
+    assert 'aidbm-agent-pkg-{0}.zip' in text
+    # 运行期输出统一 UTF-8（平台远程安装读到可读诊断）
+    assert "OutputEncoding" in text

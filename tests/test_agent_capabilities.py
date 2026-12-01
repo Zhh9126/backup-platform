@@ -115,15 +115,16 @@ def _client():
 
 
 def test_packages_api_declares_unified_distribution():
+    """发布物只有二进制（2026-12-01 口径覆盖此前的"统一源码包"）。"""
     client = _client()
     r = client.get("/api/v1/agents/packages")
     assert r.status_code == 200
     data = r.get_json()
-    assert data["unified"] is True
-    assert data["default_mode"] == "python"
-    unified = [p for p in data["packages"] if p["mode"] == "python"][0]
-    assert unified["arch"] == "any"
-    assert "统一发布物" in unified["note"]
+    assert data["default_mode"] == "elf"
+    assert all(p["mode"] == "elf" for p in data["packages"])
+    binary = data["packages"][0]
+    assert binary["arch"] in ("x86_64", "aarch64", "loongarch64", "mips64", "sw_64")
+    assert "二进制" in binary["note"]
 
 
 def test_manifest_and_download_require_agent_token():
@@ -151,18 +152,22 @@ def test_manifest_and_download_work_with_valid_token():
     assert r.headers.get("X-Artifact-SHA256") == data["sha256"]
 
 
-def test_install_cmd_defaults_to_unified_source_package():
+def test_install_cmd_defaults_to_binary_package():
+    """手工安装脚本默认下发二进制（ELF 单文件），脚本里不出现源码文件名。"""
     aid = agent_hosts.create_host({"hostname": "10.0.0.11", "port": 8466,
                                    "transport": "auto", "enabled": 1})
     client = _client()
     r = client.get("/api/v1/agents/%d/install-cmd" % aid)
     assert r.status_code == 200
     data = r.get_json()
-    assert data["mode"] == "python"
-    assert "aidbm-agent-src.tar.gz" in data["script"]
-    assert "backup_agent.py" in data["script"]
+    assert data["mode"] == "elf"
+    assert data["package_url"].startswith("/api/agents/package?arch=")
+    assert "arch=source" not in data["package_url"]
     assert "AIDBM_PLATFORM_URL" in data["script"]
-    assert data["package_url"].endswith("arch=source")
+    assert "sha256sum /tmp/aidbm-agent" in data["script"]
+    for source in ("backup_agent.py", "selfupdate.py", "plugins.py"):
+        # 仅允许出现在"删除旧源码"的 rm -f 语句里
+        assert ("rm -f" in data["script"]) or (source not in data["script"])
 
 
 # --------------------------------------------------------------------------- #

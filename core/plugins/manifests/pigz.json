@@ -39,5 +39,7 @@
   "verify_after_install": [
     "pigz --version"
   ],
-  "fallback_note": "未安装时用 gzip 单线程"
+  "fallback_note": "未安装时用 gzip 单线程",
+  "hidden": true,
+  "hidden_note": "已下架：平台压缩走 zstd（Python zstandard + 系统 zstd），不依赖 pigz。"
 }

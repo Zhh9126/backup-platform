@@ -62,6 +62,21 @@ def probe_rag_kb(kb_id):
         return jsonify({"error": str(e)}), 400
 
 
+@api_bp.route("/rag-kb/<int:kb_id>/target-probe", methods=["POST"])
+@login_required
+def probe_rag_target(kb_id):
+    """探测异机恢复目标是否就绪（Qdrant 真实探测 / 其它库型 TCP 可达性）。"""
+    kb = rag_backup.get_kb(kb_id)
+    if not kb:
+        return jsonify({"error": "知识库不存在"}), 404
+    try:
+        return jsonify(rag_backup.probe_target(kb))
+    except rag_backup.RAGError as e:
+        return jsonify({"error": str(e)}), 400
+    except Exception as e:                      # noqa: BLE001
+        return jsonify({"error": "目标探测失败: %s" % str(e)[:200]}), 400
+
+
 @api_bp.route("/rag-kb/<int:kb_id>/baseline", methods=["POST"])
 @login_required
 def build_rag_baseline(kb_id):

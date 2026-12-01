@@ -15,7 +15,7 @@ Oracle · MySQL · MariaDB · PostgreSQL · Kingbase（金仓） · DM（达梦�
 
 **备份 · 恢复 · PITR · 数据迁移 · 数据同步 · 数据对比 · 容灾切换 · 恢复演练 · 预校验 · 克隆（VDB） · 不可变备份 · 巡检 · 监控 · AI 告警**
 
-[![Version](https://img.shields.io/badge/Version-v4.0.0-0D9488)](#更新日志)
+[![Version](https://img.shields.io/badge/Version-v4.1.0-0D9488)](#更新日志)
 [![License](https://img.shields.io/badge/License-MIT-green)](#许可证)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-blue)](https://www.python.org/)
 [![Docker](https://img.shields.io/badge/Docker-ghcr.io-2496ED)](#docker-部署含离线运行)
@@ -859,7 +859,17 @@ docker build -t backup-platform:local .
 
 ## 更新日志
 
-### 未发布（2026-11-27 ~ 11-28，仅在本地工作区）
+### v4.1.0（2026-12-01）
+
+- **Windows Agent 全链路**：平台机可直接构建 Windows 便携包（embeddable Python + 编译字节码，
+  目标机零安装零源码）；`/api/v1/agents/download?os=windows` 与远程一键安装（SSH → SFTP 推包 →
+  计划任务 SYSTEM 托管 → 探活）全链路打通；SSH 连接失败按超时/拒绝/认证给出结构化中文指引。
+- **占位清除（真实化）**：脱敏导出改为真实取数（源实例直连 SELECT 指定表 → 脱敏 → CSV）；
+  异构转换不再产出假 manifest；AI 告警外部 ML 骨架拒绝假"低风险"结论；L3 可恢复性以真实
+  恢复校验报告为证据；恢复向导扫描失败显式标注缓存清单。
+- 另含 v4.0.0 之后工作区累积的全部修复与增强（克隆/流式直采/接口对接中心/插件目录等）。
+
+### v4.0.0（2026-11-27 ~ 11-30）
 
 > **状态如实标注**：本节改动**未提交 git、未打 tag、未构建镜像、未打进离线包**。
 > 现网 `ghcr.io/zhh9126/backup-platform:v3.0.1` 与 `aidbm_3.0.1_offline.tar.gz` **不含**这些修复，

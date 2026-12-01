@@ -50,6 +50,9 @@ KB_TABLE = """CREATE TABLE IF NOT EXISTS rag_knowledge_bases (
     last_verify TEXT DEFAULT '',
     enabled INTEGER DEFAULT 1,
     remark TEXT DEFAULT '',
+    -- 异机恢复目标（2026-12-01）：留空=恢复到源主机
+    target_host TEXT DEFAULT '',
+    target_port INTEGER DEFAULT 0,
     created_at TEXT,
     updated_at TEXT
 )"""
@@ -84,6 +87,8 @@ def init_schema():
         ("baseline", "TEXT DEFAULT ''"),
         ("last_verify", "TEXT DEFAULT ''"),
         ("doc_task_id", "INTEGER DEFAULT 0"),
+        ("target_host", "TEXT DEFAULT ''"),
+        ("target_port", "INTEGER DEFAULT 0"),
     ):
         try:
             db.execute("ALTER TABLE rag_knowledge_bases ADD COLUMN %s %s" % (col, ddl))
@@ -161,7 +166,8 @@ def create_kb(data: dict) -> int:
         "INSERT INTO rag_knowledge_bases(name, vector_task_id, doc_task_id, "
         "embed_model, embed_version, embed_dim, distance_metric, chunk_size, "
         "chunk_overlap, chunk_strategy, top_k, strict_version, enabled, remark, "
-        "created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "target_host, target_port, created_at, updated_at) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (name, vtid, dtid,
          (data.get("embed_model") or "").strip(),
          (data.get("embed_version") or "").strip(),
@@ -173,7 +179,10 @@ def create_kb(data: dict) -> int:
          int(data.get("top_k") or 0),
          1 if data.get("strict_version", True) else 0,
          1 if data.get("enabled", True) else 0,
-         (data.get("remark") or "").strip(), now, now))
+         (data.get("remark") or "").strip(),
+         (data.get("target_host") or "").strip(),
+         int(data.get("target_port") or 0),
+         now, now))
 
 
 def update_kb(kb_id: int, data: dict) -> bool:
@@ -199,6 +208,13 @@ def update_kb(kb_id: int, data: dict) -> bool:
         if f in data:
             sets.append("%s=?" % f)
             params.append(1 if data[f] else 0)
+    # 异机恢复目标
+    if "target_host" in data:
+        sets.append("target_host=?")
+        params.append((data.get("target_host") or "").strip())
+    if "target_port" in data:
+        sets.append("target_port=?")
+        params.append(int(data.get("target_port") or 0))
     if not sets:
         return False
     sets.append("updated_at=?"); params.append(_now())
@@ -294,6 +310,70 @@ def build_baseline(kb_id: int) -> dict:
     return baseline
 
 
+def probe_target(kb: dict) -> dict:
+    """探测**恢复目标**（异机）的向量库是否就绪（零安装、只读）。
+
+    用户口径（2026-12-01）：RAG 备份必须支持异机。异机的前提是目标机已有同款
+    向量库实例，这里先做真实可达性/元数据探测，不能等恢复到一半才发现连不上。
+
+    返回 ``{host, port, reachable, collections, note}``；未配置异机目标时
+    ``host`` 为空、``reachable`` 为 None（表示"恢复到源主机，无需探测"）。
+    """
+    host = (kb.get("target_host") or "").strip()
+    out = {"host": host, "port": int(kb.get("target_port") or 0),
+           "reachable": None, "collections": [], "note": ""}
+    if not host:
+        out["note"] = "未配置异机目标：按恢复到源主机处理"
+        return out
+    # 目标端口默认取源任务端口
+    if not out["port"]:
+        try:
+            row = db.query_one("SELECT port FROM backup_tasks WHERE id=?",
+                               (kb.get("vector_task_id"),))
+            out["port"] = int((row or {}).get("port") or 0)
+        except Exception:
+            out["port"] = 0
+    task = db.query_one("SELECT db_type FROM backup_tasks WHERE id=?",
+                        (kb.get("vector_task_id"),)) or {}
+    db_type = str(task.get("db_type") or "").lower()
+    if db_type == "qdrant":
+        try:
+            import json as _json
+            from core.engines.qdrant import _http
+            port = out["port"] or 6333
+            out["port"] = port
+            _, body = _http("GET", "http://%s:%d/collections" % (host, port),
+                            headers={}, timeout=10)
+            cols = (_json.loads(body).get("result") or {}).get("collections") or []
+            out["collections"] = [c.get("name") for c in cols if c.get("name")]
+            out["reachable"] = True
+            out["note"] = "目标 Qdrant 可达，collection %d 个" % len(out["collections"])
+        except Exception as e:                      # noqa: BLE001
+            out["reachable"] = False
+            out["note"] = ("目标 Qdrant 不可达（%s:%s）：%s。请确认目标机已启动向量库、"
+                           "端口放通、地址填写正确"
+                           % (host, out["port"] or 6333, str(e)[:120]))
+    else:
+        # Chroma 等：只做 TCP 可达性（目录级快照，无 collection API）
+        import socket
+        port = out["port"] or (8000 if db_type == "chroma" else 0)
+        out["port"] = port
+        if not port:
+            out["reachable"] = None
+            out["note"] = "该库型未配置端口，无法探测目标可达性"
+            return out
+        try:
+            s = socket.create_connection((host, int(port)), timeout=5)
+            s.close()
+            out["reachable"] = True
+            out["note"] = "目标 %s:%d 端口可达" % (host, port)
+        except Exception as e:                      # noqa: BLE001
+            out["reachable"] = False
+            out["note"] = ("目标 %s:%d 不可达：%s。请确认目标机服务与端口"
+                           % (host, port, str(e)[:120]))
+    return out
+
+
 # ---------------- 恢复前校验（核心：拦截配置漂移） ----------------
 def precheck_restore(kb_id: int, target_config: dict = None) -> dict:
     """恢复前校验：目标配置指纹必须与备份基线一致，否则拒绝。
@@ -312,6 +392,13 @@ def precheck_restore(kb_id: int, target_config: dict = None) -> dict:
                 "hint": "POST /api/rag-kb/<id>/baseline"}
     if not isinstance(baseline, dict):
         return {"ok": False, "reason": "基线格式异常"}
+    # 异机恢复：先真实探测目标机向量库（不是等恢复到一半才发现连不上）
+    target_probe = probe_target(kb)
+    if target_probe.get("reachable") is False:
+        return {"ok": False, "strict": bool(kb.get("strict_version")),
+                "target": target_probe,
+                "reason": "异机目标不可用：%s" % target_probe.get("note"),
+                "hint": "确认目标主机已部署同款向量库、端口放通；或把「恢复目标主机」留空恢复到源主机"}
     target = dict(kb)
     if target_config:
         for f in FINGERPRINT_FIELDS:
@@ -335,7 +422,10 @@ def precheck_restore(kb_id: int, target_config: dict = None) -> dict:
                          "关闭 strict_version（风险自担）") if strict else
                         "非 strict 模式仅告警，可继续但检索质量不保证"}
     return {"ok": True, "strict": strict, "fingerprint": got,
-            "note": "配置指纹一致，可继续恢复（仍需按引擎通道完成快照回放）"}
+            "target": target_probe,
+            "note": "配置指纹一致，可继续恢复（仍需按引擎通道完成快照回放）"
+                    + ("；目标为异机 %s" % target_probe.get("host")
+                       if target_probe.get("host") else "")}
 
 
 # ---------------- 恢复后检索质量复核 ----------------

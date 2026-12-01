@@ -151,11 +151,8 @@ def _probe_remote_volume(host: str, path: str) -> tuple:
                + e.read().decode("utf-8", "replace")).strip()
     except Exception as ex:  # noqa: BLE001
         raise ValueError("连接目标主机 %s 失败: %s" % (host, str(ex)[:150]))
-    finally:
-        try:
-            client.close()
-        except Exception:  # noqa: BLE001
-            pass
+    # 注意：这里**不能** close —— client 来自进程级连接池（共享），
+    # 关掉会让其它线程随后的 exec_command 报 'NoneType' ... 'open_session'。
     if "MISSING" in txt:
         raise ValueError("目标主机 %s 上不存在该路径: %s" % (host, p))
     kind = (txt.split("|")[0] or "").strip()
@@ -335,13 +332,19 @@ def _get_ssh_client_like(host: str):
 
     IO 级 CDP 的实现既要能保护平台本机卷，也要能保护纳管主机上的卷；
     本机时不需要 SSH 连接，交给 ``_remote_run`` 走本地 bash。
+
+    **close 必须是空操作**（2026-12-01 修复）：``_get_ssh_client`` 返回的是
+    **进程级连接池**里的共享连接，CDP 采集线程用完就 close 会把同一条连接
+    关掉，其它线程/任务随后 exec_command 就报
+    ``'NoneType' object has no attribute 'open_session'``（现场恢复点为 0 的
+    根因）。连接生命周期交给连接池的 keepalive 管理。
     """
     host = str(host or "").strip()
     if not host:
         return None, (lambda: None)
     from core.engines.file import _get_ssh_client
     c = _get_ssh_client(host)
-    return c, (lambda: c.close())
+    return c, (lambda: None)
 
 
 def _remote_run(client, cmd: str, timeout: int = 60) -> tuple:
@@ -355,6 +358,19 @@ def _remote_run(client, cmd: str, timeout: int = 60) -> tuple:
                     pr.stderr.decode("utf-8", "replace"))
         except _sp.TimeoutExpired:
             return 124, "", "命令超时（%ss）" % timeout
+    # 连接池里的连接被对端关闭/防火墙回收后，再 exec_command 会走到
+    # transport=None 的 open_session，抛 "'NoneType' object has no attribute
+    # 'open_session'"（现场 2026-12-01 反馈）。这里先校验 transport，转成
+    # 可读、可重试的结论；没有 get_transport 的鸭子类型客户端（测试/本地）跳过。
+    if hasattr(client, "get_transport"):
+        try:
+            _transport = client.get_transport()
+        except Exception:                   # noqa: BLE001
+            _transport = None
+        if _transport is None or not _transport.is_active():
+            raise RuntimeError(
+                "与目标主机的 SSH 连接已失效。请重试；若反复出现，说明目标机 sshd "
+                "拒绝新连接（MaxStartups/防火墙限速），需在目标机放宽或降低并发。")
     _i, o, e = client.exec_command(cmd, timeout=timeout)
     out = o.read().decode("utf-8", "replace")
     err = e.read().decode("utf-8", "replace")
@@ -557,11 +573,8 @@ def probe_volume(host: str, path: str) -> dict:
             out["warnings"].append(out["snapshot"]["reason"])
         return out
     finally:
-        if client is not None:
-            try:
-                client.close()
-            except Exception:  # noqa: BLE001
-                pass
+        # 连接来自进程级连接池，**不要 close**（见 _get_ssh_client_like 说明）
+        pass
 
 
 def preflight(host: str, source: str, snapshot_mode: str = "auto",
@@ -572,7 +585,9 @@ def preflight(host: str, source: str, snapshot_mode: str = "auto",
     thin_delta 是否可用），把「IO 级能不能开」在注册前就说清楚。
     """
     probe = probe_volume(host, source)
-    if str(capture_mode or "cdc").strip().lower() == "io_thin":
+    _mode_in = str(capture_mode or "cdc").strip().lower()
+    io_blocked, io_reason = False, ""
+    if _mode_in == "io_thin":
         from core import volume_cdp_io as _io
         io_probe = _io.probe_thin(host, source)
         probe["io_thin"] = io_probe
@@ -580,11 +595,18 @@ def preflight(host: str, source: str, snapshot_mode: str = "auto",
                               "need_mb": 0, "free_mb": io_probe.get("free_mb") or 0,
                               "reason": io_probe.get("reason") or ""})
         if not io_probe.get("ok"):
+            io_blocked = True
+            io_reason = io_probe.get("reason") or "未知原因"
             probe.setdefault("warnings", []).append(
-                "IO 级模式不可用：%s" % (io_probe.get("reason") or "未知原因"))
+                "IO 级模式不可用：%s" % io_reason)
     mode = str(snapshot_mode or "auto").strip().lower()
     snap = probe.get("snapshot") or {}
-    if mode == "none":
+    if io_blocked:
+        # IO 级是**硬要求**，不是「可以降级跑」——以前这里写成「降级直读」，
+        # 用户以为能开、点提交才报错（2026-12-01 现场反馈），改为直接判不通过。
+        plan = "IO 级不可用：%s" % io_reason
+        effective = "none"
+    elif mode == "none":
         plan = "不建快照（按用户选择直读原设备）"
         effective = "none"
     elif not probe.get("exists"):
@@ -597,8 +619,15 @@ def preflight(host: str, source: str, snapshot_mode: str = "auto",
         plan = "降级直读：%s" % (snap.get("reason") or "快照不可用")
         effective = "none"
     gb = (probe.get("size_bytes") or 0) / 1024.0 / 1024 / 1024
+    warnings = list(probe.get("warnings") or [])
+    if io_blocked:
+        warnings.append("改用「周期快照（CDC）」即可保护该卷：不要求 dm-thin，"
+                        "按周期建一致性快照并传变化块。")
     return {
-        "ok": bool(probe.get("exists")),
+        "ok": bool(probe.get("exists")) and not io_blocked,
+        "blocked": io_blocked,
+        "blocking_reason": io_reason if io_blocked else "",
+        "capture_mode": _mode_in,
         "probe": probe,
         "effective_mode": effective,
         "plan": plan,
@@ -609,7 +638,7 @@ def preflight(host: str, source: str, snapshot_mode: str = "auto",
             % (probe.get("path") or "-", probe.get("kind") or "-",
                probe.get("size_human") or "-", plan,
                _human(probe.get("first_push_bytes") or 0))),
-        "warnings": list(probe.get("warnings") or []),
+        "warnings": warnings,
         "big_volume": gb >= 50,
     }
 
@@ -743,10 +772,7 @@ def _ingest_remote_volume(vol: dict, root: str) -> tuple:
             os.unlink(tmp)
         except OSError:
             pass
-        try:
-            client.close()
-        except Exception:  # noqa: BLE001
-            pass
+        # 连接来自进程级连接池，**不要 close**（关闭会打断并发使用者）
 
 
 # ---------------------------------------------------------------------------
@@ -959,15 +985,27 @@ def _loop(vid: int, stop_evt: threading.Event) -> None:
     interval = max(MIN_INTERVAL, int(vol.get("interval_sec") or DEFAULT_INTERVAL))
     db.execute("UPDATE volume_cdp_volumes SET status='running' WHERE id=?", (int(vid),))
     logger.info("[vcdp] 卷 %s 开始持续捕获，周期 %ss", vol.get("name"), interval)
+    fails = 0
     try:
         while not stop_evt.is_set():
             try:
                 capture_once(vid)
+                if fails:
+                    # 自愈：恢复成功后状态与计数一起复位，界面不能再显示「异常」
+                    fails = 0
+                    db.execute("UPDATE volume_cdp_volumes SET status='running' WHERE id=?",
+                               (int(vid),))
             except Exception as exc:            # noqa: BLE001
+                fails += 1
                 msg = (str(exc) or type(exc).__name__)[:200]
-                logger.warning("[vcdp] 卷 %s 捕获失败: %s", vol.get("name"), msg)
-                db.execute("UPDATE volume_cdp_volumes SET last_message=? WHERE id=?",
-                           ("捕获失败：" + msg, int(vid)))
+                logger.warning("[vcdp] 卷 %s 捕获失败（连续 %d 次）: %s",
+                               vol.get("name"), fails, msg)
+                # 连续失败 ≥3 次即如实把状态标成 error（此前一直显示「持续捕获中」，
+                # 用户看到 0 个恢复点却以为在跑 —— 2026-12-01 现场反馈）。
+                status = "error" if fails >= 3 else "running"
+                db.execute("UPDATE volume_cdp_volumes SET status=?, last_message=? "
+                           "WHERE id=?",
+                           (status, "捕获失败（连续 %d 次）：%s" % (fails, msg), int(vid)))
             if stop_evt.wait(interval):
                 break
     finally:

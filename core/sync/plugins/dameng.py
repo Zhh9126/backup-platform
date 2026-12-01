@@ -7,7 +7,6 @@
 """
 import config
 import logging
-import os
 import re
 from typing import Any, List
 
@@ -55,39 +54,26 @@ _JVM_STARTED = False
 
 
 def _ensure_jvm():
-    """启动 JVM（全局一次）。优先 JDK11+。"""
+    """启动 JVM —— 统一委托 core.jdbc._ensure_jvm()（进程级单例）。
+
+    历史实现在这里自己 ``jpype.startJVM(jvm, classpath=[DmJdbcDriver8.jar])``：
+    只要达梦同步任务先跑，JVM 的 classpath 就被固化成"只有达梦驱动"，
+    之后 core/jdbc.py 的守卫看到 ``jpype.isJVMStarted()`` 为真直接返回、
+    不再补加载 drivers/ 下其余 jar → PG/Oracle/SQLServer/openGauss 的
+    JDBC 连接全部 ClassNotFoundException。改为复用全局入口后，classpath
+    一次装配齐全（达梦 jar 在 drivers/jdbc/ 内，1.6MB 已被 >2000 阈值纳入）。
+    """
     global _JVM_STARTED
     if _JVM_STARTED:
         return
-    import jpype
-    import glob
-    candidates = (glob.glob("/usr/lib/jvm/java-11*/lib/server/libjvm.so")
-                  + glob.glob("/usr/lib/jvm/java-1[1-9]*/lib/server/libjvm.so")
-                  + glob.glob("/usr/lib/jvm/*/lib/server/libjvm.so")
-                  + glob.glob("/usr/java/*/lib/server/libjvm.so"))
-    # __file__ = core/sync/plugins/dameng.py → 项目根需向上 4 层
-    _root = os.path.dirname(os.path.dirname(os.path.dirname(
-        os.path.dirname(os.path.abspath(__file__)))))
-    jar = os.path.join(_root, "drivers", "jdbc", "DmJdbcDriver8.jar")
-    if not os.path.exists(jar):
-        # 容器/安装环境：driver.jar 与 jar 环境变量兜底
-        jar = os.environ.get("DM_JDBC_JAR", "/opt/backup-platform/drivers/jdbc/DmJdbcDriver8.jar")
-    for jvm in candidates:
-        try:
-            jpype.startJVM(jvm, classpath=[jar])
-            _JVM_STARTED = True
-            return
-        except OSError:
-            continue
     try:
-        if jpype.isJVMStarted():
-            _JVM_STARTED = True
-            return
-    except Exception:
-        pass
-    raise RuntimeError(
-        "无法启动 JVM（JDBC fallback 需要 JDK11+，未找到 libjvm.so）。"
-        "请安装 java-11-openjdk 或改用 dmPython 驱动")
+        from core import jdbc as _core_jdbc
+        _core_jdbc._ensure_jvm()
+    except RuntimeError as e:
+        raise RuntimeError(
+            "无法启动 JVM（JDBC fallback 需要 JDK11+，未找到 libjvm.so）。"
+            "请安装 java-11-openjdk 或改用 dmPython 驱动（原始错误：%s）" % e)
+    _JVM_STARTED = True
 
 
 def _jdbc_connect(host: str, port: int, user: str, password: str,

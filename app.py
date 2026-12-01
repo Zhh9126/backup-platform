@@ -752,6 +752,12 @@ def create_app() -> Flask:
     def ai_backup_page():
         return render_template("ai_backup.html", page="ai_backup")
 
+    @app.route("/rag_backup")
+    @login_required
+    def rag_backup_page():
+        """RAG知识库备份（独立一级菜单）：配置指纹 / 质量基线 / 异机恢复校验。"""
+        return render_template("rag_backup.html", page="rag_backup")
+
     @app.route("/realtime")
     @login_required
     def realtime_page():

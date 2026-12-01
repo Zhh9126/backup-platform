@@ -94,6 +94,77 @@ def api_get_clone(request_id):
     return jsonify(req)
 
 
+@api_bp.route("/clone/<int:request_id>/diagnose", methods=["GET"])
+@login_required
+def api_clone_diagnose(request_id):
+    """克隆失败诊断：失败原因 + 平台日志 + 处置建议（**逐条可查，不再只有一句徽章**）。
+
+    现场反馈（2026-12-01）：「克隆服务拉起失败，而且没有日志，不能详细分析问题」。
+    这里把三处证据一次给全：
+      1. ``reason``：落库的失败原因（克隆请求 note 里最后一条「拉起失败: ...」）；
+      2. ``logs``：system_logs 里与该请求相关的平台日志（source=clone 等）；
+      3. ``hints``：按失败原因匹配的可执行处置建议（零安装/端口/产物/权限）。
+    """
+    import core.db as _db
+    from core import models as _models
+    req = _models.get_clone_request(request_id, include_secret=False)
+    if not req:
+        return jsonify({"error": "克隆请求不存在"}), 404
+    note = str(req.get("note") or "")
+    reason = ""
+    for line in [x.strip() for x in note.splitlines() if x.strip()]:
+        if "拉起失败" in line or "失败" in line:
+            reason = line
+    logs = []
+    try:
+        for r in _db.query(
+                "SELECT ts, level, source, message FROM system_logs "
+                "WHERE (source IN ('clone','engine.oracle','engine.mysql',"
+                "'engine.postgresql','engine.dameng','engine.kingbase') "
+                "AND message LIKE ?) OR message LIKE ? "
+                "ORDER BY id DESC LIMIT 60",
+                ("%请求 %s%%" % request_id, "%clone%s%" % request_id)):
+            logs.append({"ts": r.get("ts"), "level": r.get("level"),
+                         "source": r.get("source"), "message": r.get("message")})
+    except Exception as exc:  # noqa: BLE001
+        logs = [{"ts": "", "level": "WARN", "source": "diagnose",
+                 "message": "日志查询失败：%s" % str(exc)[:200]}]
+    text = (reason + " " + note).lower()
+    hints = []
+    if "客户端不可用" in reason or "不可用，无法执行" in reason:
+        hints.append("该库型的客户端只在数据库服务器上（平台零安装）："
+                     "把「目标主机」改成数据库服务器地址走 SSH 通道，"
+                     "平台会用服务器自带的 impdp/mysqldump 等工具执行。")
+    if "拒绝" in text or "refused" in text or "1045" in text or "ora-01017" in text:
+        hints.append("目标实例拒绝连接：核对目标主机/端口、服务名（Oracle 是 service，"
+                     "MySQL 是库名）与口令；目标库口令留空会沿用源任务口令。")
+    if "物理" in reason or "tar" in text:
+        hints.append("物理备份归档不支持逻辑克隆：改用「数据恢复」的物理恢复通道，"
+                     "或对同库的逻辑备份记录发起克隆。")
+    if "不支持" in reason and "克隆" in reason:
+        hints.append("该克隆模式与库型组合未实现：Oracle 用 schema 模式、"
+                     "MySQL 用 snapshot、PostgreSQL 用 template，其余库型走逻辑导入。")
+    if "产物" in reason or "不存在" in reason:
+        hints.append("备份产物被清理或迁移：到「备份记录」确认产物仍在，"
+                     "或重新执行一次备份后再克隆。")
+    if not hints:
+        hints.append("按下方平台日志定位：优先看最后一条 ERROR 的库型与工具名，"
+                     "再核对目标主机通道（SSH/Agent）与目标实例连通性。")
+    return jsonify({
+        "id": request_id,
+        "status": req.get("status"),
+        "source_record_id": req.get("source_record_id"),
+        "source_db_type": req.get("source_db_type"),
+        "target_host": req.get("target_host"),
+        "target_env": req.get("target_env"),
+        "reason": reason or note or "无失败记录（可能仍在拉起中）",
+        "note": note,
+        "logs": logs,
+        "hints": hints,
+        "log_paths": {"operations": "/logs?source=clone", "system": "/logs"},
+    })
+
+
 @api_bp.route("/clone/<int:request_id>/approve", methods=["POST"])
 @login_required
 def api_approve_clone(request_id):

@@ -4,9 +4,17 @@
   "version": "7.4",
   "category": "redis",
   "description": "Redis 官方命令行客户端 redis-cli，用于 RDB 快照拉取与基础运维。",
-  "required_clients": ["redis-cli"],
-  "supports": ["redis"],
-  "tags": ["RDB快照", "Redis", "命令行"],
+  "required_clients": [
+    "redis-cli"
+  ],
+  "supports": [
+    "redis"
+  ],
+  "tags": [
+    "RDB快照",
+    "Redis",
+    "命令行"
+  ],
   "icon": "bi-lightning-charge",
   "homepage": "https://redis.io/docs/getting-started/",
   "offline_first": true,
@@ -15,19 +23,32 @@
       "fallback": {
         "url": "https://github.com/redis-windows/redis-windows/releases/download/7.4.0/redis-7.4.0-windows-x64.zip",
         "extract_dir": "/opt/redis-tools",
-        "binaries": ["redis-cli"]
+        "binaries": [
+          "redis-cli"
+        ]
       },
       "package_managers": {
         "apt": {
           "command": "DEBIAN_FRONTEND=noninteractive apt-get install -y redis-tools",
-          "binaries": ["redis-cli"]
+          "binaries": [
+            "redis-cli"
+          ]
         },
         "yum": {
           "command": "yum install -y redis",
-          "binaries": ["redis-cli"]
+          "binaries": [
+            "redis-cli"
+          ]
         }
       }
     }
   },
-  "verify_after_install": ["redis-cli --version"]
+  "verify_after_install": [
+    "redis-cli --version"
+  ],
+  "builtin": true,
+  "bundled_paths": [
+    "tools/redis-cli"
+  ],
+  "builtin_note": "平台内置：redis-cli 随仓库 tools/redis-cli 分发（配套 libjemalloc），Redis 备份引擎直接使用，不可卸载。"
 }

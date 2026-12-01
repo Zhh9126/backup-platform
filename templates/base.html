@@ -186,17 +186,15 @@
         <a class="nav-link {% if page=='vm' %}active{% endif %}" href="/vm" title="虚拟机备份（整机恢复点 / 永久增量 / 克隆新 VM）"><i class="bi bi-pc-display-horizontal"></i> <span class="nav-label">虚拟机备份</span></a>
         <a class="nav-link {% if page=='container' %}active{% endif %}" href="/container" title="容器与 Kubernetes 备份：Docker 容器（镜像 + 运行配置 + 命名卷）/ K8s 命名空间（资源对象 + PVC 数据），宿主机与管理节点零安装" data-perm="backup.task.view"><i class="bi bi-boxes"></i> <span class="nav-label">容器/K8s备份</span></a>
         <a class="nav-link {% if page=='ai_backup' %}active{% endif %}" href="/ai_backup" title="AI模型备份：模型权重/检查点、向量索引（Qdrant/Chroma）、训练数据集与元数据的跨层一致性保护计划"><i class="bi bi-cpu"></i> <span class="nav-label">AI模型备份</span></a>
+        <a class="nav-link {% if page=='rag_backup' %}active{% endif %}" href="/rag_backup" title="RAG知识库备份：向量索引 + 原始文档 + embedding 配置指纹，固化质量基线，恢复前拦截配置漂移，支持异机恢复"><i class="bi bi-diagram-3"></i> <span class="nav-label">RAG知识库备份</span></a>
         <div class="nav-parent {% if page in ('storage-media','storage','tape') %}active{% endif %}" id="storageNavParent" data-nav-group data-target="storageNavSub" role="button" tabindex="0" title="存储管理：备份落点与介质（存储池 / 磁带库 / FTP / NFS / 外挂）" data-perm="backup.storage.manage">
           <i class="bi bi-hdd-rack"></i> <span class="nav-label">存储管理</span>
           <i class="bi bi-chevron-down nav-caret"></i>
         </div>
         <div class="nav-sub" id="storageNavSub">
           <a class="nav-link {% if page=='storage-media' %}active{% endif %}" href="/storage-media" title="存储介质总览：所有介质的状态 / 用量 / 最近备份（一张表看全）" data-perm="backup.storage.manage"><i class="bi bi-hdd-stack"></i> <span class="nav-label">存储介质总览</span></a>
-          <a class="nav-link {% if page=='storage' and not request.args.get('kind') %}active{% endif %}" href="/storage" title="存储池配置：本地 / MinIO / S3 / SFTP / 磁带 / FTP / 外挂挂载点，分层与保留策略" data-perm="backup.storage.manage"><i class="bi bi-hdd-network"></i> <span class="nav-label">存储池配置</span></a>
+          <a class="nav-link {% if page=='storage' %}active{% endif %}" href="/storage" title="存储设备纳管：本地磁盘(DAS) / NFS·CIFS·SFTP 文件存储 / S3·MinIO 对象存储 / FTP / 磁带库 / 去重池。iSCSI·FC 先在主机侧挂载成目录，再按文件存储纳管。" data-perm="backup.storage.manage"><i class="bi bi-hdd-network"></i> <span class="nav-label">存储设备纳管</span></a>
           <a class="nav-link {% if page=='tape' %}active{% endif %}" href="/tape" title="磁带库与介质管理：设备识别 / 机械手 / 介质轮换 / 写后校验" data-perm="backup.storage.manage"><i class="bi bi-cassette"></i> <span class="nav-label">磁带库</span></a>
-          <a class="nav-link {% if page=='storage' and request.args.get('kind')=='ftp' %}active{% endif %}" href="/storage?kind=ftp" title="FTP / FTPS 存储：标准库 ftplib 直连，产物上传与回取（无校验和，仅按大小核对）" data-perm="backup.storage.manage"><i class="bi bi-server"></i> <span class="nav-label">FTP存储</span></a>
-          <a class="nav-link {% if page=='storage' and request.args.get('kind')=='nfs' %}active{% endif %}" href="/storage?kind=nfs" title="NFS挂载点存储：已由操作系统挂载的共享目录，平台只校验可写与挂载状态" data-perm="backup.storage.manage"><i class="bi bi-hdd"></i> <span class="nav-label">NFS挂载</span></a>
-          <a class="nav-link {% if page=='storage' and request.args.get('kind')=='mount' %}active{% endif %}" href="/storage?kind=mount" title="外挂存储：USB 移动硬盘 / 本地磁盘阵列 / CIFS 共享等已挂载介质" data-perm="backup.storage.manage"><i class="bi bi-usb-drive"></i> <span class="nav-label">外挂存储</span></a>
         </div>
         <a class="nav-link {% if page=='protection' %}active{% endif %}" href="/protection" title="备份策略" data-perm="backup.policy.manage"><i class="bi bi-shield-lock"></i> <span class="nav-label">备份策略</span></a>
         <a class="nav-link {% if page in ('rt_timeline', 'realtime', 'cdc') %}active{% endif %}" href="/realtime" title="实时备份：持续捕获日志产出恢复点（任意时间点恢复），并可下钻到行级变更回滚" data-perm="rt.manage"><i class="bi bi-broadcast-pin"></i> <span class="nav-label">实时备份</span></a>
@@ -354,12 +352,12 @@
   <!-- 首屏注入 META（数据库类型/显示名/默认端口）：必须在 bkp-core.js 之前，
        否则依赖 BKP.META 的下拉会被填成空（见 app.py context_processor 注释） -->
   <script>window.__BKP_META__ = {{ bkp_meta | default({}) | tojson }};</script>
-  <script src="/static/js/i18n.js?v=2026112915"></script>
+  <script src="/static/js/i18n.js?v=2026120104"></script>
   <script src="/static/js/notifications.js?v=2026112915"></script>
   <script src="/static/js/bkp-core.js?v=2026112915"></script>
   <script src="/static/js/pager.js?v=2026112915"></script>
   <script src="/static/js/precheck.js?v=2026112915"></script>
-  <script src="/static/js/app.js?v=2026112915"></script>
+  <script src="/static/js/app.js?v=2026120105"></script>
   {% if has_ai_agent %}<script src="/static/js/ai-agent.js?v=2026112915"></script>{% endif %}
   <script>
     // 按权限隐藏菜单（每个 <a class="nav-link" data-perm="..."> 命中则可见）

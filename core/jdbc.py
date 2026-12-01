@@ -24,10 +24,13 @@ from __future__ import annotations
 
 import os
 import json
+import logging
 import re
 import time
 import threading
 from pathlib import Path
+
+logger = logging.getLogger(__name__)
 
 # 限制 numpy/OpenBLAS 线程数：平台 JDBC 仅做短查询，多线程徒增内存与开销
 for _v in ("OPENBLAS_NUM_THREADS", "OMP_NUM_THREADS", "MKL_NUM_THREADS", "NUMEXPR_NUM_THREADS"):
@@ -848,20 +851,55 @@ def jvm_info():
     return info
 
 
+def _jvm_alive() -> bool:
+    """JVM 是否**真的还能用**（而非仅仅"曾经启动过"）。
+
+    ``jpype.isJVMStarted()`` 只是 jpype 的内部标志位：JVM 进程被 OOM killer/
+    运维杀掉后它依然返回 True，随后 ``JClass()`` 才抛
+    ``Java Virtual Machine is not running``——现场 11-17/11-23/11-26 的
+    Oracle LogMiner 反复失败就是这个原因（标志位不同步 → 永不重启 JVM）。
+    """
+    try:
+        import jpype
+        if not jpype.isJVMStarted():
+            return False
+        return bool(jpype.JClass("java.lang.System").getProperty("java.version"))
+    except Exception:
+        return False
+
+
+def _dead_jvm_error() -> RuntimeError:
+    """JVM 已死的统一错误（jpype 1.6 实测不支持同进程重启，只能重启服务）。"""
+    return RuntimeError(
+        "JDBC JVM 已停止（进程被 OOM killer 或运维回收），且 jpype 不允许在同一进程内"
+        "重启 JVM（实测 OSError: JVM cannot be restarted）。请重启平台服务"
+        "（systemctl restart aidbm）恢复 JDBC / Oracle LogMiner 能力；"
+        "若频繁发生，请检查平台内存是否不足。")
+
+
 def _ensure_jvm():
     """确保 JVM 已启动（全局单例，classpath 包含 drivers/ 下全部 jar）。"""
     global _jvm_started
     with _jvm_lock:
         import jpype
         # 守卫：JVM 可能已被其他路径（如 jaydebeapi 自动启动）拉起，
-        # 重复 startJVM 会抛 "JVM is already started"
+        # 重复 startJVM 会抛 "JVM is already started"。
+        # 注意：这里**不能**用大 try/except 包住后续 raise —— 会把"JVM 已死"
+        # 的可执行错误吞掉，退化成 jpype 的 "JVM cannot be restarted"。
         try:
-            if _jvm_started or jpype.isJVMStarted():
+            _already = bool(_jvm_started or jpype.isJVMStarted())
+        except Exception:
+            _already = False
+        if _already:
+            if _jvm_alive():
                 _jvm_started = True
                 ensure_legacy_tls()
                 return
-        except Exception:
-            pass
+            # 标志位为真但 JVM 已经死了：jpype 1.6 不允许同进程重启
+            # （实测 OSError: JVM cannot be restarted），只能如实让上层报错。
+            _jvm_started = False
+            logger.error("JDBC JVM 已停止且无法在本进程内重启，需重启平台服务")
+            raise _dead_jvm_error()
         jvm = _find_jvm()
         if not jvm:
             raise RuntimeError(

@@ -594,6 +594,12 @@ document.addEventListener("DOMContentLoaded", function () {
     <div class="col-md-2"><button class="btn btn-primary btn-sm w-100" id="ssMigrateBtn">执行迁移</button></div>
     <div class="col-md-12"><span class="form-text text-muted" id="ssResult"></span></div>
   </div>
+  <div class="d-flex align-items-center gap-2 mt-2">
+    <button class="btn btn-outline-secondary btn-sm" type="button" onclick="resetStorageSafetyBanner()">
+      <i class="bi bi-bell"></i> 重新开启仪表盘安全提示
+    </button>
+    <span class="form-text text-muted" id="ssBannerState"></span>
+  </div>
 </div>
 <script>
 (function () {

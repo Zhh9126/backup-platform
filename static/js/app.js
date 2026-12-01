@@ -474,13 +474,60 @@
   }
 
   // 备份落点安全横幅：容器未挂卷 / 程序目录内且已有产物 → 容器重建即丢备份
+  // 口径：同一个「严重级别 + 目录」只提示一次（用户点「知道了」后记住），
+  // 目录变了或风险升级（warning→critical）会重新提示一次。
+  const STORAGE_BANNER_KEY = "aidbm_storage_banner_acked_v1";
+  // 「知道了」= 永久不再提示（2026-12-01 用户口径：提示一次即可，不再反复出现）
+  const STORAGE_BANNER_OFF_KEY = "aidbm_storage_banner_off_v1";
+  let _storageBannerKey = "";
+
+  function _storageAcked() {
+    try { return JSON.parse(localStorage.getItem(STORAGE_BANNER_KEY) || "[]") || []; }
+    catch (e) { return []; }
+  }
+
+  function _storageBannerOff() {
+    try { return localStorage.getItem(STORAGE_BANNER_OFF_KEY) === "1"; }
+    catch (e) { return false; }
+  }
+
+  window.dismissStorageSafetyBanner = function () {
+    const box = $("storageSafetyBanner");
+    if (box) box.classList.add("d-none");
+    try {
+      // 永久关闭：目录/风险级别再变化也不弹（设置页可"重新开启"）
+      localStorage.setItem(STORAGE_BANNER_OFF_KEY, "1");
+      if (_storageBannerKey) {
+        const acked = _storageAcked().filter((k) => k !== _storageBannerKey);
+        acked.push(_storageBannerKey);
+        localStorage.setItem(STORAGE_BANNER_KEY, JSON.stringify(acked.slice(-10)));
+      }
+    } catch (e) { /* 隐私模式下存不了就每次提示，不阻断 */ }
+    const state = $("ssBannerState");
+    if (state) state.textContent = "已永久关闭仪表盘安全提示";
+  };
+
+  window.resetStorageSafetyBanner = function () {
+    try {
+      localStorage.removeItem(STORAGE_BANNER_OFF_KEY);
+      localStorage.removeItem(STORAGE_BANNER_KEY);
+    } catch (e) { /* 忽略 */ }
+    const state = $("ssBannerState");
+    if (state) state.textContent = "已重新开启：下次进入仪表盘会再次提示（若仍有风险）";
+    if (typeof toast === "function") toast("已重新开启仪表盘安全提示", "success");
+  };
+
   async function checkStorageSafetyBanner() {
     const box = $("storageSafetyBanner");
     if (!box) return;
+    // 已点过「知道了」→ 永久不再提示（设置页可重新开启）
+    if (_storageBannerOff()) return;
     try {
       const r = await api("GET", "/api/system/storage-safety");
       const sev = r.severity || "ok";
       if (sev !== "critical" && sev !== "warning") return;
+      _storageBannerKey = sev + "|" + (r.path || "");
+      if (_storageAcked().indexOf(_storageBannerKey) >= 0) return;
       setTxt("storageSafetyText", r.message || "");
       box.classList.remove("d-none");
       if (sev === "warning") {
@@ -7898,6 +7945,8 @@
   async function dmExport() {
     const src = $("dmSource");
     if (!src || !src.value) { toast("请先选择来源备份记录", "warning"); return; }
+    const table = ($("dmTable") && $("dmTable").value || "").trim();
+    if (!table) { toast("请先选择目标表：脱敏导出从来源库读取真实数据（不再产出仿真行）", "warning"); return; }
     const columns = _dmSelectedColumns();
     if (!columns.length) { toast("请至少选择一个导出列", "warning"); return; }
     let mask_rules = undefined;
@@ -7907,12 +7956,11 @@
       catch (e) { toast("脱敏规则不是合法 JSON", "warning"); return; }
     }
     const rowCount = Math.max(1, Math.min(2000, Number($("dmRowCount").value) || 50));
-    const payload = { source_record_id: Number(src.value), columns, mask_rules, row_count: rowCount };
+    const payload = { source_record_id: Number(src.value), columns, mask_rules, row_count: rowCount, table };
     try {
       const r = await api("POST", "/api/datamining/export", payload);
-      // 2026-11-29：这条通道产出的是仿真行，必须显式告知，避免被当成真实数据交付
-      toast("脱敏导出成功，文件 " + r.id + "（" + r.row_count + " 行）"
-        + (r.data_source === "simulated" ? "　注意：仿真示例数据，非真实取数" : ""));
+      // 2026-12-01：本通道已是真实取数（源实例 SELECT → 脱敏 → CSV）
+      toast("脱敏导出成功，文件 " + r.id + "（真实取数 " + r.row_count + " 行，表 " + table + "）");
       await loadExports();
     } catch (e) { toast("导出失败: " + e.message, "danger"); }
   }
@@ -8385,7 +8433,14 @@
   // 存储介质筛选（左侧菜单「FTP 存储 / NFS 挂载 / 外挂存储」→ /storage?kind=xxx）
   // kind → {label, 新建预置类型, 匹配函数}
   const STORAGE_KIND_META = {
+    // 统一分类（2026-12-01 菜单去重后，全部类型都从「存储设备纳管」一页进入）
+    object: { label: "对象存储（S3 / MinIO）", preset: "s3", addLabel: "新增对象存储" },
+    file: { label: "文件存储（NFS / CIFS / SFTP）", preset: "mount", addLabel: "新增文件存储" },
+    local: { label: "本地磁盘", preset: "local", addLabel: "新增本地存储" },
+    tape: { label: "磁带库", preset: "tape", addLabel: "新增磁带库" },
+    dedup: { label: "去重池", preset: "dedup", addLabel: "新增去重池" },
     ftp: { label: "FTP 存储", preset: "ftp", addLabel: "新增 FTP 存储目标" },
+    // 兼容旧深链（历史书签/外链 still work）
     nfs: { label: "NFS 挂载", preset: "mount", addLabel: "新增 NFS 挂载点", medium: ["nfs"] },
     mount: { label: "外挂存储", preset: "mount", addLabel: "新增外挂存储目标" },
   };
@@ -8407,9 +8462,16 @@
   // mount（外挂存储）→ 所有 type=mount（含 NFS，外挂是统称）。
   function filterTargetsByKind(list, kind) {
     if (!kind) return list;
-    if (kind === "ftp") return list.filter(t => String(t.type || "").toLowerCase() === "ftp");
-    if (kind === "nfs") return list.filter(t => String(t.type || "").toLowerCase() === "mount" && _mountMedium(t) === "nfs");
-    if (kind === "mount") return list.filter(t => String(t.type || "").toLowerCase() === "mount");
+    const typ = (t) => String((t && t.type) || "").toLowerCase();
+    if (kind === "object") return list.filter(t => ["minio", "s3"].indexOf(typ(t)) >= 0);
+    // 文件存储：主机侧挂载点（NFS/CIFS/iSCSI/FC）+ SFTP 远端
+    if (kind === "file") return list.filter(t => ["mount", "sftp"].indexOf(typ(t)) >= 0);
+    if (kind === "local") return list.filter(t => typ(t) === "local");
+    if (kind === "tape") return list.filter(t => typ(t) === "tape");
+    if (kind === "dedup") return list.filter(t => typ(t) === "dedup");
+    if (kind === "ftp") return list.filter(t => typ(t) === "ftp");
+    if (kind === "nfs") return list.filter(t => typ(t) === "mount" && _mountMedium(t) === "nfs");
+    if (kind === "mount") return list.filter(t => typ(t) === "mount");
     return list;
   }
 
@@ -10112,6 +10174,9 @@
         }
         const actions = [];
         if (c.status === 'failed') {
+          // 失败必须能点开看原因与平台日志（现场反馈：只有徽章、无日志可查）
+          actions.push('<button class="btn btn-sm btn-outline-danger" onclick="openCloneDiagnose(' + c.id + ')" title="查看失败原因、平台日志与处置建议">' +
+            '<i class="bi bi-clipboard-pulse"></i> 失败诊断</button>');
           actions.push('<button class="btn btn-sm btn-outline-primary" onclick="retryClone(' + c.id + ')">' +
             '<i class="bi bi-arrow-clockwise"></i> 重试拉起</button>');
         }
@@ -10183,6 +10248,55 @@
           if (document.getElementById("cloneTable")) loadClones();
         }, 3000);
       }
+    };
+
+    // 克隆失败诊断弹窗：失败原因 + 平台日志 + 处置建议（一次看全，不用去翻日志页）
+    window.openCloneDiagnose = async function (id) {
+      let d = {};
+      try {
+        d = await api("GET", "/api/clone/" + id + "/diagnose");
+      } catch (e) {
+        window.BKP.toast("读取失败诊断: " + (e.message || e), "danger");
+        return;
+      }
+      const logs = (d.logs || []).map(function (l) {
+        const cls = (l.level === "ERROR") ? "text-danger"
+          : (l.level === "WARNING" ? "text-warning" : "text-muted");
+        return '<div class="' + cls + '" style="font-size:.78rem;white-space:pre-wrap">' +
+          esc((l.ts || "").replace("T", " ").slice(5, 19)) + "  [" + esc(l.source || "-") + "] " +
+          esc(l.message || "") + "</div>";
+      }).join("") || '<div class="text-muted small">暂无该请求的平台日志（可能失败在审批前）</div>';
+      const hints = (d.hints || []).map(function (h) {
+        return '<div class="mb-1"><i class="bi bi-lightbulb text-warning"></i> ' + esc(h) + "</div>";
+      }).join("");
+      const html =
+        '<div class="modal-header"><h5 class="modal-title">克隆失败诊断 · 请求 ' + esc(String(d.id || id)) + '</h5>' +
+        '<button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>' +
+        '<div class="modal-body">' +
+        '<div class="mb-2"><b>失败原因</b><div class="text-danger" style="white-space:pre-wrap">' +
+        esc(d.reason || "-") + "</div></div>" +
+        '<div class="mb-2 small text-muted">源记录 ' + esc(String(d.source_record_id || "-")) +
+        " · 库型 " + esc(d.source_db_type || "-") + " · 目标 " +
+        esc((d.target_host || "") + " " + (d.target_env || "")) + "</div>" +
+        '<div class="mb-2"><b>处置建议</b>' + hints + "</div>" +
+        '<div class="mb-1"><b>平台日志（最近 60 条）</b></div>' +
+        '<div class="border rounded p-2" style="max-height:300px;overflow:auto;background:#fafafa">' +
+        logs + "</div>" +
+        '<div class="mt-2 small text-muted">完整日志：<a href="/logs" target="_blank">系统日志</a></div>' +
+        "</div>" +
+        '<div class="modal-footer"><button class="btn btn-outline-secondary" data-bs-dismiss="modal">关闭</button>' +
+        '<button class="btn btn-primary" onclick="retryClone(' + id +
+        ')"><i class="bi bi-arrow-clockwise"></i> 重试拉起</button></div>';
+      let m = document.getElementById("cloneDiagnoseModal");
+      if (!m) {
+        m = document.createElement("div");
+        m.className = "modal fade";
+        m.id = "cloneDiagnoseModal";
+        m.innerHTML = '<div class="modal-dialog modal-lg modal-dialog-scrollable"><div class="modal-content"></div></div>';
+        document.body.appendChild(m);
+      }
+      m.querySelector(".modal-content").innerHTML = html;
+      bootstrap.Modal.getOrCreateInstance(m).show();
     };
 
     window.verifyClone = async function (id) {
@@ -12294,13 +12408,16 @@
       $("rag_chunk_strategy").value = k.chunk_strategy || "";
       $("rag_top_k").value = k.top_k || "";
       $("rag_strict").checked = !!k.strict_version;
+      if ($("rag_target_host")) $("rag_target_host").value = k.target_host || "";
+      if ($("rag_target_port")) $("rag_target_port").value = k.target_port || "";
     } else {
       ["rag_name", "rag_embed_model", "rag_embed_version", "rag_embed_dim",
        "rag_distance", "rag_chunk_size", "rag_chunk_overlap",
-       "rag_chunk_strategy", "rag_top_k"].forEach(x => { const el = $(x); if (el) el.value = ""; });
+       "rag_chunk_strategy", "rag_top_k", "rag_target_host",
+       "rag_target_port"].forEach(x => { const el = $(x); if (el) el.value = ""; });
       $("rag_strict").checked = true;
     }
-    $("ragKbTitle").textContent = id ? "编辑 RAG 知识库" : "新建 RAG 知识库";
+    $("ragKbTitle").textContent = id ? "编辑RAG知识库" : "新建RAG知识库";
     $("ragKbModal").dataset.kbId = id || "";
     bootstrap.Modal.getOrCreateInstance($("ragKbModal")).show();
   };
@@ -12320,6 +12437,9 @@
       chunk_strategy: $("rag_chunk_strategy").value.trim(),
       top_k: $("rag_top_k").value,
       strict_version: $("rag_strict").checked,
+      // 异机恢复目标（留空 = 恢复到源主机）
+      target_host: $("rag_target_host") ? $("rag_target_host").value.trim() : "",
+      target_port: $("rag_target_port") ? $("rag_target_port").value : "",
     };
     try {
       if (id) await api("PUT", `/api/rag-kb/${id}`, payload);

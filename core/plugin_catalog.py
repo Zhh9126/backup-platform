@@ -106,13 +106,19 @@ def _load_manifest(path: Path) -> Optional[dict]:
 
 
 def load_all() -> Dict[str, dict]:
-    """加载 manifests/ 下所有清单，按 id 索引。"""
+    """加载 manifests/ 下所有清单，按 id 索引（``hidden`` 的下架插件不加载）。
+
+    2026-12-01 用户口径：「这些都内置吧，如果下载不了，就把这些取掉吧」——
+    平台并不依赖的第三方工具（pgBackRest / Percona Toolkit / rclone / pigz）
+    在离线环境必然下载失败，因此从插件市场**下架**（清单保留在 manifests/，
+    置 ``hidden: true``，将来内置后去掉该标记即可恢复）。
+    """
     result: Dict[str, dict] = {}
     if not MANIFESTS_DIR.exists():
         return result
     for p in sorted(MANIFESTS_DIR.glob("*.json")):
         m = _load_manifest(p)
-        if m:
+        if m and not m.get("hidden"):
             result[m["id"]] = m
     return result
 
@@ -143,7 +149,20 @@ def check_installed(manifest: dict, ssh_host: Optional[dict] = None) -> dict:
 
     # 内置组件：平台自带二进制路径（随镜像/安装包分发，物理备份引擎的
     # 免安装推送源）。存在即视为已安装——卸载不应删除它们。
-    bundled = [p for p in (manifest.get("bundled_paths") or []) if p]
+    # 相对路径按平台根目录解析（tools/mongodb/bin/mongodump 这类随仓库分发的
+    # 组件不能依赖进程 CWD）。
+    def _abs(p: str) -> str:
+        if not p:
+            return p
+        if os.path.isabs(p):
+            return p
+        try:
+            import config as _cfg
+            return os.path.join(getattr(_cfg, "BASE_DIR", os.getcwd()), p)
+        except Exception:
+            return p
+
+    bundled = [_abs(p) for p in (manifest.get("bundled_paths") or []) if p]
     if bundled:
         ok_paths = [p for p in bundled if os.path.isfile(p)]
         if ok_paths:
@@ -307,8 +326,18 @@ def _list_plugins_remote(filter_category: Optional[str] = None,
                 last_message = sst.get("message", "")
 
         db_types = m.get("supports", []) or []
-        strategy_available = (remote_pm and pm_cmd) or bool(download_url)
+        # 注意 bool(...)：`pm and pm_cmd` 会返回命令字符串，直接参与
+        # `and` 运算会让 recommended 变成字符串（前端/API 契约应为布尔）
+        strategy_available = bool(remote_pm and pm_cmd) or bool(download_url)
         recommended = (not st.get("installed")) and os_supported and strategy_available
+        # 数据库服务端自带工具（rman/dmrman/sys_basebackup）：既不是"待安装"，
+        # 也不该推荐安装——它们随数据库软件就在被管服务器上。这里把状态
+        # 归一成 server_provided，并清掉历史点击留下的失败文案。
+        server_provided = bool(m.get("server_provided"))
+        if server_provided:
+            plugin_status = "server_provided"
+            last_message = ""
+            recommended = False
         rows.append({
             "id": m["id"],
             "name": m["name"],
@@ -325,6 +354,10 @@ def _list_plugins_remote(filter_category: Optional[str] = None,
             "installed": st.get("installed"),
             "missing": st.get("missing"),
             "found_paths": st.get("found_paths"),
+            # 服务器自带：随数据库软件在被管服务器上，平台经 SSH 直接调用
+            "server_provided": server_provided,
+            "server_provided_note": m.get("server_provided_note", ""),
+            "install_required": not server_provided,
             "status": plugin_status,
             "last_message": last_message,
             # 主机维度标识
@@ -402,11 +435,18 @@ def list_plugins(filter_category: Optional[str] = None,
         if target.exists():
             roots.append(str(target))
         # 平台级标记：当前 OS 是否有可用的安装策略
-        strategy_available = (pm and pm_cmd) or bool(download_url)
+        # 注意 bool(...)：`pm and pm_cmd` 返回的是命令字符串而非布尔
+        strategy_available = bool(pm and pm_cmd) or bool(download_url)
         # 关联的数据库类型（与 supports 同源；前端固定读 db_types）
         db_types = m.get("supports", []) or []
         # 是否为本机推荐：未安装 + 当前 OS 适配 + 具备安装策略
         recommended = (not status["installed"]) and os_supported and strategy_available
+        # 数据库服务端自带工具（rman/dmrman/sys_basebackup）：见 _list_plugins_remote
+        server_provided = bool(m.get("server_provided"))
+        if server_provided:
+            plugin_status = "server_provided"
+            last_message = ""
+            recommended = False
         rows.append({
             "id": m["id"],
             "name": m["name"],
@@ -427,6 +467,10 @@ def list_plugins(filter_category: Optional[str] = None,
             "builtin": bool(m.get("builtin")) and bool(
                 status.get("bundled")),
             "builtin_note": m.get("builtin_note", ""),
+            # 服务器自带：随数据库软件在被管服务器上，平台经 SSH 直接调用
+            "server_provided": server_provided,
+            "server_provided_note": m.get("server_provided_note", ""),
+            "install_required": not server_provided,
             "status": plugin_status,
             "last_message": last_message,
             # OS / 安装策略
@@ -456,6 +500,8 @@ def get_plugin(pid: str, host_id=None) -> Optional[dict]:
     if not m:
         return None
     db_types = m.get("supports", []) or []
+    # 数据库服务端自带工具：状态恒为 server_provided（不装、不用装）
+    server_provided = bool(m.get("server_provided"))
     ssh_host = _resolve_host(host_id)
     if ssh_host:
         from core import plugin_runtime
@@ -480,7 +526,11 @@ def get_plugin(pid: str, host_id=None) -> Optional[dict]:
             "found_paths": st.get("found_paths"),
             "builtin": bool(m.get("builtin")),
             "builtin_note": m.get("builtin_note", ""),
-            "status": st.get("status"),
+            "server_provided": server_provided,
+            "server_provided_note": m.get("server_provided_note", ""),
+            "install_required": not server_provided,
+            "status": ("server_provided" if server_provided
+                       else st.get("status")),
             "host_key": host_key,
             "host_id": ssh_host.get("id"),
             "current_os": remote_os,
@@ -509,6 +559,11 @@ def get_plugin(pid: str, host_id=None) -> Optional[dict]:
         "found_paths": status["found_paths"],
         "builtin": bool(m.get("builtin")) and bool(status.get("bundled")),
         "builtin_note": m.get("builtin_note", ""),
+        "server_provided": server_provided,
+        "server_provided_note": m.get("server_provided_note", ""),
+        "install_required": not server_provided,
+        "status": ("server_provided" if server_provided
+                   else ("installed" if status["installed"] else "uninstalled")),
         "current_os": os_name,
         "os_supported": os_supported,
         "package_manager": detect_package_manager(),
@@ -557,6 +612,9 @@ def recommend_for_host(db_types: Optional[List[str]] = None,
     out = []
     for r in rows:
         if r.get("installed"):
+            continue
+        # 服务器自带工具（rman/dmrman/sys_basebackup）不参与"建议安装"
+        if r.get("server_provided"):
             continue
         if not r.get("os_supported"):
             continue

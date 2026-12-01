@@ -3175,6 +3175,13 @@ def create_api_token(name: str, created_by: str = "system") -> str:
     import hashlib
     import secrets
     name = (name or "").strip() or "unnamed"
+    # 调用方可能把 session["user"]（dict）直接传进来：不归一化会
+    # sqlite3.ProgrammingError: Error binding parameter 3: type 'dict' is not
+    # supported（现场 2026-11-26 实测 500）。
+    if isinstance(created_by, dict):
+        created_by = (created_by.get("username")
+                      or created_by.get("display_name") or "system")
+    created_by = str(created_by or "system")[:64]
     plain = "bk_" + secrets.token_hex(24)
     token_hash = hashlib.sha256(plain.encode()).hexdigest()
     db.execute(

@@ -1,11 +1,24 @@
 {% extends "base.html" %}
 {% block content %}
 <div class="page-header">
-  <h4 class="page-title"><i class="bi bi-hdd-rack"></i> 备份存储管理</h4>
-  <p class="text-muted mb-0">三重备份体系：MinIO 热数据（L1）→ S3 冷数据（L2）→ 源端本地路径导出（L3）</p>
+  <h4 class="page-title"><i class="bi bi-hdd-rack"></i> 存储设备纳管</h4>
+  <p class="text-muted mb-0">统一纳管常见备份落点：本地磁盘(DAS) · NFS/CIFS/SFTP 文件存储 · S3/MinIO 对象存储 · FTP/FTPS · 磁带库 · 去重池。
+    <span class="text-muted">iSCSI / FC 光纤盘阵请在主机侧挂载成目录后按「文件存储」纳管（平台只读写挂载点，不接管块设备）。</span>
+  </p>
 </div>
 
-<!-- 介质筛选条（左侧菜单「FTP存储 / NFS挂载 / 外挂存储」经 ?kind= 进入） -->
+<!-- 类型筛选（替代侧栏重复入口；?kind= 深链保持兼容） -->
+<div class="btn-row mb-3" id="storageTypeChips">
+  <a class="btn btn-sm btn-outline-secondary" href="/storage">全部</a>
+  <a class="btn btn-sm btn-outline-secondary" href="/storage?kind=object" title="S3 / MinIO 等对象存储（含 S3 Object Lock 不可变）">对象存储</a>
+  <a class="btn btn-sm btn-outline-secondary" href="/storage?kind=file" title="NFS / CIFS / SFTP 等文件协议（含主机侧挂载的 iSCSI、FC）">文件存储</a>
+  <a class="btn btn-sm btn-outline-secondary" href="/storage?kind=ftp" title="FTP / FTPS">FTP</a>
+  <a class="btn btn-sm btn-outline-secondary" href="/storage?kind=local" title="平台本机磁盘">本地磁盘</a>
+  <a class="btn btn-sm btn-outline-secondary" href="/storage?kind=tape" title="磁带库（D2T 归档）">磁带</a>
+  <a class="btn btn-sm btn-outline-secondary" href="/storage?kind=dedup" title="内容寻址去重池（FastCDC 分块 + 全局去重）">去重池</a>
+</div>
+
+<!-- 介质筛选条（兼容旧深链 ?kind=ftp|nfs|mount） -->
 <div id="kindFilterBar" class="alert alert-info py-2 px-3 mb-3 d-none" role="status">
   <div class="d-flex align-items-center flex-wrap gap-2">
     <i class="bi bi-funnel-fill"></i>

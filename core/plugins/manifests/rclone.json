@@ -46,5 +46,7 @@
   "verify_after_install": [
     "rclone version"
   ],
-  "fallback_note": "未安装时对象存储走平台内置 S3 协议客户端（零依赖），只是没有外部搬运工具"
+  "fallback_note": "未安装时对象存储走平台内置 S3 协议客户端（零依赖），只是没有外部搬运工具",
+  "hidden": true,
+  "hidden_note": "已下架：对象存储搬运/校验由平台内置客户端完成，不依赖 rclone。"
 }

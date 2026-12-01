@@ -41,8 +41,8 @@ def test_list_rows_carry_builtin_flag():
         if rows[pid]["installed"]:
             assert rows[pid]["builtin"] is True, pid
             assert rows[pid]["builtin_note"]
-    # 非内置插件不受影响
-    assert rows["pgbackrest"]["builtin"] is False
+    # 非内置插件不受影响（pgbackrest 已下架，改用系统自带类的 qemu-img 作对照）
+    assert rows["qemu-img"]["builtin"] is False
 
 
 def test_uninstall_builtin_rejected(tmp_path, monkeypatch):

@@ -80,14 +80,21 @@ def test_menu_has_storage_group():
     assert 'href="/object_storage"' in html
     assert 'href="/tape"' in html
     assert 'href="/synology"' in html
-    assert 'href="/storage?kind=ftp"' in html
-    assert 'href="/storage?kind=nfs"' in html
-    assert 'href="/storage?kind=mount"' in html
-    # 存储管理二级菜单 = 介质与落点（6 项）：总览 / 存储池 / 磁带库 / FTP / NFS / 外挂
+    # 2026-12-01 菜单去重：FTP/NFS/外挂原本是 /storage 的三种筛选视图，
+    # 与「存储池配置」重合，已合并为「存储设备纳管」一页 + 页内类型筛选。
+    for dup in ('href="/storage?kind=ftp"', 'href="/storage?kind=nfs"',
+                'href="/storage?kind=mount"'):
+        assert dup not in html, "重复的存储入口应已合并: %s" % dup
+    # 存储管理二级菜单 = 介质与落点（3 项）：介质总览 / 设备纳管 / 磁带库
     sub = html.split('id="storageNavSub"', 1)[1].split("</div>", 1)[0]
-    assert len(re.findall(r'class="nav-link', sub)) >= 6
-    for label in ("存储介质总览", "存储池配置", "磁带库", "FTP存储", "NFS挂载", "外挂存储"):
+    assert len(re.findall(r'class="nav-link', sub)) == 3
+    for label in ("存储介质总览", "存储设备纳管", "磁带库"):
         assert label in sub, "存储管理子菜单缺少: %s" % label
+    # 常见存储类型仍在同一页可筛（本地/对象/文件/FTP/磁带/去重池）
+    page = (BASE_HTML.parent / "storage.html").read_text(encoding="utf-8")
+    assert 'id="storageTypeChips"' in page
+    for kind in ("object", "file", "ftp", "local", "tape", "dedup"):
+        assert "/storage?kind=%s" % kind in page, "存储类型筛选缺少: %s" % kind
     # 备份对象入口必须留在「备份管理」组里（用户口径：NAS/对象存储属于备份，
     # 不属于"存储介质"配置），且不能重复出现在存储管理子菜单里。
     assert "对象存储备份" not in sub, "对象存储备份不应在存储管理子菜单"

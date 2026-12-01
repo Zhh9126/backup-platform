@@ -1047,19 +1047,15 @@ class AIPredictor:
             # 从配置决定走模型还是规则引擎
             return self.predict_with_ai(metric)
 
-        # 外部 ML 服务调用骨架（直接指定 URI，不走配置）
-        self.logger.info("[ai_alert] 调用外部 ML 服务 %s 预测 %s", model_uri, metric)
-        return {
-            "metric": metric,
-            "risk_score": 0.0,
-            "risk_level": "low",
-            "details": {"model_uri": model_uri,
-                        "note": "外部 ML 调用骨架（未实现真实推理）"},
-            "model_uri": model_uri,
-            "predicted_content": "",
-            "basis": [],
-            "model_source": f"外部ML:{model_uri}",
-        }
+        # 外部 ML 服务：直接指定 URI 时必须真实推理——未实现的外部推理通道
+        # 绝不返回"0 分低风险"结论（那会压制真实告警）。如实报错，交由规则引擎结果兜底。
+        self.logger.warning(
+            "[ai_alert] 外部 ML 推理未实现（model_uri=%s, metric=%s）：拒绝产出风险结论",
+            model_uri, metric)
+        raise ValueError(
+            "外部 ML 推理通道未实现（model_uri=%s）：为避免用假'低风险'结论压制真实告警，"
+            "本调用如实失败；请改用内置规则引擎（不传 model_uri）或配置可用的推理服务"
+            % model_uri)
 
     # ------------------------- 备份失败风险 -------------------------
     def _group_failures_by_task(self, records: list, cfg: dict) -> tuple:
@@ -1422,20 +1418,75 @@ class AIPredictor:
         return False, "未识别到已知备份格式标记"
 
     @staticmethod
-    def _sample_restore_drill(cfg: dict) -> dict:
-        """L3 抽样恢复演练（P2 预留，本期空实现且默认关闭）。
+    def _sample_restore_drill(cfg: dict, sample: list = None) -> dict:
+        """L3 可恢复性验证（2026-12-01 真实化）。
+
+        以「恢复校验」报告（restore_test_reports：真实执行的 RESTORE VALIDATE /
+        SQLFILE / 抽取数据文件等）为可恢复性证据：抽样记录在 stale_days 内有
+        成功报告 = 覆盖；没有 = 未覆盖（计入 failed，并如实标注 uncovered）。
+        绝不因"未实现"返回 checked=0 假装全通过。
 
         Args:
             cfg: verify_fail 子配置。
+            sample: 本轮抽样的备份记录（可选；缺省只回能力说明）。
 
         Returns:
-            固定结构 dict，enabled=False 时 checked/failed 恒为 0。
+            {"enabled", "checked", "failed", "uncovered", "note"}
         """
+        enabled = bool(cfg.get("l3_enabled", False))
+        if not enabled:
+            return {"enabled": False, "checked": 0, "failed": 0, "uncovered": 0,
+                    "note": "抽样恢复验证未启用（verify_fail.l3_enabled=false）"}
+        if not sample:
+            return {"enabled": True, "checked": 0, "failed": 0, "uncovered": 0,
+                    "note": "本轮无抽样记录"}
+        stale_days = max(1, int(cfg.get("stale_days", 7) or 7))
+        deadline = time.time() - stale_days * 86400
+        try:
+            reports = models.list_restore_test_reports(limit=500) or []
+        except Exception:  # noqa: BLE001
+            reports = []
+        # task_id → 最近有效校验时间（success=运行时真验 / partial=产物级真验，
+        # 都是平台侧真实执行过的恢复校验；failed 不算）
+        last_ok = {}
+        for rep in reports:
+            try:
+                status = str(rep.get("status") or "").lower()
+                if status in ("success", "partial"):
+                    tid = rep.get("task_id")
+                    ts = rep.get("finished_at") or rep.get("created_at") or ""
+                    if tid is not None and tid not in last_ok:
+                        last_ok[tid] = ts
+            except Exception:  # noqa: BLE001
+                continue
+
+        def _ts_epoch(v):
+            try:
+                s = str(v or "").replace("T", " ")
+                return datetime.strptime(s[:19], "%Y-%m-%d %H:%M:%S").timestamp()
+            except Exception:  # noqa: BLE001
+                return 0.0
+
+        checked = failed = 0
+        uncovered = []
+        for r in sample:
+            tid = r.get("task_id")
+            ok_ts = _ts_epoch(last_ok.get(tid, ""))
+            if ok_ts >= deadline and ok_ts > 0:
+                checked += 1
+            else:
+                failed += 1
+                uncovered.append("#%s（任务 %s）%s内无成功的恢复校验报告"
+                                 % (r.get("id"), tid, stale_days))
         return {
-            "enabled": bool(cfg.get("l3_enabled", False)),
-            "checked": 0,
-            "failed": 0,
-            "note": "抽样恢复演练本期未实现（P2 独立迭代）",
+            "enabled": True,
+            "checked": checked,
+            "failed": failed,
+            "uncovered": failed,
+            "uncovered_detail": uncovered[:10],
+            "note": ("可恢复性以真实「恢复校验」报告为准：%d 条已覆盖 / %d 条在 %d 天内"
+                     "无成功恢复验证（建议为这些任务配置恢复校验策略）"
+                     % (checked, failed, stale_days)),
         }
 
     @staticmethod
@@ -1499,7 +1550,7 @@ class AIPredictor:
         layers = {
             "l1": {"checked": 0, "failed": 0, "skipped": 0},
             "l2": {"checked": 0, "failed": 0, "skipped": 0},
-            "l3": self._sample_restore_drill(cfg),
+            "l3": self._sample_restore_drill(cfg, sample),
         }
         unverified = 0
         no_checksum = 0

@@ -77,9 +77,11 @@ def test_storage_group_still_intact():
     """
     html = _html()
     sub = _sub_block(html, "storageNavSub")
-    for href in ("/storage", "/tape", "/storage-media",
-                 "/storage?kind=ftp", "/storage?kind=nfs", "/storage?kind=mount"):
+    # 2026-12-01：FTP/NFS/外挂 三个 kind 视图与「存储设备纳管」重合，已合并为一页
+    for href in ("/storage", "/tape", "/storage-media"):
         assert 'href="%s"' % href in sub, f"{href} 丢失"
+    for href in ("/storage?kind=ftp", "/storage?kind=nfs", "/storage?kind=mount"):
+        assert 'href="%s"' % href not in sub, f"{href} 是重复入口，应已合并"
     backup_group = html.split("备份管理", 1)[1].split('id="storageNavParent"', 1)[0]
     for href in ("/object_storage", "/synology"):
         assert 'href="%s"' % href in backup_group, f"{href} 应在备份管理组"

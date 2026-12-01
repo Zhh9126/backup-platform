@@ -1,20 +1,16 @@
 """统一 Agent 发布与一键部署。
 
-统一发布物（2026-11-26 起）
---------------------------
-用户口径：「**只安装一次，所有功能都支持，不区分类型**」。因此发布与安装
-不再按 CPU 架构 / 发行版 / 数据库类型分流：
+二进制下发（2026-12-01 起，覆盖 11-26 的源码包策略）
+---------------------------------------------------
+用户口径：「**不应该有源代码，Agent 下发到客户端就是以二进制文件的形式**」。
+因此：
 
-1. **统一发布物 = Python 源码包**（默认）：``agent/`` 目录的纯标准库源码，
-   实时打成 tar.gz。**一个包通吃** x86_64 / aarch64 / loongarch64 / mips64 /
-   sw_64 与麒麟 / 统信 / 欧拉 / CentOS 等全部系统；能力（exec / 流式执行 /
-   文件收发 / 目录操作 / 摘要 / 取消 / 续传 + block-cdp / bmr / app-dr /
-   block-carve 四个插件）**总是全量最新**——平台代码一改，重装一次即生效，
-   不必为每种架构单独打包。
-2. **单文件 ELF 仅作兜底**：目标机**没有 python3** 时使用
-   ``dist/agents/linux-<arch>/aidbm-agent``（PyInstaller 产物，免 Python
-   环境）。该包是构建时的能力快照，可能不含最新的插件能力——此时安装结果
-   会如实提示「建议目标机装 python3 后重装一次以获得全部能力」。
+1. **唯一发布物 = ELF 单文件二进制**：``dist/agents/linux-<arch>/aidbm-agent``
+   （PyInstaller 产物，目标机零 Python 依赖、零源码落盘）；
+2. 平台**不再内置 agent/ 源码目录**，官方镜像只带 x86_64 二进制；
+   其它架构在同架构 Linux 构建机运行 ``scripts/build_agent.py`` 生成；
+3. 缺包时 :func:`availability` 返回结构化原因，API 不再抛 500 堆栈，
+   页面只提示一次可执行的处置方式。
 
 安装过程保持：内容寻址暂存 → SHA256 校验 → systemd 单元原子替换 → 探活 →
 失败回滚。2026-11-25 另修三处现场问题：
@@ -31,10 +27,12 @@
 ``/etc/aidbm-agent/agent.env``，Agent 端的 ``agent/selfupdate.py`` 线程
 定期比对平台清单，版本变化即下载替换并重启（见 :func:`agent_manifest`）。
 """
+import base64
 import gzip
 import hashlib
 import json
 import os
+import platform
 import re
 import shlex
 import sys
@@ -43,6 +41,7 @@ import tempfile
 import time
 import uuid
 from pathlib import Path
+from typing import Optional
 
 import config
 from core import agent_hosts, lease, db
@@ -84,30 +83,122 @@ def normalize_arch(arch: str) -> str:
     return ARCH_ALIASES.get(arch, arch)
 
 
+def source_mode_allowed() -> bool:
+    """源码下发是否被我方**刻意放开**（默认关闭）。
+
+    产品口径：Agent 下发到客户端只有二进制一种形态。源码包仅用于研发调试
+    （同架构构建机上跑 pypi 依赖、或临时验证 agent/ 改动），必须显式设置
+    ``AIDBM_AGENT_ALLOW_SOURCE=1`` 才可用；官方镜像与离线包都不设该变量。
+    """
+    return str(os.environ.get("AIDBM_AGENT_ALLOW_SOURCE") or "").strip().lower() in (
+        "1", "true", "yes", "on")
+
+
 # --------------------------------------------------------------------------- #
 # 发布包解析
 # --------------------------------------------------------------------------- #
-def artifact(arch="x86_64"):
-    """取 ELF 单文件发布包（不存在则 ValueError）。"""
+# 发布物布局：Linux = ELF 单文件；Windows 支持两种形态——
+#   exe 单文件（Windows 构建机 PyInstaller 产出）与
+#   便携包 zip（平台机 scripts/build_agent_windows.py 产出：
+#   embeddable Python + 编译字节码，目标机零安装零源码）。
+_ARTIFACT_LAYOUT = {
+    "linux": {"dir": "linux-{arch}", "file": "aidbm-agent",
+              "magics": (b"\x7fELF",), "format": "ELF-onefile",
+              "hint": ("官方镜像已内置 x86_64 包；其它架构请在同架构 Linux 构建机运行 "
+                       "scripts/build_agent.py 后重启平台。")},
+    "windows": {"dir": "windows-{arch}",
+                "files": ("aidbm-agent.exe", "aidbm-agent-windows-{arch}.zip"),
+                "hint": ("平台未内置 Windows 发布包。在平台机直接构建便携包："
+                         "python scripts/build_agent_windows.py（首次联网取 embeddable "
+                         "Python，之后离线可重建）；或在 Windows 构建机运行 "
+                         "scripts\\build_agent.py --os windows 产出 exe 后拷入并重启平台。")},
+}
+
+
+def artifact(arch="x86_64", os_name="linux"):
+    """取发布包（linux=ELF 单文件 / windows=exe 单文件或便携包 zip），不存在则 ValueError。"""
     arch = normalize_arch(arch)
-    directory = Path(config.BASE_DIR) / "dist" / "agents" / ("linux-" + arch)
+    os_name = (os_name or "linux").strip().lower()
+    layout = _ARTIFACT_LAYOUT.get(os_name) or _ARTIFACT_LAYOUT["linux"]
+    directory = (Path(config.BASE_DIR) / "dist" / "agents"
+                 / layout["dir"].format(arch=arch))
+    candidates = tuple(layout.get("files") or (layout.get("file"),))
     try:
         metadata = json.loads((directory / "manifest.json").read_text())
-        path = directory / "aidbm-agent"
+        # 清单声明了具体文件名时优先（同目录允许 exe / 便携包共存）
+        names = []
+        declared = metadata.get("file")
+        if declared:
+            names.append(declared)
+        for c in candidates:
+            n = c.format(arch=arch) if c else None
+            if n and n not in names:
+                names.append(n)
+        path = None
+        for name in names:
+            p = directory / name
+            if p.is_file():
+                path = p
+                break
+        if path is None:
+            raise ValueError(
+                "平台未预置 %s %s 架构的 Agent 发布包（dist/agents/%s）。%s"
+                % (os_name, arch, layout["dir"].format(arch=arch), layout["hint"]))
         with path.open("rb") as fp:
-            if fp.read(4) != b"\x7fELF":
-                raise ValueError("Agent 发布包必须为 ELF 可执行文件")
+            head = fp.read(4)
+            lower = path.name.lower()
+            magics = ((b"PK\x03\x04",) if lower.endswith(".zip")
+                      else (b"MZ",) if lower.endswith(".exe")
+                      else tuple(layout.get("magics") or ()))
+            if not any(head.startswith(m) for m in magics):
+                raise ValueError("Agent 发布包格式不符（%s）" % path.name)
             fp.seek(0)
             digest = hashlib.sha256()
             for chunk in iter(lambda: fp.read(1 << 20), b""):
                 digest.update(chunk)
         if metadata.get("sha256") != digest.hexdigest() or metadata.get("size") != path.stat().st_size:
             raise ValueError("Agent 发布包摘要或大小不一致，请重新构建")
-        if metadata.get("os") != "linux" or metadata.get("arch") != arch:
+        if metadata.get("os") != os_name or metadata.get("arch") != arch:
             raise ValueError("Agent 发布清单的平台不匹配")
         return path, metadata
     except (OSError, KeyError, json.JSONDecodeError) as exc:
-        raise ValueError("该架构尚无有效 Agent 包，请先运行 scripts/build_agent.py") from exc
+        raise ValueError(
+            "平台未预置 %s %s 架构的 Agent 发布包（dist/agents/%s）。%s"
+            % (os_name, arch, layout["dir"].format(arch=arch), layout["hint"])) from exc
+
+
+def available_arches():
+    """已预置 ELF 发布包的架构清单（只读扫描，缺包不报错）。"""
+    found = []
+    for arch in ("x86_64", "aarch64", "loongarch64", "mips64", "sw_64"):
+        try:
+            _, metadata = artifact(arch)
+            found.append(dict(metadata, mode="elf"))
+        except ValueError:
+            continue
+    return found
+
+
+def availability():
+    """分发可用性快照：供 API / 页面展示，**任何情况下都不抛异常**。
+
+    返回 ``{"available": bool, "reason": str, "packages": [...]}``——缺包时
+    页面据此展示一次明确提示，而不是每次都刷一条 500 堆栈。
+    """
+    local_arch = normalize_arch(platform.machine().lower())
+    packages = available_arches()
+    if packages:
+        primary = next((p for p in packages if p.get("arch") == local_arch), packages[0])
+        return {"available": True, "reason": "", "packages": packages,
+                "arch": primary.get("arch"), "version": primary.get("version"),
+                "sha256": primary.get("sha256"), "size": primary.get("size")}
+    try:
+        artifact(local_arch)
+        reason = ""
+    except ValueError as exc:
+        reason = str(exc)
+    return {"available": False, "reason": reason, "packages": [],
+            "arch": local_arch, "version": "", "sha256": "", "size": 0}
 
 
 def agent_source_dir() -> Path:
@@ -121,8 +212,54 @@ def agent_source_dir() -> Path:
     for c in candidates:
         if (c / "backup_agent.py").is_file():
             return c
-    raise ValueError("平台缺少 agent 源码目录，无法使用免编译安装模式；"
-                     "请用 scripts/build_agent.py 生成 ELF 发布包")
+    raise ValueError("平台未内置 Agent 源码目录（二进制下发模式不带源码）。"
+                     "该入口仅供研发调试：如需源码形态请设置 "
+                     "AIDBM_AGENT_ALLOW_SOURCE=1；正式安装请用二进制发布包 "
+                     "dist/agents/linux-<arch>/aidbm-agent")
+
+
+def windows_artifact_meta(arch="x86_64"):
+    """Windows 单文件 Agent（aidbm-agent.exe）的 (path, metadata)；缺失返回 (None, {})。
+
+    只认**预编译二进制**，绝不回退源码（客户端不落 Python 源码）。
+    """
+    for a in ([normalize_arch(arch)] if arch else []):
+        try:
+            path, meta = artifact(a, "windows")
+            return path, meta
+        except ValueError:
+            continue
+    # 未指定架构时，扫描已预置的 Windows 包
+    root = Path(config.BASE_DIR) / "dist" / "agents"
+    if root.is_dir():
+        for d in sorted(root.glob("windows-*")):
+            arch_name = d.name.split("-", 1)[-1]
+            try:
+                return artifact(arch_name, "windows")
+            except ValueError:
+                continue
+    return None, {}
+
+
+def windows_artifact() -> Optional[Path]:
+    """Windows 单文件 Agent 路径（缺失返回 None），供 API 判断是否可下发。"""
+    path, _meta = windows_artifact_meta()
+    return path
+
+
+def windows_installer() -> Optional[Path]:
+    """Windows 安装脚本（PowerShell）位置：优先随发布物分发，其次研发目录。
+
+    2026-12-01 起官方镜像不带 ``agent/`` 源码，安装脚本作为**安装器**随
+    ``dist/agents/installers/`` 分发（它不是 Agent 源码，不需要在目标机运行
+    Python），因此 Windows 手工安装不依赖平台是否带源码。
+    """
+    for c in (Path(config.BASE_DIR) / "dist" / "agents" / "installers"
+              / "install_agent_windows.ps1",
+              Path(config.BASE_DIR) / "agent" / "install_agent_windows.ps1"):
+        if c.is_file():
+            return c
+    return None
 
 
 def _source_version(source: Path) -> str:
@@ -137,12 +274,17 @@ def _source_version(source: Path) -> str:
 def source_bundle() -> dict:
     """把 agent 源码打成 tar.gz（内存临时文件），返回包描述。
 
-    每次按源码内容重算摘要：**改完 Agent 代码，重新点一次「安装并启动」就是
-    升级**——不需要重新 PyInstaller 打包，也不需要目标机做任何事。
+    **默认拒绝**（2026-12-01 产品口径：客户端只收二进制）。仅当显式设置
+    ``AIDBM_AGENT_ALLOW_SOURCE=1``（研发调试）才允许打包，避免任何入口
+    在没有二进制包时"悄悄"把源码推到客户端。
 
     打包结果按源码指纹缓存：Agent 自更新会周期性地拉清单（每台 Agent 一次），
     不缓存的话每次请求都要重新 tar+gzip 一遍源码，纯属浪费。
     """
+    if not source_mode_allowed():
+        raise ValueError(
+            "源码下发已停用：Agent 只以二进制（ELF 单文件）下发，目标机不落源码。"
+            "研发调试如需源码形态，请设置 AIDBM_AGENT_ALLOW_SOURCE=1 后重试")
     source = agent_source_dir()
     fingerprint = _source_fingerprint(source)
     cached = _BUNDLE_CACHE.get("bundle")
@@ -189,83 +331,70 @@ def source_bundle() -> dict:
 
 
 def resolve_package(arch: str, glibc: str, python_ver: str, prefer: str = "elf") -> dict:
-    """选择发布物：**统一发布物**——一个包通吃所有架构与系统。
+    """选择发布物：**Agent 只以二进制（ELF 单文件）下发**。
 
-    用户口径（2026-11-26）：「只安装一次，所有功能都支持，不区分类型」。
-    因此选择规则与旧实现**相反**：
+    用户口径（2026-12-01，覆盖 11-26 的源码包策略）：「不应该有源代码，
+    Agent 下发到客户端就是以二进制文件的形式」。因此：
 
-    - **默认（auto）用 Python 源码包**：纯标准库、随平台代码实时更新，
-      同一份包覆盖 x86_64 / aarch64 / loongarch64 / mips64 / sw_64 与
-      麒麟 / 统信 / 欧拉 / CentOS 等全部系统；能力（exec / 流式执行 /
-      文件收发 / 目录操作 / 摘要 / 取消 / 续传 + 四个插件）**始终是全量最新**，
-      平台升级后重装一次即生效，不必为每种架构单独打包、不必按类型重装；
-    - **ELF 单文件只在目标机没有 python3 时兜底**（并如实提示「该包是能力
-      全量之前的快照，建议目标机装 python3 后重装一次以获得全部能力」）；
-    - ``prefer="elf" / "python"`` 是运维排查用的显式指定，不是默认路径。
+    - **默认 ``elf``**：直接下发 ``dist/agents/linux-<arch>/aidbm-agent``
+      （PyInstaller 单文件，目标机零依赖、零源码落盘）；
+    - ``python`` 只在运维显式指定时可用（且平台需带 ``agent/`` 源码，官方
+      镜像**不含**源码，因此该形态默认不可用——仅作研发环境调试入口）；
+    - ``auto`` 视为 ``elf``，不再静默改发源码包。
 
-    返回值新增字段：``unified``（是否统一发布物）、``elf_available``
-    （该架构是否有可用 ELF 兜底包）、``fallback_reason``（为什么没用另一种形态）。
+    返回字段：``mode``、``path``、``metadata``、``note``。
     """
     arch = normalize_arch(arch)
-    prefer = (prefer or "auto").strip().lower()
-    python_ok = (bool(python_ver) and python_ver != "none"
-                 and _version_tuple(python_ver) >= (3, 6))
+    prefer = (prefer or "elf").strip().lower()
+    if prefer in ("auto", "unified", ""):
+        prefer = "elf"
+    if prefer == "python":
+        # 用户口径（2026-12-01）：Agent 只以二进制下发，源码形态对客户端不再开放。
+        # 研发调试需要时用环境变量显式放开（官方镜像不设该变量）。
+        if not source_mode_allowed():
+            raise ValueError(
+                "源码下发已停用：Agent 只以二进制（ELF 单文件）下发，"
+                "目标机不落任何源码。请使用默认的二进制安装"
+                "（dist/agents/linux-%s/aidbm-agent）" % arch)
+        python_ok = (bool(python_ver) and python_ver != "none"
+                     and _version_tuple(python_ver) >= (3, 6))
+        if not python_ok:
+            raise ValueError("目标机没有 python3（≥3.6），无法使用源码发布物")
     elf_path, elf_meta, elf_error = None, {}, ""
     try:
         elf_path, elf_meta = artifact(arch)
         if not glibc:
             # 没有 getconf glibc 版本：大概率是 musl（Alpine）或精简系统，
             # PyInstaller 单文件是 glibc 链接的，直接用会 "not found"。
-            elf_error = "目标机未检测到 glibc（可能为 musl），单文件包不适用"
+            elf_error = "目标机未检测到 glibc（可能为 musl），二进制包不适用"
         else:
             have = _version_tuple(glibc)
             need = _version_tuple(elf_meta.get("glibc") or "")
             if have and need and have < need:
-                elf_error = ("目标机 glibc %s 低于单文件包要求 %s"
+                elf_error = ("目标机 glibc %s 低于二进制包要求 %s"
                              % (glibc, elf_meta["glibc"]))
     except ValueError as exc:
         elf_error = str(exc)
 
-    if prefer == "elf":
-        if elf_path and not elf_error:
-            return {"mode": "elf", "path": elf_path, "metadata": elf_meta,
-                    "note": "单文件 ELF（运维显式指定；能力快照可能较旧）",
-                    "unified": False, "elf_available": True,
-                    "fallback_reason": "运维显式指定 ELF 形态"}
-        raise ValueError("无法使用单文件 ELF 包：%s" % (elf_error or "该架构无发布包"))
     if prefer == "python":
-        if not python_ok:
-            raise ValueError("目标机没有 python3（≥3.6），无法使用统一源码发布物")
+        # 仅研发调试（AIDBM_AGENT_ALLOW_SOURCE=1）才会走到这里
         bundle = source_bundle()
-        bundle["note"] = "统一发布物：Python 源码包（运维显式指定）"
+        bundle["note"] = "源码包（仅研发调试；客户端不落源码）"
         bundle["unified"] = True
         bundle["elf_available"] = bool(elf_path and not elf_error)
-        bundle["fallback_reason"] = "运维显式指定源码形态"
+        bundle["fallback_reason"] = "研发调试：AIDBM_AGENT_ALLOW_SOURCE=1"
         return bundle
 
-    # auto：源码优先（统一发布物），ELF 仅兜底
-    if python_ok:
-        bundle = source_bundle()
-        bundle["note"] = ("统一发布物：Python 源码包（一个包通吃所有架构与系统，"
-                          "能力随平台升级自动更新）")
-        bundle["unified"] = True
-        bundle["elf_available"] = bool(elf_path and not elf_error)
-        bundle["fallback_reason"] = (elf_error or
-                                     "统一发布物策略：源码包能力随平台代码实时更新，"
-                                     "不再按架构分别打包")
-        return bundle
+    # 默认：二进制
     if elf_path and not elf_error:
         return {"mode": "elf", "path": elf_path, "metadata": elf_meta,
-                "note": ("目标机未安装 python3，兜底使用单文件 ELF"
-                         "（该包是能力全量之前的快照，建议目标机装 python3 后重装一次）"),
+                "note": "二进制单文件 ELF（目标机零依赖、零源码落盘）",
                 "unified": False, "elf_available": True,
-                "fallback_reason": "目标机没有 python3（≥3.6）"}
+                "fallback_reason": "二进制下发策略"}
     raise ValueError(
-        "目标机 %s 架构无法安装 Agent：既没有 python3（≥3.6），也没有可用的单文件包。"
-        "处理方式：① 在目标机安装 python3（统信 UOS / 麒麟 / 欧拉默认已装，"
-        "装完重装一次即可获得全部能力）；② 或在同架构机器上运行 "
-        "scripts/build_agent.py 生成发布包并放到 dist/agents/linux-%s/。"
-        "原始原因：%s" % (arch, arch, elf_error or "未找到发布包"))
+        "无法安装 Agent（%s 架构）：%s 处理方式：在同架构 Linux 构建机执行 "
+        "scripts/build_agent.py 生成发布包后重启平台；官方镜像已内置 x86_64 包。"
+        % (arch, elf_error or "平台无该架构发布包。"))
 
 
 def _version_tuple(text: str):
@@ -276,26 +405,296 @@ def _version_tuple(text: str):
 # --------------------------------------------------------------------------- #
 # 自更新清单（Agent 端定期比对，装一次即可长期跟随平台版本）
 # --------------------------------------------------------------------------- #
-def agent_manifest() -> dict:
+def agent_manifest(arch: str = "", os_name: str = "") -> dict:
     """返回 Agent 自更新清单（平台侧）。
 
     Agent 端 ``agent/selfupdate.py`` 定期拉取本清单：版本或 sha256 与本地
-    记录不一致即下载新包、校验、原子替换并重启服务——用户**只装一次**，
+    记录不一致即下载新二进制、校验、原子替换并重启服务——用户**只装一次**，
     平台后续升级的 Agent 能力自动到位。
+
+    **不再依赖 agent/ 源码目录**：清单直接来自
+    ``dist/agents/<os>-<arch>/`` 的预置二进制（linux=/aidbm-agent、
+    windows=/aidbm-agent.exe）；缺包时抛 ValueError（由 API 转成结构化提示，
+    不产生 500）。
     """
-    bundle = source_bundle()
-    meta = bundle["metadata"]
+    os_name = (os_name or "linux").strip().lower()
+    arch = normalize_arch(arch or platform.machine().lower())
+    _, meta = artifact(arch, os_name)
     return {
+        "available": True,
         "version": meta["version"],
         "sha256": meta["sha256"],
         "size": meta["size"],
-        "format": meta.get("format", "python-source"),
-        "files": list(meta.get("files") or []),
+        "format": meta.get("format", "ELF-onefile"),
+        "mode": (("bundle" if "bundle" in meta.get("format", "") else "exe")
+                 if os_name == "windows" else "elf"),
+        "os": os_name,
+        "arch": arch,
+        "glibc": meta.get("glibc", ""),
         "platform_version": getattr(config, "PLATFORM_VERSION", ""),
         "updated_at": db.now_iso(),
         "download_path": "/api/v1/agents/download",
         "manifest_path": "/api/v1/agents/manifest",
     }
+
+
+# --------------------------------------------------------------------------- #
+# Windows 目标机（SSH=Windows OpenSSH；托管=计划任务 SYSTEM，与 ps1 安装器一致）
+# --------------------------------------------------------------------------- #
+_WIN_ARCH_MAP = {"AMD64": "x86_64", "ARM64": "aarch64"}
+_WIN_INSTALL_DIR = "C:/ProgramData/aidbm-agent"
+
+
+def _ps_run(client, script, timeout=90):
+    """PowerShell -EncodedCommand 执行（UTF-16LE base64，免疫 cmd/PS 引号与编码地狱）。"""
+    from core.win_protect import encode_ps
+    cmd = "powershell -NoProfile -NonInteractive -EncodedCommand " + encode_ps(script)
+    return _command(client, cmd, timeout=timeout)
+
+
+def _facts_windows_command():
+    return (
+        "$o = [ordered]@{ arch = $env:PROCESSOR_ARCHITECTURE;"
+        " machine = $env:COMPUTERNAME;"
+        " osver = [Environment]::OSVersion.VersionString;"
+        " admin = ([Security.Principal.WindowsPrincipal]"
+        "[Security.Principal.WindowsIdentity]::GetCurrent())"
+        ".IsInRole([Security.Principal.WindowsBuiltInRole]::Administrator);"
+        " freeC = [long](Get-PSDrive -Name C).Free };"
+        "$json = $o | ConvertTo-Json -Compress;"
+        "[Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($json))"
+    )
+
+
+def _windows_facts(client):
+    raw = _ps_run(client, _facts_windows_command(), timeout=60).strip()
+    b64 = raw.splitlines()[-1].strip() if raw else ""
+    return json.loads(base64.b64decode(b64).decode("utf-8"))
+
+
+def _detect_target_os(client):
+    """目标机平台识别：先 Linux 事实；非 Linux 再探测 Windows PowerShell。"""
+    linux = {}
+    try:
+        linux = _parse_facts(_command(client, _facts_command(), timeout=90))
+    except Exception:  # noqa: BLE001
+        linux = {}
+    if linux.get("OS") == "Linux":
+        return "linux", linux
+    try:
+        win = _windows_facts(client)
+    except Exception:  # noqa: BLE001
+        win = {}
+    if isinstance(win, dict) and win.get("arch") in _WIN_ARCH_MAP:
+        return "windows", win
+    return "unknown", {"linux": linux, "windows": win}
+
+
+def _probe_windows_port(client, port):
+    """目标机本地端口自查（区分服务没起来 vs 网络/防火墙拦截）。"""
+    script = ('$c = New-Object Net.Sockets.TcpClient;'
+              'try { $c.Connect("127.0.0.1", %d);'
+              'if ($c.Connected) { "LISTEN" } else { "NOLISTEN" } }'
+              'catch { "NOLISTEN" }; $c.Close()' % int(port))
+    try:
+        return "LISTEN" in _ps_run(client, script, timeout=30)
+    except Exception:  # noqa: BLE001
+        return None
+
+
+def _collect_windows_diagnostics(client, port):
+    """Windows 安装失败现场采集：计划任务状态 / Agent 日志尾 / 端口自查。"""
+    parts = []
+    scripts = (
+        ("schtasks", 'schtasks /Query /TN "AIDBM Agent" /V /FO LIST 2>&1 | '
+                     'Select-Object -First 40'),
+        ("agent.out.log",
+         'if (Test-Path "C:\\ProgramData\\aidbm-agent\\agent.out.log") '
+         '{ Get-Content "C:\\ProgramData\\aidbm-agent\\agent.out.log" -Tail 40 } '
+         'else { "log-missing" }'),
+    )
+    for label, script in scripts:
+        try:
+            out = _ps_run(client, script, timeout=30)
+            parts.append("$ %s\n%s" % (label, out))
+        except Exception as exc:  # noqa: BLE001
+            parts.append("$ %s\n(执行失败: %s)" % (label, str(exc)[:120]))
+    parts.append("$ port\n%s" % (_probe_windows_port(client, port) or "unknown"))
+    return "\n\n".join(parts)[-8000:]
+
+
+def _probe_message_windows(probe, port):
+    error = probe.get("error") or ""
+    if "不匹配" in error:
+        return "Agent 已监听但身份校验未通过：%s" % error
+    if probe.get("local_listen") is True:
+        return ("目标机上 %d 端口已监听，但平台侧连不上：多为 Windows 防火墙/网络策略"
+                "拦截（平台→目标机方向）%s" % (port, error))
+    if probe.get("local_listen") is False:
+        return ("目标机上 %d 端口未监听：计划任务可能没跑起来。"
+                "查看目标机日志 C:\\ProgramData\\aidbm-agent\\agent.out.log 与计划任务 "
+                '"AIDBM Agent"（schtasks /Query /TN "AIDBM Agent" /V /FO LIST）' % port)
+    return "探活失败：%s" % (error or "未知原因")
+
+
+def _deploy_windows(client, hostname, port, phase, platform_url, facts):
+    """Windows 目标机部署：SFTP 推发布物 + ps1 安装器（计划任务托管）。"""
+    arch = _WIN_ARCH_MAP.get((facts.get("arch") or "").upper())
+    if not arch:
+        raise ValueError("无法识别 Windows 目标机架构（PROCESSOR_ARCHITECTURE=%s）"
+                         % (facts.get("arch") or ""))
+    if not facts.get("admin"):
+        raise ValueError("Windows 目标机需要管理员权限的 SSH 账号"
+                         "（注册计划任务/放行防火墙都需要）："
+                         "请确认纳管账号属于 Administrators 组")
+    path, meta = artifact(arch, "windows")
+    is_bundle = "bundle" in (meta.get("format") or "")
+    result = {"ok": True, "phase": phase, "os": "windows", "package": meta,
+              "mode": "bundle" if is_bundle else "exe",
+              "mode_note": ("便携包：embeddable Python + 编译字节码（目标机零安装、零源码落盘）"
+                            if is_bundle else "PyInstaller 单文件 exe（目标机零 Python、零源码）"),
+              "platform_url": platform_url, "target": facts,
+              "install": {"ok": False}, "probe": {"ok": False}}
+    if phase == "precheck":
+        result["hint"] = ("预检通过：Windows %s（%s，管理员=%s），将安装%s到 "
+                          "C:\\ProgramData\\aidbm-agent 并以计划任务（SYSTEM）开机自启"
+                          % (facts.get("osver"), facts.get("machine"), facts.get("admin"),
+                             ("便携包" if is_bundle else "exe 单文件")))
+        return result
+    name = "agent-deploy:win-" + hashlib.sha256(
+        ((facts.get("machine") or hostname) + "|" + arch).encode("utf-8")).hexdigest()[:32]
+    owner = uuid.uuid4().hex
+    if not lease.acquire(name=name, owner=owner, ttl=900)["acquired"]:
+        raise ValueError("该主机已有部署正在执行，请等待完成")
+    try:
+        staging = _WIN_INSTALL_DIR + "/staging"
+        _ps_run(client, "New-Item -ItemType Directory -Force -Path "
+                        "'C:\\ProgramData\\aidbm-agent\\staging' | Out-Null", timeout=30)
+        pkg_remote = staging + "/" + meta["sha256"] + ".pkg"
+        ps1_remote = staging + "/install_agent_windows.ps1"
+        installer = windows_installer()
+        sftp = client.open_sftp()
+        try:
+            sftp.put(str(path), pkg_remote)
+            if installer:
+                sftp.put(str(installer), ps1_remote)
+        finally:
+            sftp.close()
+        result["stage"] = {"ok": True, "sha256": meta["sha256"]}
+        if phase == "stage":
+            return result
+        if not lease.renew(name=name, owner=owner, ttl=900)["ok"]:
+            raise ValueError("部署锁已过期，请重试部署")
+        return _install_windows(client, hostname, port, pkg_remote, ps1_remote,
+                                meta, facts, result, platform_url)
+    finally:
+        lease.release(name=name, owner=owner)
+
+
+def _install_windows(client, hostname, port, pkg_remote, ps1_remote, meta,
+                     facts, result, platform_url=""):
+    """Windows 安装执行：注册/复用 Agent 记录 → 跑安装脚本 → 平台侧探活。"""
+    previous = db.query_one("SELECT * FROM agent_hosts WHERE hostname=? ORDER BY id LIMIT 1",
+                            (hostname,))
+    created = previous is None
+    agent_id = None
+    try:
+        if previous:
+            agent_id = int(previous["id"])
+            token = agent_hosts.get_token(previous)
+        else:
+            agent_id = agent_hosts.create_host({"hostname": hostname, "port": port,
+                                                "transport": "auto", "enabled": 0})
+            token = agent_hosts.get_token(agent_hosts.get_by_id(agent_id))
+        if not re.fullmatch(r"[A-Za-z0-9_-]{16,128}", token):
+            raise ValueError("已有注册令牌格式无效")
+        ps1_win = (ps1_remote or _WIN_INSTALL_DIR + "/staging/"
+                   "install_agent_windows.ps1").replace("/", "\\")
+        args = ('-PackagePath "%s" -ExpectedSha "%s" -Token "%s" -Port %d'
+                % (pkg_remote.replace("/", "\\"), meta["sha256"], token, int(port)))
+        if platform_url:
+            args += ' -PlatformUrl "%s"' % platform_url.rstrip("/")
+        cmd = 'powershell -NoProfile -ExecutionPolicy Bypass -File "%s" %s' % (ps1_win, args)
+        _, stdout, stderr = client.exec_command(cmd, timeout=420)
+        out = stdout.read().decode("utf-8", "replace")
+        err = stderr.read().decode("utf-8", "replace")
+        rc = stdout.channel.recv_exit_status()
+        result["install"]["output_tail"] = (out or err)[-2000:]
+        if rc != 0:
+            raise ValueError("Windows 安装脚本执行失败（rc=%d）：%s"
+                             % (rc, (err or out or "无输出")[-400:]))
+        # 平台侧探活（与 Linux 通道同语义：版本/形态自报校验）
+        probe = None
+        from core.agent_client import AgentTransport
+        for attempt in range(15):
+            transport = AgentTransport(hostname, port, token, timeout=5)
+            try:
+                caps = transport.capabilities(refresh=True)
+                if (caps.get("version") != meta["version"] or
+                        caps.get("distribution") not in
+                        ("single-executable", "source", "bytecode-bundle")):
+                    raise ValueError(
+                        "Agent 版本/运行形态不匹配（期望 %s，实际 %s/%s）" % (
+                            meta["version"], caps.get("version"), caps.get("distribution")))
+                probe = {"ok": True, "caps": caps}
+                if not caps.get("enc"):
+                    probe["warning"] = ("目标机缺 cryptography：Agent 通道降级为 "
+                                        "HMAC-SHA256 认证（可用，但传输体不加密）。")
+                break
+            except Exception as exc:  # noqa: BLE001
+                probe = {"ok": False, "error": str(exc)[:150],
+                         "local_listen": _probe_windows_port(client, port)}
+                if attempt == 14:
+                    break
+                time.sleep(1)
+            finally:
+                transport._reset()
+        result["probe"] = probe
+        if not probe or not probe.get("ok"):
+            diagnostics = _collect_windows_diagnostics(client, port)
+            result["install"]["diagnostics"] = diagnostics
+            raise AgentProbeError(_probe_message_windows(probe or {}, port), probe or {})
+        agent_hosts.update_host(agent_id, {"port": port, "enabled": 1})
+        agent_hosts.probe(agent_id)
+        try:
+            # 部署成功清理暂存（保留现场不需要时）
+            _ps_run(client, "Remove-Item -Force -ErrorAction SilentlyContinue '%s'"
+                            % pkg_remote.replace("/", "\\"), timeout=30)
+        except Exception:  # noqa: BLE001
+            pass
+        result.update(ok=True, agent_id=agent_id, probe=probe,
+                      warning=probe.get("warning", ""),
+                      install={"ok": True, "version": meta["version"],
+                               "format": meta.get("format", ""),
+                               "mode": "bundle" if "bundle" in meta.get("format", "") else "exe",
+                               "path": "C:\\ProgramData\\aidbm-agent",
+                               "sha256": meta["sha256"]})
+        return result
+    except Exception as exc:  # noqa: BLE001
+        # Windows：保留安装现场（安装目录与计划任务不动），日志在 agent.out.log
+        result["diagnostics_path"] = "C:\\ProgramData\\aidbm-agent\\agent.out.log"
+        if result.get("install", {}).get("output_tail"):
+            result["install"]["diagnostics"] = result["install"].get("diagnostics", "")
+        if agent_id:
+            if created:
+                try:
+                    agent_hosts.delete_host(agent_id)
+                except Exception:  # noqa: BLE001
+                    pass
+            else:
+                try:
+                    agent_hosts.update_host(agent_id, {"port": previous["port"],
+                                                       "enabled": previous["enabled"]})
+                except Exception:  # noqa: BLE001
+                    pass
+        result.update(ok=False, agent_id=agent_id, error=str(exc)[:300],
+                      retained=True,
+                      rolled_back="安装失败：已保留 Windows 安装现场（安装目录与计划任务保留），"
+                                  "便于在目标机排查 agent.out.log",
+                      hint=("Windows 排障：查看 C:\\ProgramData\\aidbm-agent\\agent.out.log；"
+                            "常见原因：SSH 账号非管理员、计划任务被组策略限制、"
+                            "杀毒软件拦截未签名程序、8466 端口被占用。"))
+        return result
 
 
 # --------------------------------------------------------------------------- #
@@ -338,14 +737,15 @@ def _parse_facts(output: str) -> dict:
     return facts
 
 
-def precheck(client, prefer="elf"):
-    raw = _command(client, _facts_command(), timeout=90)
-    facts = _parse_facts(raw)
+def precheck(client, prefer="elf", facts=None):
+    """Linux 目标机安装预检（facts 可传入已采集的目标机事实，避免二次往返）。"""
+    if facts is None:
+        raw = _command(client, _facts_command(), timeout=90)
+        facts = _parse_facts(raw)
     if facts.get("UID") != "0":
         raise ValueError("单文件安装需要 root SSH 账号（当前 uid=%s）" % facts.get("UID"))
     if facts.get("OS") != "Linux":
-        raise ValueError("一键安装仅支持 Linux 目标机（当前 %s）；"
-                         "Windows 目标机请使用 Agent 手动安装包" % facts.get("OS"))
+        raise ValueError("Linux 一键安装仅支持 Linux 目标机（当前 %s）" % facts.get("OS"))
     if facts.get("SYSTEMD") != "yes" or facts.get("SYSTEMCTL") != "yes":
         raise ValueError("目标机没有运行中的 systemd，无法托管 Agent 服务；"
                          "请改用 SSH 通道备份（无需 Agent）")
@@ -362,6 +762,21 @@ def precheck(client, prefer="elf"):
     facts["mode"] = package["mode"]
     facts["package"] = package["metadata"]
     return package, facts
+
+
+def obsolete_files(mode: str = "elf"):
+    """安装成功后应清理的旧文件清单。
+
+    - ``python``（研发调试）：backup_agent.py / plugins.py 等就是**当前运行文件**，
+      只能清旧版遗留（agent_loader.py / agent_payload.enc）；
+    - ``elf``（正式下发）：**所有**源码安装遗留的 .py 与自更新状态都要清掉——
+      客户端不该有任何源码。现场 12-01 实测：从源码模式升级到二进制后，
+      ``/opt/aidbm-agent`` 仍留着 plugins.py / selfupdate.py / iso9660.py。
+    """
+    if mode == "python":
+        return tuple(f for f in LEGACY_FILES if f not in AGENT_SOURCE_FILES)
+    return tuple(dict.fromkeys(tuple(LEGACY_FILES) + tuple(AGENT_SOURCE_FILES)
+                               + (os.path.basename(STATE_FILE),)))
 
 
 def unit_text(port, mode="elf"):
@@ -470,12 +885,20 @@ def _local_listen(client, port):
 
 
 def deploy(client, hostname, port=8466, phase="install", platform_url="",
-           prefer="auto"):
+           prefer="elf"):
     if phase not in ("precheck", "stage", "install"):
         raise ValueError("phase 仅支持 precheck、stage、install")
     if not 1 <= port <= 65535:
         raise ValueError("Agent 端口需在 1..65535")
-    package, facts = precheck(client, prefer=prefer)
+    # 平台识别：Linux（systemd 托管）与 Windows（计划任务托管）走各自通道
+    target_os, facts = _detect_target_os(client)
+    if target_os == "windows":
+        return _deploy_windows(client, hostname, port, phase, platform_url, facts)
+    if target_os == "unknown":
+        raise ValueError(
+            "无法识别目标机平台：Linux 事实采集（uname 等）与 Windows PowerShell 探测均失败；"
+            "请确认纳管账号可登录且 SSH 通道正常")
+    package, facts = precheck(client, prefer=prefer, facts=facts)
     metadata = package["metadata"]
     result = {"ok": True, "phase": phase, "package": metadata,
               "mode": package["mode"], "mode_note": package.get("note", ""),
@@ -624,13 +1047,16 @@ def _install(client, hostname, port, stage, package, facts, result, owner,
             _write(client, STATE_FILE, state + "\n", 0o600)
         # 版本切换已提交，清理故障单独报告，避免删除旧文件后再回滚到旧启动器。
         warnings = []
-        obsolete = LEGACY_FILES
-        if mode == "python":
-            # Python 模式下 backup_agent.py 等就是当前运行文件，绝不能当遗留删掉
-            obsolete = tuple(f for f in LEGACY_FILES if f not in AGENT_SOURCE_FILES)
+        obsolete = obsolete_files(mode)
         for filename in obsolete:
             try:
                 _command(client, "rm -f -- /opt/aidbm-agent/" + filename)
+            except Exception as exc:
+                warnings.append(str(exc))
+        if mode != "python":
+            try:
+                # 源码模式运行过的字节码缓存目录也一并清掉
+                _command(client, "rm -rf -- /opt/aidbm-agent/__pycache__")
             except Exception as exc:
                 warnings.append(str(exc))
         try:

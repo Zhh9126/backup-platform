@@ -283,6 +283,7 @@
         <div class="plugin-card-foot">
           <div class="plugin-card-meta">
             <span class="plugin-meta-pill"><i class="bi bi-cpu"></i> ${esc((p.required_clients || []).slice(0,2).join(" / ") || "—")}</span>
+            ${p.server_provided ? `<span class="plugin-meta-pill" title="${esc(p.server_provided_note || "")}"><i class="bi bi-hdd-network"></i> 服务器自带</span>` : ""}
             ${p.download_url ? `<span class="plugin-meta-pill"><i class="bi bi-download"></i> 离线包</span>` : ""}
             ${p.package_manager_command ? `<span class="plugin-meta-pill"><i class="bi bi-box"></i> ${esc(p.package_manager || "")}</span>` : ""}
             ${p.os_supported_list && p.os_supported_list.length ? `<span class="plugin-meta-pill"><i class="bi bi-ubuntu"></i> ${esc(p.os_supported_list.join("/"))}</span>` : ""}
@@ -298,6 +299,10 @@
   function renderStatusBadge(p) {
     if (p.builtin) {
       return `<span class="plugin-badge plugin-badge-ok" title="${esc(p.builtin_note || "平台内置组件，随镜像分发，不可卸载")}"><i class="bi bi-box-seam-fill"></i> 内置</span>`;
+    }
+    if (p.server_provided) {
+      // 数据库服务端自带（rman/dmrman/sys_basebackup）：不安装也无需安装
+      return `<span class="plugin-badge plugin-badge-ok" title="${esc(p.server_provided_note || "随数据库软件安装在被管服务器上，平台经 SSH 直接调用，无需安装")}"><i class="bi bi-hdd-network-fill"></i> 服务器自带</span>`;
     }
     if (p.status === "installing") {
       return `<span class="plugin-badge plugin-badge-running"><span class="spinner-border spinner-border-sm"></span> 安装中</span>`;
@@ -327,6 +332,13 @@
         </button>
         <button class="btn btn-outline-success btn-sm disabled" title="${esc(p.builtin_note || "平台内置组件，随镜像分发，不可卸载")}">
           <i class="bi bi-box-seam-fill"></i> 内置
+        </button>`;
+    }
+    if (p.server_provided) {
+      // 服务器自带工具：没有"安装"这个动作，按钮只作说明，不再触发安装请求
+      return `
+        <button class="btn btn-outline-success btn-sm disabled" title="${esc(p.server_provided_note || "随数据库软件安装在被管服务器上，平台经 SSH 直接调用，无需安装")}">
+          <i class="bi bi-hdd-network-fill"></i> 免安装 · 服务器自带
         </button>`;
     }
     if (p.installed) {
@@ -397,6 +409,12 @@
       const r = await api("POST", `/api/plugins/${encodeURIComponent(pid)}/install`, hostBody());
       if (!r.ok) {
         toast(r.message || "安装失败", "danger");
+        return;
+      }
+      if (r.server_provided) {
+        // 服务器自带工具：后端直接返回免安装结论，不派发安装任务
+        toast(r.message || "该工具随数据库软件安装在被管服务器上，无需安装", "success");
+        await loadAll();
         return;
       }
       if (r.installed) {

@@ -6,16 +6,16 @@ Oracle 客户端前置条件（重要）：
 - 必须在运行环境安装 Oracle 客户端工具，并正确配置环境变量
   ORACLE_HOME（指向 Oracle 客户端/数据库软件安装目录），且将
   $ORACLE_HOME/bin 加入 PATH，否则无法探测到 expdp / impdp / exp / imp。
-- Data Pump（expdp / impdp）是“服务端”工具：导出的 DUMPFILE 与 LOGFILE
+- Data Pump（expdp / impdp）是"服务端"工具：导出的 DUMPFILE 与 LOGFILE
   实际生成在**数据库服务器**上，而非本机。因此需要：
     1) 在数据库服务端创建一个 DIRECTORY 对象（如 DATA_PUMP_DIR），例如：
          CREATE DIRECTORY DATA_PUMP_DIR AS '/u01/app/oracle/dpump';
     2) 对执行导出/导入的用户授予该目录的读写权限：
          GRANT READ, WRITE ON DIRECTORY DATA_PUMP_DIR TO <user>;
   expdp 命令中通过 DIRECTORY=DATA_PUMP_DIR 引用该服务端目录，
-  本机只记录“server-side:DATA_PUMP_DIR/xxx.dmp”形式的逻辑路径，
+  本机只记录"server-side:DATA_PUMP_DIR/xxx.dmp"形式的逻辑路径，
   无法直接计算文件大小与校验和（size=0, checksum=""）。
-- 传统 exp / imp 是“客户端”工具：导出/导入文件生成在**本机**，
+- 传统 exp / imp 是"客户端"工具：导出/导入文件生成在**本机**，
   可正常计算 size_bytes 与 sha256 校验和。exp 支持增量导出
   （INCTYPE=INCREMENTAL / INCTYPE=CUMULATIVE）。
 
@@ -2591,19 +2591,38 @@ class OracleEngine(BackupEngine):
             tool_name = "impdp"
         else:
             # 本机 exp 导出：使用传统 imp 恢复
+            #
+            # 零安装原则（2026-12-01 修复）：平台侧从不安装 Oracle 客户端，
+            # 所以只要任务能解析出 SSH 通道（数据库服务器），就必须把产物推回
+            # 服务器用自带的 impdp 导入——否则克隆/恢复在这类记录上必然报
+            # 「imp 客户端不可用」（现场克隆服务全部失败的根因之一）。
+            if os.path.exists(backup_path):
+                _ssh_host = None
+                try:
+                    from core import remote_dump as _rd
+                    _ssh_host = _rd.resolve_ssh_host(self.task)
+                except Exception as _e:  # noqa: BLE001
+                    self.logger.warning("[%s] 解析 SSH 主机失败: %s", self.task_name, _e)
+                if _ssh_host:
+                    self.logger.info(
+                        "[%s] 本地逻辑产物恢复：推回 %s 用服务器自带 impdp 导入（零安装）",
+                        self.task_name, _ssh_host.get("host_key"))
+                    return self._restore_logical_remote(backup_path, _ssh_host, kwargs)
+            if not os.path.exists(backup_path):
+                msg = (f"本地备份文件不存在，且未配置可用的 SSH 通道: {backup_path}。"
+                       "处置：① 给任务纳管数据库服务器的 SSH（平台零安装，用服务器自带 "
+                       "impdp 恢复）；② 或确认备份产物未被清理/迁移")
+                self.logger.error("[%s] %s", self.task_name, msg)
+                return BackupResult(success=False, status=BackupStatus.FAILED,
+                                    message=msg)
             if not self._client_available("imp"):
                 self.logger.error("[%s] imp 不可用，无法执行本地恢复", self.task_name)
                 return BackupResult(success=False, status=BackupStatus.FAILED,
-                                   message="imp 客户端不可用，无法执行本地恢复。"
-                                           "处置：① 把目标主机改成数据库服务器"
-                                           "（走 SSH，用服务器自带 impdp，平台零安装）；"
+                                   message="imp 客户端不可用，且任务未配置 SSH 通道，无法执行恢复。"
+                                           "处置：① 给任务纳管数据库服务器 SSH"
+                                           "（走服务器自带 impdp，平台零安装，推荐）；"
                                            "② 或在平台侧安装 Oracle Instant Client，"
                                            "并在任务「高级选项 → 工具路径」指定 bin 目录")
-            if not os.path.exists(backup_path):
-                msg = f"本地备份文件不存在: {backup_path}"
-                self.logger.error("[%s] %s", self.task_name, msg)
-                return BackupResult(success=False, status=BackupStatus.FAILED,
-                                     message=msg)
             cmd = [
                 "imp", conn,
                 "FILE=" + backup_path,

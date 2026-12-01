@@ -19,6 +19,7 @@ import json
 import logging
 import os
 import re
+import threading
 from datetime import datetime, timedelta
 from typing import Optional
 
@@ -33,6 +34,38 @@ from core.itsm import get_itsm_adapter
 _logger = db.get_logger("clone")
 
 # 克隆状态机
+# --------------------------------------------------------------------------- #
+# 克隆执行分步日志（现场"克隆失败但只有一句 imp 不可用，无法分析"）
+# --------------------------------------------------------------------------- #
+_STEP_LOCK = threading.Lock()
+_STEPS = {}          # request_id -> ["12:00:01 ...", ...]
+
+
+def record_step(request_id, message: str) -> str:
+    """记录一条克隆执行步骤（进程内环形缓冲，最多 60 条）。"""
+    try:
+        rid = int(request_id)
+    except (TypeError, ValueError):
+        return ""
+    line = "%s %s" % (db.now_iso()[11:19], str(message)[:300])
+    with _STEP_LOCK:
+        arr = _STEPS.setdefault(rid, [])
+        arr.append(line)
+        if len(arr) > 60:
+            del arr[:-60]
+    return line
+
+
+def drain_steps(request_id) -> list:
+    """取出并清空某请求的步骤链（失败时落到 note / 系统日志）。"""
+    try:
+        rid = int(request_id)
+    except (TypeError, ValueError):
+        return []
+    with _STEP_LOCK:
+        return list(_STEPS.pop(rid, []))
+
+
 STATUS_PENDING = "pending"
 STATUS_APPROVED = "approved"
 STATUS_REJECTED = "rejected"
@@ -239,9 +272,21 @@ class CloneService:
                 self.logger.error("[clone] 请求 %s 拉起失败: %s", request_id, exc)
                 cur = self.get_clone(request_id) or {}
                 note = (cur.get("note") or "").strip()
+                # 失败原因 + 已执行步骤一起落库与系统日志：
+                # 现场反馈"克隆失败只有一句 imp 不可用，没有日志无法分析"。
+                steps = drain_steps(request_id)
+                detail = "失败原因: %s" % str(exc)[:300]
+                if steps:
+                    detail += "\n执行步骤:\n" + "\n".join(steps[-10:])
+                try:
+                    db.add_log("ERROR", "clone",
+                               "克隆请求 %s 拉起失败: %s"
+                               % (request_id, str(exc)[:200]), detail=detail)
+                except Exception:
+                    pass
                 models.update_clone_request(request_id, {
                     "status": STATUS_FAILED,
-                    "note": (note + "\n" if note else "") + f"拉起失败: {exc}"[:480],
+                    "note": ((note + "\n" if note else "") + detail)[:2000],
                 })
 
         threading.Thread(target=_run, daemon=True,
@@ -294,9 +339,19 @@ class CloneService:
             self.logger.error("[clone] 请求 %s 拉起失败: %s", request_id, exc)
             cur = self.get_clone(request_id) or {}
             note = (cur.get("note") or "").strip()
+            steps = drain_steps(request_id)
+            detail = "失败原因: %s" % str(exc)[:300]
+            if steps:
+                detail += "\n执行步骤:\n" + "\n".join(steps[-10:])
+            try:
+                db.add_log("ERROR", "clone",
+                           "克隆请求 %s 拉起失败: %s"
+                           % (request_id, str(exc)[:200]), detail=detail)
+            except Exception:
+                pass
             models.update_clone_request(request_id, {
                 "status": STATUS_FAILED,
-                "note": (note + "\n" if note else "") + f"拉起失败: {exc}"[:480],
+                "note": ((note + "\n" if note else "") + detail)[:2000],
             })
             raise
         ttl = _default_ttl_days()
@@ -700,6 +755,15 @@ class CloneService:
         req = dict(req)
         req["note"] = user_note
         backup_path = rec.get("backup_path") or ""
+        # 分步日志：失败时把这条链落到 note 与系统日志，用户不必再猜
+        record_step(req["id"], "开始克隆：备份记录 #%s（%s，%s 模式）"
+                    % (rec.get("id"), db_type, clone_mode))
+        record_step(req["id"], "产物：%s（%s 字节）"
+                    % (backup_path or "-", rec.get("size_bytes") or 0))
+        record_step(req["id"], "目标：%s:%s（用户 %s）"
+                    % (req.get("target_host") or "127.0.0.1",
+                       req.get("target_port") or "-",
+                       req.get("target_user") or "-"))
 
         from core import clone_runtime
         if db_type in clone_runtime.KINDS:
@@ -934,6 +998,9 @@ class CloneService:
                     backup_path, instance_name,
                     mysql_host=target_host, mysql_port=port or 3306,
                     mysql_user=user, mysql_password=password)
+            record_step(req["id"], "调用引擎 %s → ok=%s，message=%s"
+                        % (engine_name, bool(res.get("ok")),
+                           str(res.get("message") or "")[:200]))
             if not res.get("ok"):
                 raise RuntimeError(f"真实克隆失败: {res.get('message')}")
 

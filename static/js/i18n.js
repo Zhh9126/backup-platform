@@ -6093,6 +6093,63 @@ window.I18N = (function () {
     "保留天数与份数至少填一个": "Set at least one of retention days or copies",
   });
 
+  // 插件市场：数据库服务端自带工具（rman / dmrman / sys_basebackup）
+  Object.assign(EN, {
+    "服务器自带": "Server-provided",
+    "免安装 · 服务器自带": "No install needed · server-provided",
+    "随数据库软件安装在被管服务器上，平台经 SSH 直接调用，无需安装": "Installed with the database software on the managed server; AIDBM calls it over SSH, so no install is needed",
+    "随达梦数据库服务端安装（DM_HOME/bin/dmrman），平台经 SSH 在数据库服务器上直接调用，无需在平台或服务器额外安装": "Ships with the Dameng database server (DM_HOME/bin/dmrman); AIDBM calls it over SSH on the DB server, no extra install on platform or server",
+    "随 Oracle 数据库服务端安装（$ORACLE_HOME/bin/rman），平台经 SSH 以 oracle 用户直接调用，无需在平台或服务器额外安装": "Ships with the Oracle database server ($ORACLE_HOME/bin/rman); AIDBM calls it over SSH as the oracle user, no extra install on platform or server",
+    "随金仓数据库服务端安装（Server/bin/sys_basebackup），平台经 SSH 在数据库服务器上直接调用，无需在平台或服务器额外安装": "Ships with the Kingbase database server (Server/bin/sys_basebackup); AIDBM calls it over SSH on the DB server, no extra install on platform or server",
+  });
+
+  // 仪表盘存储安全提示条（补此前遗漏的两条词条，保持 i18n 门禁常绿）
+  Object.assign(EN, {
+    "不再提示（目录或风险级别变化时会重新提示）": "Don't show again (re-prompted when the directory or risk level changes)",
+    "知道了": "Got it",
+  });
+
+  // 仪表盘安全提示：知道了=永久关闭，设置页可重新开启（2026-12-01）
+  Object.assign(EN, {
+    "永久不再提示（可在「设置 → 备份存储安全」重新开启）": "Never show again (re-enable in Settings → Backup Storage Safety)",
+    "重新开启仪表盘安全提示": "Re-enable dashboard safety notice",
+    "已永久关闭仪表盘安全提示": "Dashboard safety notice permanently dismissed",
+    "已重新开启：下次进入仪表盘会再次提示（若仍有风险）": "Re-enabled: the notice will appear again next time if the risk remains",
+    "已重新开启仪表盘安全提示": "Dashboard safety notice re-enabled",
+  });
+
+  // 存储管理菜单重构 + RAG知识库备份独立菜单（2026-12-01）
+  Object.assign(EN, {
+    "存储设备纳管": "Storage Onboarding",
+    "存储设备纳管：本地磁盘(DAS) / NFS·CIFS·SFTP 文件存储 / S3·MinIO 对象存储 / FTP / 磁带库 / 去重池。iSCSI·FC 先在主机侧挂载成目录，再按文件存储纳管。": "Storage onboarding: local disk (DAS) / NFS·CIFS·SFTP file storage / S3·MinIO object storage / FTP / tape library / dedup pool. For iSCSI·FC, mount it as a directory on the host first, then onboard it as file storage.",
+    "统一纳管常见备份落点：本地磁盘(DAS) · NFS/CIFS/SFTP 文件存储 · S3/MinIO 对象存储 · FTP/FTPS · 磁带库 · 去重池。": "Unified onboarding of common backup targets: local disk (DAS) · NFS/CIFS/SFTP file storage · S3/MinIO object storage · FTP/FTPS · tape library · dedup pool.",
+    "iSCSI / FC 光纤盘阵请在主机侧挂载成目录后按「文件存储」纳管（平台只读写挂载点，不接管块设备）。": "For iSCSI / FC arrays, mount them as a directory on the host and onboard as File Storage (the platform only reads/writes the mount point, it does not take over block devices).",
+    "对象存储": "Object storage",
+    "文件存储": "File storage",
+    "本地磁盘": "Local disk",
+    "磁带": "Tape",
+    "去重池": "Dedup pool",
+    "S3 / MinIO 等对象存储（含 S3 Object Lock 不可变）": "S3 / MinIO object storage (including S3 Object Lock immutability)",
+    "NFS / CIFS / SFTP 等文件协议（含主机侧挂载的 iSCSI、FC）": "NFS / CIFS / SFTP file protocols (including host-mounted iSCSI, FC)",
+    "平台本机磁盘": "Platform local disk",
+    "磁带库（D2T 归档）": "Tape library (D2T archive)",
+    "内容寻址去重池（FastCDC 分块 + 全局去重）": "Content-addressed dedup pool (FastCDC chunking + global dedup)",
+    "RAG知识库备份": "RAG Knowledge Base Backup",
+    "RAG知识库备份：向量索引 + 原始文档 + embedding 配置指纹，固化质量基线，恢复前拦截配置漂移，支持异机恢复": "RAG KB backup: vector index + source documents + embedding config fingerprint, quality baseline frozen, drift blocked before restore, cross-host restore supported",
+    "新建RAG知识库": "New RAG knowledge base",
+    "恢复目标主机（异机，留空=源主机）": "Restore target host (cross-host, empty = source host)",
+    "如 192.168.163.60（须已纳管 SSH 或已装 Agent）": "e.g. 192.168.163.60 (SSH managed or Agent installed)",
+    "异机说明": "Cross-host notes",
+    "目标机需具备同名向量库实例（Qdrant/Chroma）与相同 embedding 配置；严格版本校验开启时配置不一致会拒绝恢复。": "The target host needs the same vector DB instance (Qdrant/Chroma) and identical embedding config; with strict version check enabled, mismatched config is refused.",
+  });
+
+  // Agent 发布物：只有二进制；缺包提示只提示一次
+  Object.assign(EN, {
+    "平台暂无 Agent 二进制发布包（提示已忽略；状态变化时会重新提示）": "No Agent binary release package on this platform (notice dismissed; re-prompted when the state changes)",
+    "二进制单文件 ELF（目标机零依赖、零源码）": "Single-file ELF binary (zero dependency, zero source on the target host)",
+    "研发调试源码包（正式下发只用二进制）": "Dev-only source bundle (production delivery is binary only)",
+  });
+
   return {
     t: t,
     apply: apply,

@@ -209,6 +209,7 @@ def api_record_tables(record_id):
     if not rec:
         return jsonify({"error": "备份记录不存在"}), 404
     rows = object_catalog.list_objects(record_id)
+    scan_failed = None
     if not rows or (len(rows) == 1 and rows[0].get("obj_type") == "DATABASE"):
         db_type = rec.get("db_type")
         if not db_type:
@@ -216,10 +217,15 @@ def api_record_tables(record_id):
             db_type = t.get("db_type")
         try:
             object_catalog.scan(record_id, rec.get("backup_path"), db_type)
-        except Exception:
-            pass  # 扫描失败回落到现有清单/占位，不阻断向导
+        except Exception as exc:  # noqa: BLE001
+            # 扫描失败回落到现有清单，不阻断向导——但必须显式告知"这是缓存清单"
+            scan_failed = str(exc)[:200]
         rows = object_catalog.list_objects(record_id)
-    return jsonify(rows)
+    resp = jsonify(rows)
+    if scan_failed is not None:
+        resp.headers["X-Catalog-Scan-Failed"] = "1"
+        resp.headers["X-Catalog-Scan-Error"] = scan_failed[:120]
+    return resp
 
 
 @api_bp.route("/webhooks", methods=["GET", "POST"])

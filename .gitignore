@@ -17,7 +17,11 @@ instance/
 
 # 构建产物
 build/
-dist/
+dist/*
+# 例外：Agent 二进制发布包必须随仓库交付（镜像构建 / 离线交付直接取用，
+# 目标机不再落任何源码；其它架构在同架构构建机跑 scripts/build_agent.py 生成）
+!dist/agents/
+!dist/agents/**
 *.zip
 
 # 日志与崩溃转储
@@ -57,3 +61,4 @@ packages/
 data/
 matrix_report.json
 tests/.tmp_*/
+dist/

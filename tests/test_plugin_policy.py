@@ -5,8 +5,9 @@
 且**由用户按需选择是否使用**，对外交付形态是「装一个插件包」。
 
 锁定契约：
-1. 插件目录覆盖 DB / 文件 / 对象存储 / 虚拟机 / 通用五类，且每条都有真实可检测的
-   ``required_clients``（不造假：检测不到就是未安装）；
+1. 插件目录覆盖有外部依赖的备份类型（DB / 文件 / 虚拟机 / 通用），且每条都有
+   真实可检测的 ``required_clients``（不造假：检测不到就是未安装）；
+   对象存储走平台内置客户端，无"需外网下载"的插件候选。
 2. 任务级三态模式 auto / off / require：
    - off → 强制零安装通道；
    - auto → 有则用、无则回落；
@@ -22,9 +23,20 @@ def _mk_task(db_type="mysql", use_plugin=None):
 
 
 def test_catalog_covers_all_backup_categories():
+    """有外部依赖的备份类型必须都有插件条目。
+
+    对象存储**不在此列**（2026-12-01 下架 rclone）：对象存储备份/搬运由平台
+    内置客户端完成，不依赖任何外部二进制，因此 ``object`` 类目不再需要插件；
+    原来那条 rclone 在离线环境必然下载失败，属"点了就报错"的无效条目。
+    """
     rows = plugin_catalog.list_plugins()
     cats = {r.get("category") for r in rows}
-    assert {"file", "object", "vm", "common"} <= cats, cats
+    assert {"file", "vm", "common"} <= cats, cats
+    # 对象存储走平台内置客户端：候选插件只能是"系统自带/内置"（无需安装），
+    # 不得存在需要外网下载的第三方条目（rclone 已下架）。
+    os_cands = plugin_policy.candidates_for("object_storage")
+    assert all(p.get("server_provided") or p.get("builtin") for p in os_cands), os_cands
+    assert all(p.get("id") != "rclone" for p in os_cands), os_cands
     # 每个插件都必须声明可检测的客户端工具（诚实检测的前提）
     for r in rows:
         raw = plugin_catalog.load_all().get(r["id"]) or {}

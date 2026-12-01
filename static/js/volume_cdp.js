@@ -21,6 +21,11 @@
   }
 
   function statusCell(v) {
+    if (v.running && v.status === "error") {
+      /* 线程还在、但连续失败：状态必须如实显示异常，不能显示「持续捕获中」 */
+      return '<span class="badge badge-fail" title="' + esc(v.last_message || "") + '">' +
+        esc(T("捕获异常")) + '</span>';
+    }
     if (v.running) {
       return '<span class="badge badge-ok"><i class="bi bi-record-circle"></i> ' +
         esc(T("持续捕获中")) + '</span>';
@@ -28,6 +33,10 @@
     if (v.status === "running") {
       /* 台账写着 running 但本进程没有线程：进程重启后未恢复，需人工/自动拉起 */
       return '<span class="badge badge-warn">' + esc(T("未在运行")) + '</span>';
+    }
+    if (v.status === "error") {
+      return '<span class="badge badge-fail" title="' + esc(v.last_message || "") + '">' +
+        esc(T("捕获异常")) + '</span>';
     }
     return '<span class="badge badge-muted">' + esc(T("已停止")) + '</span>';
   }
@@ -102,6 +111,7 @@
     var src = (document.getElementById("vcdpSource") || {}).value || "";
     var host = (document.getElementById("vcdpHost") || {}).value || "";
     var mode = (document.getElementById("vcdpSnapshot") || {}).value || "auto";
+    var capMode = (document.getElementById("vcdpCaptureMode") || {}).value || "cdc";
     if (!src.trim()) {
       box.innerHTML = '<div class="alert alert-warning py-1 px-2 mb-0">请先填写卷路径</div>';
       return;
@@ -110,15 +120,22 @@
     var r = {};
     try {
       r = await api("POST", "/api/volume-cdp/preflight",
-        { host: host, source: src.trim(), snapshot_mode: mode }) || {};
+        { host: host, source: src.trim(), snapshot_mode: mode,
+          capture_mode: capMode }) || {};
     } catch (e) {
       box.innerHTML = '<div class="alert alert-danger py-1 px-2 mb-0">预检失败：' +
         esc(String((e && e.message) || e)) + "</div>";
       return;
     }
+    window.__vcdpPreflightBlocked = !!(r.blocked || !r.ok);
+    var btn = document.getElementById("vcdpSubmitBtn");
+    if (btn) btn.disabled = window.__vcdpPreflightBlocked;
     if (!r.ok) {
       box.innerHTML = '<div class="alert alert-danger py-1 px-2 mb-0">' +
-        esc(r.error || "预检失败：路径不存在或无法访问") + "</div>";
+        esc(r.error || r.blocking_reason || r.plan ||
+            "预检不通过：该捕获模式在当前卷上不可用") +
+        (r.blocked ? '<div class="mt-1">把「捕获模式」改为「周期快照（CDC）」后重新预检即可。</div>' : "") +
+        "</div>";
       return;
     }
     var p = r.probe || {};
@@ -151,6 +168,10 @@
 
   /** 捕获模式联动：IO 级把周期下限降到 1s，并说明依赖 */
   window.vcdpOnModeChange = function () {
+    // 换模式即清掉上一次预检的阻断结论，避免按钮一直灰着
+    window.__vcdpPreflightBlocked = false;
+    var sbtn = document.getElementById("vcdpSubmitBtn");
+    if (sbtn) sbtn.disabled = false;
     var mode = (document.getElementById("vcdpCaptureMode") || {}).value || "cdc";
     var iv = document.getElementById("vcdpInterval");
     var hint = document.getElementById("vcdpIntervalHint");
@@ -187,6 +208,11 @@
       body.interval_sec = Math.max(1, Number(body.interval_sec) || 1);
     }
     if (!body.source) { window.BKP.toast(T("请填写卷路径"), "danger"); return; }
+    if (window.__vcdpPreflightBlocked) {
+      window.BKP.toast(T("预检未通过：当前捕获模式在该卷上不可用，请改「周期快照（CDC）」后重新预检"),
+                       "danger");
+      return;
+    }
     try {
       var r = await api("POST", "/api/volume-cdp", body);
       var vol = (r && r.volume) || {};

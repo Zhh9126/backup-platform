@@ -108,6 +108,11 @@ COPY drivers/ ./drivers/
 COPY tools/xtrabackup_libs/ /opt/xtrabackup_libs/
 COPY skills/ ./skills/
 COPY tools/ ./tools/
+# Agent 二进制发布包（dist/agents/linux-<arch>/）：Agent 只以二进制下发，
+# 目标机零源码落盘。镜像不带 agent/ 源码目录——因此 /api/v1/agents/manifest
+# 不再依赖源码，缺包时返回结构化提示而不是 500。
+COPY dist/ ./dist/
+RUN chmod -R 0755 /app/dist/agents 2>/dev/null || true
 # 工具链入 PATH：mongodump/restore 与 redis-cli 随镜像烘焙，运行时零安装。
 # 注意 tools/redis-cli 由 git 落地时默认无 +x（克隆后 apt/git 不保留位），
 # 必须显式 chmod，否则容器内直接 Permission denied。

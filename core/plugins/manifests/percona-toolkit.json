@@ -4,9 +4,21 @@
   "version": "3.5.7",
   "category": "mysql",
   "description": "Percona Toolkit：业界领先的 MySQL/MariaDB 命令行工具集（pt-online-schema-change、pt-table-checksum 等），常用于一致性校验与备份校验。",
-  "required_clients": ["pt-online-schema-change", "pt-table-checksum", "pt-mysql-summary"],
-  "supports": ["mysql", "mariadb"],
-  "tags": ["工具集", "Percona", "MySQL", "校验"],
+  "required_clients": [
+    "pt-online-schema-change",
+    "pt-table-checksum",
+    "pt-mysql-summary"
+  ],
+  "supports": [
+    "mysql",
+    "mariadb"
+  ],
+  "tags": [
+    "工具集",
+    "Percona",
+    "MySQL",
+    "校验"
+  ],
   "icon": "bi-tools",
   "homepage": "https://www.percona.com/database-tools/percona-toolkit",
   "offline_first": true,
@@ -15,19 +27,35 @@
       "fallback": {
         "url": "https://downloads.percona.com/downloads/percona-toolkit/3.5.7/binary/tarball/percona-toolkit-3.5.7_x86_64.tar.gz",
         "extract_dir": "/opt/percona-toolkit",
-        "binaries": ["bin/pt-online-schema-change", "bin/pt-table-checksum", "bin/pt-mysql-summary"]
+        "binaries": [
+          "bin/pt-online-schema-change",
+          "bin/pt-table-checksum",
+          "bin/pt-mysql-summary"
+        ]
       },
       "package_managers": {
         "apt": {
           "command": "DEBIAN_FRONTEND=noninteractive apt-get install -y percona-toolkit",
-          "binaries": ["pt-online-schema-change", "pt-table-checksum", "pt-mysql-summary"]
+          "binaries": [
+            "pt-online-schema-change",
+            "pt-table-checksum",
+            "pt-mysql-summary"
+          ]
         },
         "yum": {
           "command": "yum install -y percona-toolkit",
-          "binaries": ["pt-online-schema-change", "pt-table-checksum", "pt-mysql-summary"]
+          "binaries": [
+            "pt-online-schema-change",
+            "pt-table-checksum",
+            "pt-mysql-summary"
+          ]
         }
       }
     }
   },
-  "verify_after_install": ["pt-mysql-summary --help"]
+  "verify_after_install": [
+    "pt-mysql-summary --help"
+  ],
+  "hidden": true,
+  "hidden_note": "已下架：平台已内置等价的在线校验与主键分块对比能力（数据对比），不依赖 Percona Toolkit。"
 }

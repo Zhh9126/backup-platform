@@ -4,6 +4,8 @@
   "version": "DM8",
   "category": "dameng",
   "description": "达梦数据库物理备份还原工具（dmrman），支持全量/增量与归档恢复。",
+  "server_provided": true,
+  "server_provided_note": "随达梦数据库服务端安装（DM_HOME/bin/dmrman），平台经 SSH 在数据库服务器上直接调用，无需在平台或服务器额外安装",
   "required_clients": [
     "dmrman"
   ],

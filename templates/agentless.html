@@ -595,13 +595,26 @@
       "</tbody></table></div>";
   }
 
+  // 发布包缺失提示「只提示一次」的记忆键：按缺失原因记住（原因变化会重新提示）
+  const PKG_ACK_KEY = "aidbm_agent_pkg_ack_v1";
+  window.dismissAgentPkgNotice = function () {
+    const box = document.getElementById("agentPackageInfo");
+    if (box) {
+      box.innerHTML = '<span class="text-muted small">平台暂无 Agent 二进制发布包' +
+        '（提示已忽略；状态变化时会重新提示）</span>';
+    }
+    try { localStorage.setItem(PKG_ACK_KEY, window.__agentPkgReason || ""); } catch (e) { /* 隐私模式忽略 */ }
+  };
+
   function agentGuidance(msg) {
     if (/refused|Errno 111|连接失败|timed out/i.test(String(msg))) {
-      return "目标机 Agent 端口未监听：执行器服务可能未启动或启动失败。" +
-        "请在目标机执行 systemctl status aidbm-agent 查看原因，" +
-        "或在右侧「安装并启动」重推单文件执行器。";
+      return "目标机执行器端口未监听：Agent 服务可能未启动或启动失败。" +
+        "Linux 请执行 systemctl status aidbm-agent；" +
+        "Windows 请查看 C:\\ProgramData\\aidbm-agent\\agent.out.log 与计划任务 'AIDBM Agent'，" +
+        "或在右侧「安装并启动」重推执行器。";
     }
-    return String(msg || "");
+    // 未命中已知模式时返回空：避免把同一条错误原文再打印一遍（现场反馈「提示显示两次」）
+    return "";
   }
 
   window.probeAgent = async function (id) {
@@ -635,7 +648,8 @@
         { host_id: parseInt(hostId, 10), phase: phase,
           agent_port: parseInt(document.getElementById("ai_port").value || "8466", 10) });
       const ins = r.install || {}, pr = r.probe || {};
-      const modeText = r.mode === "python" ? "统一发布物（源码包）" : "兜底单文件 ELF";
+      const modeText = r.mode === "python"
+        ? "研发调试源码包（正式下发只用二进制）" : "二进制单文件 ELF（目标机零依赖、零源码）";
       if (r.ok) {
         const phaseText = { precheck: "预检通过，可暂存或安装。",
                             stage: "暂存完成，可在维护窗口安装。", install: "安装成功，探活在线。" };
@@ -662,14 +676,18 @@
         if (r.error) html += '<div>' + esc(r.error) + '</div>';
         if (r.rolled_back) html += '<div class="text-muted">' + esc(r.rolled_back) + '</div>';
         const hint = r.hint || (r.details && r.details.hint) || "";
-        if (hint) html += '<div class="mt-1">' + esc(hint) + '</div>';
+        // 与错误原文重复/包含的提示只显示一次（现场反馈：同一条文案出现两遍）
+        const dupHint = hint && r.error &&
+          (hint === r.error || r.error.indexOf(hint) >= 0 || hint.indexOf(r.error) >= 0);
+        if (hint && !dupHint) html += '<div class="mt-1">' + esc(hint) + '</div>';
         if (pr.local_listen === true) html +=
           '<div class="mt-1 text-warning">目标机本地端口已监听 —— 问题在网络/防火墙（平台 → 目标机方向）</div>';
         if (pr.local_listen === false) html +=
           '<div class="mt-1 text-warning">目标机本地端口未监听 —— 问题在服务启动本身（看下面的 journalctl）</div>';
         if (r.retained) html +=
-          '<div class="mt-1 text-muted">已保留安装现场：可在目标机执行 systemctl status aidbm-agent 查看；' +
-          '诊断文件 ' + esc(r.diagnostics_path || "/var/log/aidbm-agent-install.log") + '</div>';
+          '<div class="mt-1 text-muted">已保留安装现场：Linux 可执行 systemctl status aidbm-agent；' +
+          'Windows 请查看 C:\\ProgramData\\aidbm-agent\\agent.out.log；诊断文件 ' +
+          esc(r.diagnostics_path || "/var/log/aidbm-agent-install.log") + '</div>';
         if (ins.diagnostics) html += '<details class="mt-2" open>' +
           '<summary class="small">查看远端服务日志（journalctl / 端口 / SELinux）</summary>' +
           '<pre class="small mt-1 p-2 bg-light border rounded" style="max-height:280px;overflow:auto;white-space:pre-wrap">' +
@@ -678,8 +696,9 @@
       }
     } catch (e) {
       const m = String(e.message || e);
+      const tip = agentGuidance(m);
       box.innerHTML = '<span class="text-danger">安装失败：</span>' + esc(m) +
-        '<div class="mt-1 text-muted">' + esc(agentGuidance(m)) + '</div>';
+        (tip ? '<div class="mt-1 text-muted">' + esc(tip) + '</div>' : '');
     }
     document.querySelectorAll("[data-agent-deploy]").forEach(el => el.disabled = false);
     await window.loadAgents();
@@ -709,13 +728,35 @@
     } catch (e) { /* 未配置时不影响其他功能 */ }
     try {
       const packages = await api("GET", "/api/v1/agents/packages");
-      const element = document.getElementById("agentPackageInfo");      if (element) element.innerHTML = (packages.packages || []).map(p =>
-        '<div>' + esc(p.version) + ' · ' + esc(p.arch) + ' · ' +
-        (p.mode === "python" ? "统一发布物（一个包通吃所有架构与系统）" : "兜底单文件 ELF（构建时快照）") + ' · ' +
-        '<a href="/api/v1/agents/package?arch=' +
-        encodeURIComponent(p.mode === "python" ? "source" : p.arch) + '">下载</a>' +
-        '<div class="text-muted text-break">SHA256 ' + esc(p.sha256) + '</div></div>'
-      ).join("") || "暂无发布包：请确认平台 agent/ 源码目录存在，或运行 scripts/build_agent.py 构建 ELF 包。";
+      const element = document.getElementById("agentPackageInfo");
+      if (element) {
+        const list = packages.packages || [];
+        if (list.length) {
+          element.innerHTML = list.map(p =>
+            '<div>' + esc(p.version) + ' · ' + esc(p.arch) + ' · 二进制单文件 · ' +
+            '<a href="/api/v1/agents/package?arch=' + encodeURIComponent(p.arch) +
+            '">下载</a>' +
+            '<div class="text-muted text-break">SHA256 ' + esc(p.sha256) + '</div></div>'
+          ).join("");
+        } else {
+          // 只提示一次：点「知道了」后按原因记住，除非发布包状态变化否则不再出现
+          // （现场反馈：缺包提示每次进页面/每次操作都刷一遍）。
+          const reason = packages.reason ||
+            "请在同架构 Linux 构建机运行 scripts/build_agent.py 后重启平台；官方镜像已内置 x86_64 包。";
+          window.__agentPkgReason = reason;
+          let acked = false;
+          try { acked = localStorage.getItem(PKG_ACK_KEY) === reason; } catch (e) { acked = false; }
+          if (acked) {
+            element.innerHTML = '<span class="text-muted small">平台暂无 Agent 二进制发布包' +
+              '（提示已忽略；状态变化时会重新提示）</span>';
+          } else {
+            element.innerHTML = '<span class="text-warning">平台暂无 Agent 二进制发布包。</span>' +
+              '<div class="text-muted mt-1">' + esc(reason) + '</div>' +
+              '<button type="button" class="btn btn-sm btn-outline-secondary mt-1" ' +
+              'onclick="dismissAgentPkgNotice()">知道了</button>';
+          }
+        }
+      }
     } catch (e) {
       document.getElementById("agentPackageInfo").textContent = "发布包读取失败：" + e.message;
     }

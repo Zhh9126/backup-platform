@@ -55,15 +55,8 @@
     background:linear-gradient(90deg,transparent,rgba(47,230,255,.42) 16%,
       rgba(139,123,255,.38) 50%,rgba(47,230,255,.42) 84%,transparent);
     box-shadow:0 0 20px rgba(47,230,255,.22)}
+  /* 头部左栏留空（品牌块已按用户口径移除，保留栅格占位让标题居中） */
   .head-left{display:flex;align-items:center;gap:12px;min-width:0}
-  .brand{width:42px;height:42px;flex:0 0 auto;display:flex;align-items:center;justify-content:center;
-    font-size:12.5px;font-weight:800;letter-spacing:.6px;color:#05141F;
-    background:linear-gradient(140deg,#A8F6FF,#2FE6FF 52%,#4C7DFF);
-    clip-path:polygon(22% 0,100% 0,100% 78%,78% 100%,0 100%,0 22%);
-    box-shadow:0 8px 22px rgba(47,230,255,.30)}
-  .hl-txt{display:flex;flex-direction:column;gap:3px;min-width:0}
-  .hl-txt b{font-size:14px;letter-spacing:2.4px;color:#CFE9FF;font-weight:700}
-  .hl-txt span{font-size:10.5px;letter-spacing:2.2px;color:#4E6C89}
 
   .title-wrap{justify-self:center;text-align:center;position:relative;padding:0 74px}
   .kicker{font-size:10.5px;letter-spacing:4.2px;color:#5C88AE;text-transform:uppercase}
@@ -210,10 +203,20 @@
     font-variant-numeric:tabular-nums;color:#EAF9FF;text-shadow:0 0 18px rgba(47,230,255,.35)}
   .rt-sum .s span{font-size:11px;color:var(--mute);letter-spacing:.6px}
 
-  .list{display:flex;flex-direction:column;gap:7px;flex:1;min-height:0;overflow:hidden}
+  /* 列表改为"固定行高 + 可滚动"（2026-12-01 现场：行数多时被 flex 压扁看不清） */
+  .list{display:flex;flex-direction:column;gap:7px;flex:1;min-height:0;
+    overflow-y:auto;overflow-x:hidden;padding-right:6px;
+    scrollbar-width:thin;scrollbar-color:rgba(47,230,255,.42) transparent;
+    overscroll-behavior:contain}
+  .list::-webkit-scrollbar{width:6px}
+  .list::-webkit-scrollbar-track{background:rgba(120,180,225,.08)}
+  .list::-webkit-scrollbar-thumb{border-radius:3px;
+    background:linear-gradient(180deg,rgba(47,230,255,.55),rgba(139,123,255,.45))}
   .list-row{position:relative;display:flex;align-items:center;gap:10px;font-size:12.5px;
     padding:0 12px;background:rgba(120,180,225,.05);border:1px solid transparent;
-    flex:1 1 0;min-height:0;max-height:50px;overflow:hidden}
+    flex:0 0 auto;height:36px;min-height:36px;max-height:none;overflow:hidden;
+    transition:background .18s ease,border-color .18s ease}
+  .list-row:hover{background:rgba(47,230,255,.10);border-color:rgba(47,230,255,.22)}
   .list-row::before{content:"";position:absolute;left:0;top:9px;bottom:9px;width:2px;
     background:rgba(47,230,255,.5);box-shadow:0 0 10px rgba(47,230,255,.5)}
   .list-row.risk::before{background:var(--red);box-shadow:0 0 10px rgba(255,107,107,.6)}
@@ -278,8 +281,9 @@
     background:var(--cyan);box-shadow:0 0 10px var(--cyan);
     animation:pulse 1.8s ease-in-out infinite}
   .ticker-track{flex:1;overflow:hidden;white-space:nowrap}
-  .ticker-inner{display:inline-block;padding-left:100%;animation:scrollLeft 38s linear infinite;
-    font-size:12.5px;color:#A6C0D6}
+  /* 跑马灯放慢：38s → 90s（现场反馈"划得太快看不清"，约 2.4 倍时长） */
+  .ticker-inner{display:inline-block;padding-left:100%;animation:scrollLeft 90s linear infinite;
+    font-size:12.5px;color:#A6C0D6;will-change:transform}
   .ticker-inner span{margin-right:44px}
   .ticker-inner b{color:#EAF9FF}
   @keyframes scrollLeft{0%{transform:translateX(0)}100%{transform:translateX(-100%)}}
@@ -689,10 +693,7 @@
 
 <div id="viewport">
   <div class="head">
-    <div class="head-left">
-      <div class="brand">DB</div>
-      <div class="hl-txt"><b>AIDBM</b><span>AI-NATIVE BACKUP &amp; DR</span></div>
-    </div>
+    <div class="head-left"><!-- 大屏不展示品牌块（标题已在中央，2026-12-01 用户口径） --></div>
     <div class="title-wrap">
       <div class="kicker">DATA PROTECTION · COMMAND CENTER</div>
       <div class="title">数据保护指挥中心</div>
@@ -1068,6 +1069,34 @@
     return String(s);
   }
 
+  /* 列表自动滚动（内容超出可视区时缓慢下移，到底停 1.4s 回到顶部；
+     鼠标悬停暂停，便于现场看清某一行） */
+  function autoScroll(el, speedPx, intervalMs) {
+    if (!el) return;
+    if (el._asTimer) { clearInterval(el._asTimer); el._asTimer = null; }
+    if (el._asResume) { clearTimeout(el._asResume); el._asResume = null; }
+    el.scrollTop = 0;
+    var step = speedPx || 1, every = intervalMs || 110;
+    var tick = function () {
+      if (el._asPaused) return;
+      if (el.scrollHeight - el.clientHeight < 4) return;   // 不需要滚动
+      el.scrollTop += step;
+      if (el.scrollTop + el.clientHeight >= el.scrollHeight - 1) {
+        clearInterval(el._asTimer); el._asTimer = null;
+        el._asResume = setTimeout(function () {
+          el.scrollTop = 0;
+          el._asTimer = setInterval(tick, every);
+        }, 1400);
+      }
+    };
+    if (!el._asBound) {
+      el._asBound = true;
+      el.addEventListener("mouseenter", function () { el._asPaused = true; });
+      el.addEventListener("mouseleave", function () { el._asPaused = false; });
+    }
+    el._asTimer = setInterval(tick, every);
+  }
+
   function drawRt(rt, dr) {
     rt = rt || {}; dr = dr || {};
     var items = rt.items || [], links = dr.links || [];
@@ -1107,6 +1136,8 @@
         '<span class="meta">' + esc(site) + "</span></div>");
     });
     $("rtList").innerHTML = rows.join("") || '<div class="empty">暂无实时保护任务</div>';
+    // 行数多时自动缓慢滚动（原来是 flex 压扁，现场看不清）
+    autoScroll($("rtList"), 1, 120);
     $("rtTag").textContent = "实时 " + items.length + " · 容灾 " + links.length;
   }
 
@@ -1340,12 +1371,13 @@
     var rows = (list || []).slice(0, 9);
     var tag = $("failJobTag");
     if (tag) {
-      tag.textContent = rows.length ? ("最近 " + rows.length + " 条") : "无失败";
+      // 只列「最近一次执行仍失败」的作业：下次跑成功了自动消失
+      tag.textContent = rows.length ? ("未恢复 " + rows.length + " 条") : "无失败";
       tag.style.color = rows.length ? "#FF9A9A" : "#38E8A8";
     }
     if (!rows.length) {
       tb.innerHTML = '<tr><td colspan="5"><div class="hv-empty ok">' +
-        '暂无失败作业 · 全部备份成功</div></td></tr>';
+        '暂无未恢复的失败作业 · 全部备份成功</div></td></tr>';
       return;
     }
     tb.innerHTML = rows.map(function (r) {

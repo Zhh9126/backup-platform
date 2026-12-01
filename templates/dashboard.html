@@ -239,11 +239,16 @@
   .metric-hint { font-size: 12px; color: var(--text-secondary); margin-bottom: 8px; }
 </style>
 
-<!-- 备份落点安全横幅（容器未挂卷 / 程序目录内 → 容器重建即丢备份） -->
+<!-- 备份落点安全横幅（容器未挂卷 / 程序目录内 → 容器重建即丢备份）
+     口径（2026-12-01）：只提示一次——点「知道了」后按 严重级别+目录 记住，
+     除非目录/级别变化否则不再出现（设置页仍可随时查看评估结果）。 -->
 <div id="storageSafetyBanner" class="alert alert-danger d-none align-items-center mb-3" role="alert">
   <i class="bi bi-shield-exclamation me-2"></i>
   <div class="flex-grow-1"><span id="storageSafetyText"></span></div>
   <a class="btn btn-sm btn-danger ms-2" href="/settings#storageSafetyCard">立即处理</a>
+  <button type="button" class="btn btn-sm btn-outline-secondary ms-2"
+          title="永久不再提示（可在「设置 → 备份存储安全」重新开启）"
+          onclick="dismissStorageSafetyBanner()">知道了</button>
 </div>
 
 <div class="toolbar">

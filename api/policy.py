@@ -46,12 +46,19 @@ def _normalize_policy_payload(data: dict) -> None:
         except Exception:
             bs = {}
     bs = dict(bs or {})
-    for k in ("schedule", "type", "cron_expr", "interval_minutes", "enabled",
+    # 2026-12-02 真机缺陷：`enabled` 在两层都有含义 ——
+    #   顶层 data["enabled"]          = 策略是否启用（列表「状态」列）
+    #   data["backup_strategy"]["enabled"] = 该调度是否下发到任务
+    # 旧实现把顶层 enabled 也一并搬进 backup_strategy，结果「启用策略」永远
+    # 存不进策略表：勾上保存后状态仍是「已停用」，再打开弹窗又是未勾选。
+    for k in ("schedule", "type", "cron_expr", "interval_minutes",
               "full_mode", "full_type", "full_days", "full_time", "full_cron_expr",
               "incremental_type", "incremental_cron_expr",
               "incremental_interval_minutes", "backup_mode", "parallel"):
         if k in data and data[k] is not None:
             bs[k] = data.pop(k)
+    if bs and "enabled" not in bs:
+        bs["enabled"] = True          # 调度默认下发；策略级开关由顶层 enabled 决定
     if bs:
         try:
             from core import policy_schedule as _ps

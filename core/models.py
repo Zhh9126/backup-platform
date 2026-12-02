@@ -1686,7 +1686,10 @@ def update_clone_request(request_id: int, data: dict) -> None:
     allow = {"status", "itsm_ticket_id", "approved_by", "expires_at",
              "vdb_instance_id", "note", "target_host", "target_password",
              "databases", "data_size_bytes", "data_tables", "data_rows",
-             "data_measured_at", "data_note"}
+             "data_measured_at", "data_note",
+             # 直连克隆：即时快照完成后回填来源记录（漏了会被白名单静默丢弃，
+             # 表现为「开始克隆：备份记录 None、产物 -」，用户看不出原因）
+             "source_record_id"}
     updates = {k: v for k, v in data.items() if k in allow}
     if not updates:
         return

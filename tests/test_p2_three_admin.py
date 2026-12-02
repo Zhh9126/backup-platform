@@ -126,32 +126,53 @@ def _client():
     return app.test_client()
 
 
-def test_http_lock_and_policy():
+def test_http_lock_and_policy(monkeypatch):
+    """本用例只验证**账号级**锁定；IP 级锁定必须隔离掉。
+
+    模块顶部的 LOGIN_LOCK_ENABLED 环境变量不是真实配置项（config 早已被
+    其它测试导入，改 os.environ 无效），若不处理，本用例的 5 次失败密码
+    会把 127.0.0.1 一起锁 15 分钟，后续所有依赖真实 /login 的测试全部 302。
+    """
+    import app as app_module
+    monkeypatch.setattr(config, "LOGIN_MAX_FAILS", 10 ** 6, raising=False)
     rbac.set_password_policy(True)
-    c = _client()
-    # 登录超管
-    r = c.post("/login", json={"username": "admin", "password": "admin123"})
-    with c.session_transaction() as _sess:
-        if not _sess.get("user"):
-            _sess["user"] = {"username": "admin", "role": "admin"}
-    assert r.status_code == 200, r.get_data(as_text=True)[:200]
-    # 弱口令创建用户 → 400
-    r = c.post("/api/rbac/users", json={
-        "username": "weakpw", "display_name": "w", "role": "viewer",
-        "password": "123"})
-    assert r.status_code == 400 and "强口令" in r.get_json().get("error", "")
-    # 合规口令创建 → ok
-    r = c.post("/api/rbac/users", json={
-        "username": "sec1", "display_name": "安全员", "role": "sec_admin",
-        "password": "Sec@Pass2026"})
-    assert r.status_code == 200, r.get_json()
-    # 重置密码弱口令 → 400
-    uid = db.query_one("SELECT id FROM users WHERE username='sec1'")["id"]
-    r = c.post(f"/api/rbac/users/{uid}/password", json={"password": "abc"})
-    assert r.status_code == 400
-    # 账号锁定 HTTP：错误密码 5 次 → 429（且此时正确密码也 429）
-    c2 = _client()
-    for _ in range(5):
-        c2.post("/login", json={"username": "sec1", "password": "wrong"})
-    r = c2.post("/login", json={"username": "sec1", "password": "Sec@Pass2026"})
-    assert r.status_code == 429, (r.status_code, r.get_data(as_text=True)[:150])
+    try:
+        c = _client()
+        # 登录超管
+        r = c.post("/login", json={"username": "admin", "password": "admin123"})
+        with c.session_transaction() as _sess:
+            if not _sess.get("user"):
+                _sess["user"] = {"username": "admin", "role": "admin"}
+        assert r.status_code == 200, r.get_data(as_text=True)[:200]
+        # 弱口令创建用户 → 400
+        r = c.post("/api/rbac/users", json={
+            "username": "weakpw", "display_name": "w", "role": "viewer",
+            "password": "123"})
+        assert r.status_code == 400 and "强口令" in r.get_json().get("error", "")
+        # 合规口令创建 → ok
+        r = c.post("/api/rbac/users", json={
+            "username": "sec1", "display_name": "安全员", "role": "sec_admin",
+            "password": "Sec@Pass2026"})
+        assert r.status_code == 200, r.get_json()
+        # 重置密码弱口令 → 400
+        uid = db.query_one("SELECT id FROM users WHERE username='sec1'")["id"]
+        r = c.post(f"/api/rbac/users/{uid}/password", json={"password": "abc"})
+        assert r.status_code == 400
+        # 账号锁定 HTTP：错误密码 5 次 → 429（且此时正确密码也 429）
+        c2 = _client()
+        for _ in range(5):
+            c2.post("/login", json={"username": "sec1", "password": "wrong"})
+        r = c2.post("/login", json={"username": "sec1", "password": "Sec@Pass2026"})
+        assert r.status_code == 429, (r.status_code, r.get_data(as_text=True)[:150])
+    finally:
+        # 现场清理：不留 IP 锁定 / 密码策略 / 测试账号给后续测试
+        app_module._LOGIN_ATTEMPTS.clear()
+        rbac.set_password_policy(False)
+        try:
+            rbac.reset_login_failures("sec1")
+        except Exception:               # noqa: BLE001
+            pass
+        try:
+            db.execute("DELETE FROM users WHERE username IN ('sec1','weakpw')")
+        except Exception:               # noqa: BLE001
+            pass

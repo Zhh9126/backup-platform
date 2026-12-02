@@ -25,9 +25,13 @@ embedding 配置指纹**，并提供：
 零安装/离线：纯 Python 标准库 + core.db，向量库探测走各引擎既有 HTTP/SSH 通道。
 不依赖收费 AI 助手模块。
 """
+import base64
 import hashlib
 import json
+import shlex
 import time
+import urllib.error
+import urllib.request
 from typing import Optional
 
 import core.db as db
@@ -53,6 +57,8 @@ KB_TABLE = """CREATE TABLE IF NOT EXISTS rag_knowledge_bases (
     -- 异机恢复目标（2026-12-01）：留空=恢复到源主机
     target_host TEXT DEFAULT '',
     target_port INTEGER DEFAULT 0,
+    -- 目录型向量库（Chroma 等）在目标机上的数据目录（2026-12-02）
+    target_path TEXT DEFAULT '',
     created_at TEXT,
     updated_at TEXT
 )"""
@@ -66,6 +72,63 @@ FINGERPRINT_FIELDS = (
 NON_FINGERPRINT_FIELDS = ("name", "vector_task_id", "doc_task_id", "top_k",
                           "strict_version", "enabled", "remark", "baseline",
                           "last_verify")
+
+
+# ---------------- 向量库注册表（2026-12-02：不再硬编码 Qdrant/Chroma） ----------------
+# meta=True  能通过公开 API 真实读取 collection/索引元数据（不伪造）；
+# meta=False 只有快照级能力或需要数据库通道，界面如实标注。
+VECTOR_ENGINES = {
+    "qdrant": {
+        "label": "Qdrant", "default_port": 6333, "kind": "http",
+        "meta": True, "path_based": False, "probe_path": "/collections",
+        "doc": "REST /collections 真实读取 collection（points_count / 维度 / 距离）",
+    },
+    "milvus": {
+        "label": "Milvus", "default_port": 19530, "kind": "http",
+        "meta": True, "path_based": False,
+        "probe_path": "/v2/vectordb/collections/list",
+        "doc": "REST v2 collections/list（Milvus 2.4+ 需开启 RESTful 服务）",
+    },
+    "weaviate": {
+        "label": "Weaviate", "default_port": 8080, "kind": "http",
+        "meta": True, "path_based": False, "probe_path": "/v1/schema",
+        "doc": "REST /v1/schema 读取 class 与向量化配置",
+    },
+    "elasticsearch": {
+        "label": "Elasticsearch（dense_vector）", "default_port": 9200,
+        "kind": "http", "meta": True, "path_based": False,
+        "probe_path": "/_cat/indices?format=json&h=index,docs.count,store.size",
+        "doc": "索引清单真实读取；dense_vector 字段需逐索引 mapping 检查",
+    },
+    "chroma": {
+        "label": "Chroma", "default_port": 8000, "kind": "dir",
+        "meta": False, "path_based": True, "probe_path": "",
+        "doc": "目录级快照（sqlite + 段文件），无元数据 API；按目录与 sqlite 完整性核对",
+    },
+    "pgvector": {
+        "label": "PostgreSQL + pgvector", "default_port": 5432, "kind": "sql",
+        "meta": False, "path_based": False, "probe_path": "",
+        "doc": "复用 PostgreSQL 备份任务；向量列/维度需在库内 SQL 核对（本页不直连）",
+    },
+}
+
+
+def engine_of(db_type) -> dict:
+    """库型 → 注册表条目（未注册的库型如实标记 supported=False）。"""
+    key = str(db_type or "").strip().lower()
+    info = VECTOR_ENGINES.get(key)
+    if not info:
+        return {"db_type": key, "label": key or "未知库型", "supported": False,
+                "meta": False, "path_based": False, "kind": "",
+                "default_port": 0, "doc": "未注册的库型：仅记录任务配置，不做元数据探测"}
+    out = dict(info)
+    out.update({"db_type": key, "supported": True})
+    return out
+
+
+def list_engines() -> list:
+    """前端下拉用：受支持的向量库清单（含能力标注）。"""
+    return [engine_of(k) for k in VECTOR_ENGINES]
 
 
 class RAGError(ValueError):
@@ -89,6 +152,7 @@ def init_schema():
         ("doc_task_id", "INTEGER DEFAULT 0"),
         ("target_host", "TEXT DEFAULT ''"),
         ("target_port", "INTEGER DEFAULT 0"),
+        ("target_path", "TEXT DEFAULT ''"),
     ):
         try:
             db.execute("ALTER TABLE rag_knowledge_bases ADD COLUMN %s %s" % (col, ddl))
@@ -124,7 +188,19 @@ def _parse(raw):
 
 
 def list_kbs() -> list:
+    # 幂等建表 + 增量补列：本模块没有集中在 db.init_schema 注册，老库
+    # （12-01 之前建的 rag_knowledge_bases）缺 target_host/target_port/target_path，
+    # 不在这里补列会让「新建知识库」直接 500。
+    init_schema()
     rows = db.query("SELECT * FROM rag_knowledge_bases ORDER BY id DESC") or []
+    # 一次性取任务索引，避免逐行 N+1 查询；列表要展示向量库类型与异机目标
+    tasks = {}
+    try:
+        for t in (db.query("SELECT id, name, db_type, host, port "
+                           "FROM backup_tasks") or []):
+            tasks[int(t["id"])] = dict(t)
+    except Exception:                       # noqa: BLE001
+        tasks = {}
     out = []
     for r in rows:
         d = dict(r)
@@ -132,6 +208,9 @@ def list_kbs() -> list:
         d["fingerprint"] = fingerprint(d)
         d["baseline"] = _parse(d.get("baseline"))
         d["last_verify"] = _parse(d.get("last_verify"))
+        vt = tasks.get(int(d.get("vector_task_id") or 0)) or {}
+        d["vector_task"] = vt
+        d["engine"] = engine_of(vt.get("db_type"))
         out.append(d)
     return out
 
@@ -154,6 +233,7 @@ def _validate_task(task_id, field_name, allow_empty=True):
 
 
 def create_kb(data: dict) -> int:
+    init_schema()          # 老库缺列时先补齐，否则 INSERT 直接报 no such column
     name = (data.get("name") or "").strip()
     if not name:
         raise RAGError("知识库名称必填")
@@ -166,8 +246,8 @@ def create_kb(data: dict) -> int:
         "INSERT INTO rag_knowledge_bases(name, vector_task_id, doc_task_id, "
         "embed_model, embed_version, embed_dim, distance_metric, chunk_size, "
         "chunk_overlap, chunk_strategy, top_k, strict_version, enabled, remark, "
-        "target_host, target_port, created_at, updated_at) "
-        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
+        "target_host, target_port, target_path, created_at, updated_at) "
+        "VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)",
         (name, vtid, dtid,
          (data.get("embed_model") or "").strip(),
          (data.get("embed_version") or "").strip(),
@@ -182,6 +262,7 @@ def create_kb(data: dict) -> int:
          (data.get("remark") or "").strip(),
          (data.get("target_host") or "").strip(),
          int(data.get("target_port") or 0),
+         (data.get("target_path") or "").strip(),
          now, now))
 
 
@@ -215,6 +296,9 @@ def update_kb(kb_id: int, data: dict) -> bool:
     if "target_port" in data:
         sets.append("target_port=?")
         params.append(int(data.get("target_port") or 0))
+    if "target_path" in data:
+        sets.append("target_path=?")
+        params.append((data.get("target_path") or "").strip())
     if not sets:
         return False
     sets.append("updated_at=?"); params.append(_now())
@@ -232,33 +316,123 @@ def delete_kb(kb_id: int) -> bool:
 
 
 # ---------------- 向量库元数据探测（复用引擎通道） ----------------
-def probe_vector_task(task_id: int) -> dict:
-    """从向量库备份任务读当前元数据（collection 列表 / 维度 / 距离）。
+def _http_json(url: str, headers: dict = None, timeout: int = 10):
+    """极简 HTTP GET（标准库 urllib；离线镜像不装 requests）。"""
+    req = urllib.request.Request(url, headers=headers or {})
+    with urllib.request.urlopen(req, timeout=timeout) as resp:
+        raw = resp.read().decode("utf-8", "replace")
+    return raw, (json.loads(raw) if raw.strip() else {})
 
-    走引擎既有通道：Qdrant HTTP / Chroma SSH；无引擎时只返回任务配置摘要，
-    不伪造元数据（诚实边界）。
+
+def _task_http_headers(d: dict) -> dict:
+    """用任务凭据组装 HTTP 认证头（ES/Weaviate/带鉴权的 Milvus）。"""
+    user = (d.get("username") or "").strip()
+    if not user:
+        return {}
+    enc = d.get("password") or ""
+    try:
+        pw = db.decrypt_secret(enc) if enc else ""
+    except Exception:                       # noqa: BLE001
+        pw = ""
+    token = base64.b64encode(("%s:%s" % (user, pw)).encode("utf-8")).decode("ascii")
+    return {"Authorization": "Basic " + token}
+
+
+def _parse_engine_payload(key: str, obj) -> tuple:
+    """把各向量库的清单响应归一为 (names, details, note)。"""
+    names, details = [], []
+    if key == "qdrant":
+        res = (obj or {}).get("result") or {}
+        for it in (res.get("collections") or []):
+            name = (it or {}).get("name") or ""
+            if name:
+                names.append(name)
+                details.append({"name": name})
+        return names, details, "Qdrant 已读取 collection %d 个" % len(names)
+    if key == "milvus":
+        data = (obj or {}).get("data")
+        if isinstance(data, list):
+            for it in data:
+                name = it if isinstance(it, str) else (
+                    (it or {}).get("collectionName") or (it or {}).get("name"))
+                if name:
+                    names.append(name)
+                    details.append({"name": name})
+        return names, details, "Milvus 已读取 collection %d 个" % len(names)
+    if key == "weaviate":
+        for cls in ((obj or {}).get("classes") or []):
+            name = cls.get("class") or ""
+            if not name:
+                continue
+            names.append(name)
+            vcfg = (cls.get("vectorIndexConfig") or {})
+            details.append({"name": name,
+                            "vectorizer": cls.get("vectorizer") or "",
+                            "distance": vcfg.get("distance") or ""})
+        return names, details, "Weaviate 已读取 class %d 个" % len(names)
+    if key == "elasticsearch":
+        rows = obj if isinstance(obj, list) else []
+        for it in rows:
+            name = (it or {}).get("index") or ""
+            if not name or name.startswith("."):
+                continue
+            names.append(name)
+            details.append({"name": name,
+                            "points_count": int((it or {}).get("docs.count") or 0),
+                            "size": (it or {}).get("store.size") or ""})
+        return names, details, ("Elasticsearch 已读取索引 %d 个（dense_vector 字段"
+                                "需逐索引 mapping 核对）" % len(names))
+    return names, details, ""
+
+def _probe_http_engine(d: dict, eng: dict) -> dict:
+    """HTTP 类向量库：真实读取 collection / 索引清单（失败如实返回 error）。"""
+    host = (d.get("host") or "127.0.0.1").strip()
+    port = int(d.get("port") or eng.get("default_port") or 0)
+    base = "http://%s:%d" % (host, port)
+    out = {"collections": [], "details": [], "note": "",
+           "endpoint": base + (eng.get("probe_path") or "")}
+    try:
+        _, obj = _http_json(base + (eng.get("probe_path") or ""),
+                            _task_http_headers(d), timeout=15)
+    except Exception as e:                  # noqa: BLE001
+        out["note"] = ("%s 元数据探测失败（%s）：%s"
+                       % (eng.get("label"), base, str(e)[:150]))
+        return out
+    names, details, note = _parse_engine_payload(eng["db_type"], obj)
+    out.update({"collections": names, "details": details, "note": note})
+    return out
+
+
+def probe_vector_task(task_id: int) -> dict:
+    """从向量库备份任务读当前元数据（collection / 索引 / 维度 / 距离）。
+
+    按 VECTOR_ENGINES 注册表分派：能真实读取的（Qdrant/Milvus/Weaviate/ES）
+    走各自公开 API；目录型（Chroma）与数据库型（pgvector）如实标注能力边界，
+    绝不伪造元数据。
     """
     row = db.query_one("SELECT * FROM backup_tasks WHERE id=?", (task_id,))
     if not row:
         raise RAGError("向量备份任务不存在: %s" % task_id)
     d = dict(row)
-    out = {"task_id": task_id, "db_type": d.get("db_type"),
+    eng = engine_of(d.get("db_type"))
+    out = {"task_id": task_id, "db_type": d.get("db_type"), "engine": eng,
            "db_name": d.get("db_name") or "", "collections": [],
-           "note": ""}
-    if d.get("db_type") == "qdrant":
+           "details": [], "note": ""}
+    db_type = eng["db_type"]
+    if db_type == "qdrant":
         try:
             from core.engines.qdrant import QdrantEngine
             import config as _cfg
-            eng = QdrantEngine(d, str(_cfg.get_backup_root()))
-            cols = eng._collections()
+            engine = QdrantEngine(d, str(_cfg.get_backup_root()))
+            cols = engine._collections()
             out["collections"] = cols
-            base = eng._base_url()
+            base = engine._base_url()
             details = []
             for c in cols:
                 try:
                     from core.engines.qdrant import _http
                     _, body = _http("GET", "%s/collections/%s" % (base, c),
-                                    headers=eng._headers(), timeout=15)
+                                    headers=engine._headers(), timeout=15)
                     res = (json.loads(body).get("result") or {})
                     params = res.get("config", {}).get("params", {}) or {}
                     vec = params.get("vectors") or {}
@@ -271,16 +445,26 @@ def probe_vector_task(task_id: int) -> dict:
                         "distance": (vec.get("distance") if isinstance(vec, dict)
                                      else None),
                     })
-                except Exception as e:
+                except Exception as e:      # noqa: BLE001
                     details.append({"name": c, "error": str(e)[:120]})
             out["details"] = details
-        except Exception as e:
+            out["note"] = "Qdrant 已读取 collection %d 个" % len(cols)
+        except Exception as e:              # noqa: BLE001
             out["note"] = "Qdrant 元数据探测失败: %s" % str(e)[:150]
-    elif d.get("db_type") == "chroma":
+    elif db_type in ("milvus", "weaviate", "elasticsearch"):
+        probe = _probe_http_engine(d, eng)
+        out.update({"collections": probe["collections"],
+                    "details": probe["details"], "note": probe["note"],
+                    "endpoint": probe.get("endpoint")})
+    elif db_type == "chroma":
         out["note"] = ("Chroma 为目录级快照，无 collection 元数据 API；"
                        "质量基线以 sqlite 完整性 + 目录清单为准")
+    elif db_type == "pgvector":
+        out["note"] = ("pgvector 为 PostgreSQL 扩展：向量列/维度需在库内 SQL 核对"
+                       "（本页不直连数据库，避免与备份通道重复建连）")
     else:
-        out["note"] = "非向量库任务，仅记录任务配置"
+        out["note"] = ("未注册的向量库型「%s」：仅记录任务配置，不做元数据探测"
+                       % (db_type or "-"))
     return out
 
 
@@ -310,67 +494,199 @@ def build_baseline(kb_id: int) -> dict:
     return baseline
 
 
-def probe_target(kb: dict) -> dict:
-    """探测**恢复目标**（异机）的向量库是否就绪（零安装、只读）。
+def match_ssh_host(host: str):
+    """把目标主机（IP / 主机名 / user@ip:port）匹配到纳管 SSH 主机（含凭据）。
 
-    用户口径（2026-12-01）：RAG 备份必须支持异机。异机的前提是目标机已有同款
-    向量库实例，这里先做真实可达性/元数据探测，不能等恢复到一半才发现连不上。
-
-    返回 ``{host, port, reachable, collections, note}``；未配置异机目标时
-    ``host`` 为空、``reachable`` 为 None（表示"恢复到源主机，无需探测"）。
+    异机恢复不能只靠"平台直连 host:port"：目标机上的向量库经常只监听
+    127.0.0.1，或中间隔着防火墙/网闸，平台直连必然误报不可达。有纳管主机时
+    优先走 SSH 在**目标机本机**执行探测（零安装、零 Agent）。
     """
-    host = (kb.get("target_host") or "").strip()
-    out = {"host": host, "port": int(kb.get("target_port") or 0),
-           "reachable": None, "collections": [], "note": ""}
+    h = (host or "").strip()
+    if not h:
+        return None
+    target = h.split("@")[-1].split(":")[0].strip()
+    if not target:
+        return None
+    try:
+        from core import ssh_hosts
+        for rec in ssh_hosts.list_hosts(include_secret=True):
+            hk = str(rec.get("host_key") or "").strip()
+            names = {str(rec.get("hostname") or "").strip(),
+                     hk.split("@")[-1].split(":")[0].strip(), hk}
+            if target in names:
+                return rec
+    except Exception:                       # noqa: BLE001
+        return None
+    return None
+
+
+def _ssh_http_get(ssh_host: dict, url: str, timeout: int = 10):
+    """在目标机本机执行 HTTP GET（Linux: curl / Windows: PowerShell）。"""
+    from core import remote_dump
+    win = str(ssh_host.get("os_type") or "").lower() == "windows"
+    if win:
+        cmd = ('powershell -NoProfile -Command "(Invoke-WebRequest -UseBasicParsing '
+               '-TimeoutSec %d \'%s\').Content"'
+               % (timeout, url.replace("'", "''")))
+    else:
+        cmd = "curl -sS --max-time %d %s" % (timeout, shlex.quote(url))
+    res = remote_dump.remote_exec_capture(ssh_host, cmd, timeout=timeout + 25)
+    rc = res.get("returncode")
+    return (int(rc) if rc is not None else -1,
+            str(res.get("stdout") or "").strip(),
+            str(res.get("stderr") or "").strip())
+
+
+def _ssh_dir_probe(ssh_host: dict, path: str, timeout: int = 15) -> dict:
+    """目录型向量库（Chroma）：确认目标机目录存在并统计一级文件数。"""
+    from core import remote_dump
+    cmd = ('p=%s; if [ -d "$p" ]; then echo DIR; find "$p" -maxdepth 1 -type f '
+           '2>/dev/null | wc -l; else echo MISSING; fi' % shlex.quote(path))
+    res = remote_dump.remote_exec_capture(ssh_host, cmd, timeout=timeout + 20)
+    rc = res.get("returncode")
+    lines = [x.strip() for x in str(res.get("stdout") or "").splitlines() if x.strip()]
+    exists = int(rc or 0) == 0 and bool(lines) and lines[0] == "DIR"
+    count = 0
+    if exists and len(lines) > 1:
+        try:
+            count = int(lines[1])
+        except ValueError:
+            count = 0
+    return {"exists": exists, "files": count, "rc": int(rc or 0),
+            "stderr": str(res.get("stderr") or "")[:200]}
+
+
+def probe_target(kb: dict, override: dict = None) -> dict:
+    """探测**恢复目标**（异机）是否就绪：SSH 通道优先，平台直连仅兜底。
+
+    2026-12-02 修复（现场反馈「异机怎么去连接」）：原实现无条件从平台直连
+    ``http://host:port``，当目标机向量库只监听 127.0.0.1、端口未放通、或平台与
+    目标跨网段时必然误报"不可达"，而实际目标机上的库是好的。现在只要有纳管
+    SSH 主机（或 ``user@ip:port`` 可达），就在目标机本机执行 curl / 目录检查，
+    并在结果里如实标明所用的通道；直连仅在没有 SSH 通道时兜底。
+
+    返回 ``{host, port, path, engine, channel, reachable, collections, note, hint}``。
+    未配置异机目标时 ``host`` 为空、``reachable`` 为 None（恢复到源主机）。
+    """
+    ov = dict(override or {})
+    host = str(ov.get("target_host", kb.get("target_host")) or "").strip()
+    path = str(ov.get("target_path", kb.get("target_path")) or "").strip()
+    task = db.query_one("SELECT * FROM backup_tasks WHERE id=?",
+                        (kb.get("vector_task_id"),)) or {}
+    task = dict(task)
+    eng = engine_of(task.get("db_type"))
+    port = int(ov.get("target_port") or kb.get("target_port")
+               or task.get("port") or eng.get("default_port") or 0)
+    out = {"host": host, "port": port, "path": path, "engine": eng,
+           "channel": "", "reachable": None, "collections": [],
+           "note": "", "hint": ""}
     if not host:
         out["note"] = "未配置异机目标：按恢复到源主机处理"
         return out
-    # 目标端口默认取源任务端口
-    if not out["port"]:
-        try:
-            row = db.query_one("SELECT port FROM backup_tasks WHERE id=?",
-                               (kb.get("vector_task_id"),))
-            out["port"] = int((row or {}).get("port") or 0)
-        except Exception:
-            out["port"] = 0
-    task = db.query_one("SELECT db_type FROM backup_tasks WHERE id=?",
-                        (kb.get("vector_task_id"),)) or {}
-    db_type = str(task.get("db_type") or "").lower()
-    if db_type == "qdrant":
-        try:
-            import json as _json
-            from core.engines.qdrant import _http
-            port = out["port"] or 6333
-            out["port"] = port
-            _, body = _http("GET", "http://%s:%d/collections" % (host, port),
-                            headers={}, timeout=10)
-            cols = (_json.loads(body).get("result") or {}).get("collections") or []
-            out["collections"] = [c.get("name") for c in cols if c.get("name")]
-            out["reachable"] = True
-            out["note"] = "目标 Qdrant 可达，collection %d 个" % len(out["collections"])
-        except Exception as e:                      # noqa: BLE001
-            out["reachable"] = False
-            out["note"] = ("目标 Qdrant 不可达（%s:%s）：%s。请确认目标机已启动向量库、"
-                           "端口放通、地址填写正确"
-                           % (host, out["port"] or 6333, str(e)[:120]))
-    else:
-        # Chroma 等：只做 TCP 可达性（目录级快照，无 collection API）
+
+    ssh_rec = match_ssh_host(host)
+    out["channel"] = "ssh" if ssh_rec else "direct"
+
+    # 目录型向量库（Chroma）：异机恢复的"连接"其实是目标目录可用性
+    if eng.get("path_based"):
+        if not path:
+            out["note"] = ("目录型向量库（%s）需要填写目标机数据目录，"
+                           "才能确认异机恢复落点" % eng.get("label"))
+            out["hint"] = "在「目标目录」填目标机上的向量库数据目录，如 /data/chroma"
+            return out
+        if not ssh_rec:
+            out["channel"] = ""
+            out["note"] = ("目录型向量库无法用端口探测验证；请在「主机管理」纳管"
+                           "目标机 SSH（零安装），平台会在目标机本机检查目录")
+            out["hint"] = "纳管目标主机 SSH 后重试（无需在目标机装任何 Agent）"
+            return out
+        probe = _ssh_dir_probe(ssh_rec, path)
+        out["reachable"] = bool(probe["exists"])
+        if probe["exists"]:
+            out["note"] = ("目标目录可达（经 SSH %s）：%s，一级文件 %d 个"
+                           % (ssh_rec.get("host_key"), path, probe["files"]))
+        else:
+            out["note"] = ("目标目录不存在或不可读（经 SSH %s）：%s%s"
+                           % (ssh_rec.get("host_key"), path,
+                              ("；" + probe["stderr"]) if probe["stderr"] else ""))
+            out["hint"] = "确认目标机已部署同款向量库、目录正确且有读权限"
+        return out
+
+    # 数据库型（pgvector 等）：只做端口可达性，SQL 级核对在库内进行
+    if eng.get("kind") == "sql":
         import socket
-        port = out["port"] or (8000 if db_type == "chroma" else 0)
-        out["port"] = port
         if not port:
-            out["reachable"] = None
             out["note"] = "该库型未配置端口，无法探测目标可达性"
             return out
         try:
-            s = socket.create_connection((host, int(port)), timeout=5)
-            s.close()
+            sock = socket.create_connection((host, port), timeout=5)
+            sock.close()
             out["reachable"] = True
-            out["note"] = "目标 %s:%d 端口可达" % (host, port)
-        except Exception as e:                      # noqa: BLE001
+            out["note"] = ("目标 %s:%d 端口可达（向量列为库内扩展，需在目标库执行 "
+                           "SQL 核对）" % (host, port))
+        except Exception as e:              # noqa: BLE001
             out["reachable"] = False
-            out["note"] = ("目标 %s:%d 不可达：%s。请确认目标机服务与端口"
-                           % (host, port, str(e)[:120]))
+            out["note"] = "目标 %s:%d 不可达：%s" % (host, port, str(e)[:120])
+        return out
+
+    # HTTP 类：SSH 本机探测优先，直连兜底
+    url = "http://127.0.0.1:%d%s" % (port, eng.get("probe_path") or "")
+    body, err, rc = "", "", -1
+    if ssh_rec:
+        rc, body, err = _ssh_http_get(ssh_rec, url, timeout=10)
+        out["channel"] = "ssh"
+    else:
+        try:
+            body, _ = _http_json("http://%s:%d%s" % (host, port, eng.get("probe_path") or ""),
+                                 _task_http_headers(task), timeout=10)
+            rc = 0
+        except Exception as e:              # noqa: BLE001
+            rc, err = -1, str(e)[:160]
+        out["channel"] = "direct"
+    if rc != 0:
+        out["reachable"] = False
+        via = ("经 SSH %s 在目标机本机执行" % ssh_rec.get("host_key")
+               if ssh_rec else "平台直连 %s:%d" % (host, port))
+        # curl/urllib 的英文错误对现场无指导意义，附一句中文释义
+        low = (err or "").lower()
+        for en, zh in (("connection refused", "该端口没有服务在监听"),
+                       ("received http/0.9", "该端口不是 HTTP 服务（可能端口填错）"),
+                       ("could not resolve", "主机名解析失败"),
+                       ("timed out", "连接超时（防火墙或端口未放通）"),
+                       ("empty reply", "服务无响应"),
+                       ("name or service not known", "主机名解析失败")):
+            if en in low:
+                out["note"] = ("目标 %s 不可达（%s）：%s（%s）"
+                               % (eng.get("label") or eng.get("db_type"), via,
+                                  err[:140], zh))
+                break
+        else:
+            out["note"] = ("目标 %s 不可达（%s）：%s"
+                           % (eng.get("label") or eng.get("db_type"), via,
+                              (err or "返回码 %s" % rc)[:160]))
+        out["hint"] = ("优先纳管目标机 SSH（零安装）：平台会在目标机本机探测，"
+                       "不受监听地址/防火墙影响；或确认目标端口已放通")
+        return out
+    try:
+        obj = json.loads(body) if body.strip() else {}
+    except Exception:                       # noqa: BLE001
+        obj = None
+    if obj is None:
+        # 端口通但响应不是 JSON：多半连到了别的服务（或需要前置代理/鉴权），
+        # 这种情况不能算"目标就绪"，否则恢复时才炸。
+        out["reachable"] = False
+        out["note"] = ("目标端口可达，但返回的不是 %s 的 JSON 响应"
+                       "（可能连到别的服务或缺少鉴权）：%s"
+                       % (eng.get("label") or eng.get("db_type"), (body or "")[:120]))
+        out["hint"] = ("确认目标端口确实是该向量库；Qdrant/ES 开了鉴权时请把账号密码"
+                       "填在向量索引备份任务里（探测会带 Basic 认证）")
+        return out
+    names, details, note = _parse_engine_payload(eng["db_type"], obj)
+    out.update({"reachable": True, "collections": names, "details": details,
+                "note": "目标 %s 可达（%s），%s"
+                        % (eng.get("label") or eng.get("db_type"),
+                           "SSH 本机通道" if ssh_rec else "平台直连通道",
+                           note or "已读到清单")})
     return out
 
 

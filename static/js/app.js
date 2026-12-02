@@ -10028,17 +10028,73 @@
     async function loadHostOptions() {
       const dl = $("c_target_host_options");
       if (!dl) return;
-      let hosts = ["127.0.0.1"];
+      const hosts = [];
+      const add = function (h, label) {
+        const v = String(h || "").trim();
+        if (!v) return;
+        if (hosts.some(function (x) { return x.value === v; })) return;
+        hosts.push({ value: v, label: label || v });
+      };
+      // 纳管主机优先（走 SSH/Agent 通道解析工具，零安装）：这是异机克隆的推荐落点
+      try {
+        const hs = await api("GET", "/api/hosts");
+        (hs || []).forEach(function (h) {
+          if (h.hostname) add(h.hostname, (h.name || h.hostname) + "（纳管主机）");
+        });
+      } catch (e) { /* 无纳管主机列表也不阻塞 */ }
       try {
         const tasks = await api("GET", "/api/tasks");
-        (tasks || []).forEach(function (t) {
-          const h = (t.host || "").trim();
-          if (h && hosts.indexOf(h) < 0) hosts.push(h);
-        });
-      } catch (e) { /* 忽略，保留默认本机 */ }
+        (tasks || []).forEach(function (t) { add(t.host, t.host); });
+      } catch (e) { /* 忽略 */ }
+      add("127.0.0.1", "本机 (127.0.0.1)");
       dl.innerHTML = hosts.map(function (h) {
-        return '<option value="' + esc(h) + '">' + (h === "127.0.0.1" ? "本机 (127.0.0.1)" : esc(h)) + '</option>';
+        return '<option value="' + esc(h.value) + '">' + esc(h.label) + '</option>';
       }).join("");
+    }
+
+    // ---- 克隆来源切换：备份记录 / 数据库任务（直连克隆）----
+    let CLONE_TASKS = [];
+    window.cloneSourceKindChanged = function () {
+      const kind = (document.querySelector('input[name="c_source_kind"]:checked') || {}).value || "record";
+      const rb = $("c_record_box"), tb = $("c_task_box");
+      if (rb) rb.style.display = kind === "record" ? "" : "none";
+      if (tb) tb.style.display = kind === "task" ? "" : "none";
+      const pf = $("c_preflight");
+      if (pf) {
+        pf.innerHTML = kind === "task"
+          ? "直连克隆：先对源库做一次即时快照（复用备份通道），再拉起克隆库；产物类预检在快照后自动进行。"
+          : "提交前可先做只读预检：源产物 / 目标端口 / 磁盘余量 / 凭据 / 安全隔离态（不创建申请、不拉起 VDB）。";
+      }
+    };
+
+    window.cloneTaskChanged = function () {
+      const sel = $("c_source_task");
+      const hint = $("c_task_hint");
+      if (!sel || !hint) return;
+      const t = CLONE_TASKS.find(function (x) { return String(x.id) === String(sel.value); });
+      if (!t) {
+        hint.textContent = "直连克隆：不要求先有备份，平台先抓一份当前数据快照，再拉起克隆库；过程逐步写入「日志」。";
+        return;
+      }
+      hint.textContent = "源库：" + (t.name || "") + "（" + (t.db_type || "") + " @ " +
+        (t.host || "") + ":" + (t.port || "-") + "）——直连克隆会先抓当前数据快照，再拉起克隆库。";
+    };
+
+    async function loadCloneTasksInto() {
+      const sel = $("c_source_task");
+      if (!sel) return;
+      try {
+        const d = await api("GET", "/api/tasks?limit=500");
+        CLONE_TASKS = (Array.isArray(d) ? d : (d.items || d.data || []));
+      } catch (e) { CLONE_TASKS = []; }
+      // 只列真正可克隆的数据库任务（文件/对象存储等走各自入口）
+      const skip = ["file", "vm", "object_storage", "synology", "netdev", "container", "k8s"];
+      const opts = CLONE_TASKS.filter(function (t) { return skip.indexOf(t.db_type) < 0; })
+        .map(function (t) {
+          return '<option value="' + t.id + '">' + t.id + ' · ' + esc(t.name || "") +
+            ' [' + esc(t.db_type || "") + ' @ ' + esc(t.host || "") + ':' + esc(t.port || "-") + ']</option>';
+        }).join("");
+      sel.innerHTML = '<option value="">— 请选择数据库任务 —</option>' + opts;
     }
 
     // 克隆前容量视图（数据量口径 + 目标端空间需求）
@@ -10173,6 +10229,9 @@
           vdb = "实例 " + c.vdb_instance_id;
         }
         const actions = [];
+        // 任何状态都能看执行日志（含 creating 中途、ready 成功链路）
+        actions.push('<button class="btn btn-sm btn-outline-secondary" onclick="openCloneLog(' + c.id + ')" title="查看克隆执行日志（逐步动作，可复制）">' +
+          '<i class="bi bi-journal-text"></i> 日志</button>');
         if (c.status === 'failed') {
           // 失败必须能点开看原因与平台日志（现场反馈：只有徽章、无日志可查）
           actions.push('<button class="btn btn-sm btn-outline-danger" onclick="openCloneDiagnose(' + c.id + ')" title="查看失败原因、平台日志与处置建议">' +
@@ -10226,7 +10285,13 @@
           : '<span class="text-muted" title="' + window.T("尚未完成") + '">' + window.T("进行中") + '</span>';
         return '<tr>' +
           '<td>' + (pg.startNo + cii) + '</td>' +
-          '<td>' + (c.task_name ? esc(c.task_name) + ' <span class="text-muted">(记录 ' + c.source_record_id + ')</span>' : (c.source_record_id != null ? c.source_record_id : '-')) + '</td>' +
+          '<td>' + (c.source_record_id
+            ? (c.task_name ? esc(c.task_name) + ' <span class="text-muted">(记录 ' + c.source_record_id + ')</span>'
+                           : String(c.source_record_id))
+            : (c.source_task_id
+                ? esc(c.source_task_name || ('任务 ' + c.source_task_id)) +
+                  ' <span class="badge bg-secondary" style="font-size:.68em" title="直连克隆：对数据库任务即时快照后拉起">直连</span>'
+                : '-')) + '</td>' +
           '<td>' + (c.source_db_type ? '<span class="badge bg-info">' + esc(c.source_db_type) + '</span>' : '-') + '</td>' +
           '<td>' + esc(c.target_env || '') + (c.purpose === 'emergency' ? ' <span class="badge bg-danger" title="应急接管">应急</span>' : '') + '</td>' +
           '<td>' + esc(c.target_host || '127.0.0.1') + '</td>' +
@@ -10533,12 +10598,17 @@
     };
 
     window.openCloneModal = async function (prefillId) {
-      await Promise.all([loadRecordsInto(), loadHostOptions()]);
+      await Promise.all([loadRecordsInto(), loadHostOptions(), loadCloneTasksInto()]);
       $("c_target_env").value = "clone";
-      $("c_target_host").value = "127.0.0.1";
+      // 不再默认 127.0.0.1：平台本机没有对应实例时克隆必然失败（现场截图即此因），
+      // 必须让用户明确选择目标主机（纳管主机或对方机器 IP）。
+      $("c_target_host").value = "";
       $("c_target_password").value = "";
       $("c_requested_by").value = "";
       $("c_note").value = "";
+      const _rb = $("c_sk_record");
+      if (_rb) _rb.checked = true;
+      cloneSourceKindChanged();
       updateCloneHint("");
       // 深链预填：/clone?record=N（备份记录页「克隆」入口直达）
       if (prefillId) {
@@ -10556,33 +10626,92 @@
       if (cloneModalInst) cloneModalInst.show();
     };
     window.saveClone = async function () {
-      const source_record_id = Number($("c_source_record_id").value);
-      if (!source_record_id) { toast("请选择源备份记录", "warning"); return; }
+      const kind = (document.querySelector('input[name="c_source_kind"]:checked') || {}).value || "record";
       const payload = {
-        source_record_id: source_record_id,
         target_env: $("c_target_env").value.trim(),
-        target_host: $("c_target_host").value.trim() || "127.0.0.1",
+        target_host: $("c_target_host").value.trim(),
         target_password: $("c_target_password").value,
         requested_by: $("c_requested_by").value.trim(),
         note: $("c_note").value,
         purpose: $("c_purpose") ? $("c_purpose").value : "test",
       };
+      if (kind === "task") {
+        // 直连克隆：源=数据库任务（不要求先有备份）
+        const tid = Number($("c_source_task").value);
+        if (!tid) { toast("请选择源数据库任务", "warning"); return; }
+        payload.task_id = tid;
+      } else {
+        const rid = Number($("c_source_record_id").value);
+        if (!rid) { toast("请选择源备份记录", "warning"); return; }
+        payload.source_record_id = rid;
+      }
       // 整实例备份：可按库白名单克隆（留空=归档内全部库）
       const _dbs = ($("c_databases") ? $("c_databases").value : "").split(/[,，\s]+/)
         .map(s => s.trim()).filter(Boolean);
       if (_dbs.length) payload.databases = _dbs;
       if (!payload.target_env) { toast("请填写目标环境", "warning"); return; }
+      if (!payload.target_host) {
+        toast("请填写目标主机（克隆库拉起位置）；本机请填 127.0.0.1，"
+          + "并确保本机有对应实例", "warning");
+        return;
+      }
       try {
         await api("POST", "/api/clone", payload);
-        toast("克隆已提交，正在后台拉起（列表自动刷新）", "success");
+        toast("克隆已提交，正在后台拉起；点列表「日志」可看逐步执行过程", "success");
         if (cloneModalInst) cloneModalInst.hide();
         await loadClones();
       } catch (e) { toast(e.message, "danger"); }
     };
 
+    // ---- 克隆执行日志（落盘持久化，任何状态可查）----
+    window.openCloneLog = async function (id) {
+      if (!id) return;
+      window.__cloneLogId = id;
+      const txt = $("cloneLogText");
+      const meta = $("cloneLogMeta");
+      const pathEl = $("cloneLogPath");
+      if (txt) txt.textContent = "加载中…";
+      if (meta) meta.textContent = "";
+      const el = $("cloneLogModal");
+      if (el) bootstrap.Modal.getOrCreateInstance(el).show();
+      try {
+        const d = await api("GET", "/api/clone/" + id + "/log");
+        if (meta) {
+          meta.textContent = "· 请求 " + id + " · " + (d.status || "-") +
+            " · 目标 " + (d.target_host || "-") + " · 来源 " +
+            (d.source === "file" ? "执行日志文件" : "请求备注（无日志文件）");
+        }
+        if (pathEl) pathEl.textContent = d.log_path ? ("日志文件：" + d.log_path) : "";
+        if (txt) {
+          const lines = d.lines || [];
+          txt.textContent = lines.length ? lines.join("\n")
+            : "（暂无日志：该请求可能在日志功能上线前创建，可看「失败诊断」）";
+          txt.scrollTop = txt.scrollHeight;
+        }
+      } catch (e) {
+        if (txt) txt.textContent = "读取日志失败：" + e.message;
+      }
+    };
+
+    window.copyCloneLog = function () {
+      const txt = $("cloneLogText");
+      if (!txt) return;
+      if (window.copyText) { window.copyText(txt.textContent); return; }
+      try { navigator.clipboard.writeText(txt.textContent); toast("已复制"); }
+      catch (e) { toast("复制失败，请手动选择文本", "warning"); }
+    };
+
     window.preflightClone = async function () {
-      const rid = Number($("c_source_record_id").value);
       const box = $("c_preflight");
+      const kind = (document.querySelector('input[name="c_source_kind"]:checked') || {}).value || "record";
+      if (kind === "task") {
+        if (box) {
+          box.innerHTML = '<span class="text-muted">直连克隆：当前还没有产物，平台会在提交后先抓即时快照，'
+            + '再按目标通道做校验（过程见「日志」）。</span>';
+        }
+        return;
+      }
+      const rid = Number($("c_source_record_id").value);
       if (!rid) { toast("请先选择源备份记录", "warning"); return; }
       box.innerHTML = '<span class="text-primary">正在做只读预检…</span>';
       const payload = {
@@ -12345,11 +12474,20 @@
         return;
       }
       box.innerHTML = '<table class="table table-sm align-middle mb-0"><thead><tr>' +
-        '<th>#</th><th>知识库</th><th>向量任务 / 文档任务</th><th>Embedding 配置</th>' +
+        '<th>#</th><th>知识库</th><th>向量任务 / 文档任务</th><th>向量库 / 异机目标</th>' +
+        '<th>Embedding 配置</th>' +
         '<th>配置指纹</th><th>基线 / 复核</th><th class="text-end">操作</th></tr></thead><tbody>' +
         kbs.map((k, i) => {
-          const vTask = k.vector_task_id || "-";
+          const vt = k.vector_task || {};
+          const vTask = (vt.name || "").trim() || (k.vector_task_id || "-");
           const dTask = k.doc_task_id || "-";
+          const eng = k.engine || {};
+          const engCell = `<span class="badge badge-run">${esc(eng.label || eng.db_type || "未知库型")}</span>` +
+            `<div class="small text-muted">${eng.meta ? "可直读索引元数据" : "快照级 / 库内核对"}</div>` +
+            (k.target_host
+              ? `<div class="small">异机 <b>${esc(k.target_host)}${k.target_port ? ":" + esc(k.target_port) : ""}</b></div>` +
+                (k.target_path ? `<div class="small text-muted">${esc(k.target_path)}</div>` : "")
+              : `<div class="small text-muted">恢复到源主机</div>`);
           const cfg = k.config || {};
           const cfgText = [cfg.embed_model, cfg.embed_version,
             cfg.embed_dim ? cfg.embed_dim + "维" : "",
@@ -12364,11 +12502,13 @@
           return `<tr><td>${i + 1}</td><td><b>${esc(k.name)}</b>` +
             (k.strict_version ? '<div class="small text-muted">严格版本校验</div>' : "") + '</td>' +
             `<td class="small">向量任务 ${esc(vTask)}<br>文档任务 ${esc(dTask)}</td>` +
+            `<td class="small">${engCell}</td>` +
             `<td class="small">${cfgText || '<span class="text-muted">未配置</span>'}</td>` +
             `<td class="small"><code>${esc((k.fingerprint || "").slice(0, 14))}</code></td>` +
             `<td>${baseCell}</td>` +
             `<td class="text-end"><div class="btn-row">` +
             `<button class="btn btn-sm btn-outline-primary" onclick="ragProbe(${k.id})" title="探测当前 collection 元数据">探测</button>` +
+            `<button class="btn btn-sm btn-outline-info" onclick="ragTargetProbe(${k.id})" title="探测异机目标（纳管 SSH 通道优先）">目标探测</button>` +
             `<button class="btn btn-sm btn-outline-success" onclick="ragBaseline(${k.id})">固化基线</button>` +
             `<button class="btn btn-sm btn-outline-warning" onclick="ragPrecheck(${k.id})" title="恢复前配置漂移校验">恢复校验</button>` +
             `<button class="btn btn-sm btn-outline-secondary" onclick="ragVerify(${k.id})">质量复核</button>` +
@@ -12379,21 +12519,89 @@
     } catch (e) { toast(e.message, "danger"); }
   };
 
+  const RAG_ENGINES = { list: [], byType: {} };
+  let RAG_TASKS = [];
+
+  window.ragLoadEngines = async function () {
+    if (RAG_ENGINES.list.length) return RAG_ENGINES;
+    try {
+      const d = await api("GET", "/api/rag-kb/engines");
+      RAG_ENGINES.list = d.engines || [];
+    } catch (e) {
+      // 接口不可用时不阻塞页面：退化为内置清单（与后端注册表同源）
+      RAG_ENGINES.list = [
+        { db_type: "qdrant", label: "Qdrant", meta: true, default_port: 6333, doc: "REST 读取 collection 元数据" },
+        { db_type: "milvus", label: "Milvus", meta: true, default_port: 19530, doc: "REST v2 collections/list" },
+        { db_type: "weaviate", label: "Weaviate", meta: true, default_port: 8080, doc: "REST /v1/schema" },
+        { db_type: "elasticsearch", label: "Elasticsearch", meta: true, default_port: 9200, doc: "索引清单" },
+        { db_type: "chroma", label: "Chroma", meta: false, default_port: 8000, path_based: true, doc: "目录级快照" },
+        { db_type: "pgvector", label: "PostgreSQL + pgvector", meta: false, default_port: 5432, doc: "库内扩展，需 SQL 核对" },
+      ];
+    }
+    RAG_ENGINES.byType = {};
+    RAG_ENGINES.list.forEach(e => { RAG_ENGINES.byType[e.db_type] = e; });
+    return RAG_ENGINES;
+  };
+
+  window.ragOnVectorTaskChange = function () {
+    const hint = $("rag_engine_hint");
+    const sel = $("rag_vector_task");
+    if (!hint || !sel) return;
+    const t = RAG_TASKS.find(x => String(x.id) === String(sel.value));
+    if (!t) {
+      hint.textContent = "选择任务后显示库型能力（能否读取索引元数据）";
+      return;
+    }
+    const e = RAG_ENGINES.byType[t.db_type];
+    if (!e) {
+      hint.textContent = `库型「${t.db_type}」未纳入向量库清单：仅记录配置，不做元数据探测`;
+      return;
+    }
+    hint.textContent = `${e.label}：${e.meta ? "可直读索引元数据" : "无元数据 API（按快照 / 库内核对）"} · ${e.doc || ""}`;
+    const p = $("rag_target_port");
+    if (p && !p.value) p.placeholder = String(e.default_port || "");
+  };
+
+  window.ragPickTargetHost = function () {
+    const sel = $("rag_target_host_sel");
+    const inp = $("rag_target_host");
+    if (sel && inp && sel.value) inp.value = sel.value;
+  };
+
   window.openRagKbModal = async function (id) {
     const msg = $("rag_kb_msg"); if (msg) msg.textContent = "";
-    let tasks = [];
+    await ragLoadEngines();
+    let tasks = [], hosts = [];
     try {
       const d = await api("GET", "/api/tasks?limit=500");
       tasks = (Array.isArray(d) ? d : (d.items || d.data || []));
     } catch (e) { /* 任务列表失败仍允许手工输入 ID */ }
+    RAG_TASKS = tasks;
+    try { hosts = (await api("GET", "/api/hosts")) || []; } catch (e) { hosts = []; }
     const fill = (elId, filter, selected) => {
       const el = $(elId); if (!el) return;
       const opts = tasks.filter(filter).map(t =>
         `<option value="${t.id}" ${String(t.id) === String(selected) ? "selected" : ""}>${t.id} · ${esc(t.name || "")} [${esc(t.db_type || "")}]</option>`).join("");
       el.innerHTML = '<option value="">— 无 —</option>' + opts;
     };
-    fill("rag_vector_task", t => ["qdrant", "chroma"].includes(t.db_type), 0);
+    const supported = RAG_ENGINES.list.map(e => e.db_type);
+    fill("rag_vector_task", t => supported.indexOf(t.db_type) >= 0, 0);
     fill("rag_doc_task", t => ["file", "object_storage"].includes(t.db_type), 0);
+    if (!tasks.some(t => supported.indexOf(t.db_type) >= 0)) {
+      const h0 = $("rag_engine_hint");
+      if (h0) h0.textContent = "暂无向量库备份任务：请先在「备份任务」新建一条 " +
+        RAG_ENGINES.list.map(e => e.label).join(" / ") + " 任务";
+    }
+    const hsel = $("rag_target_host_sel");
+    if (hsel) {
+      hsel.innerHTML = '<option value="">— 留空：恢复到源主机 —</option>' +
+        hosts.map(h => {
+          const val = h.host_key || h.hostname || "";
+          return `<option value="${esc(val)}">${esc(h.name || "")} · ${esc(h.hostname || "")}` +
+            `${h.os_type ? " [" + esc(h.os_type) + "]" : ""}</option>`;
+        }).join("");
+      hsel.value = "";
+    }
     if (id) {
       const k = await api("GET", `/api/rag-kb/${id}`);
       $("rag_name").value = k.name || "";
@@ -12410,14 +12618,21 @@
       $("rag_strict").checked = !!k.strict_version;
       if ($("rag_target_host")) $("rag_target_host").value = k.target_host || "";
       if ($("rag_target_port")) $("rag_target_port").value = k.target_port || "";
+      if ($("rag_target_path")) $("rag_target_path").value = k.target_path || "";
+      // 目标主机若是已纳管主机，回填为下拉选中，避免用户重复手工填
+      if (hsel && k.target_host) {
+        const hit = hosts.find(h => [h.host_key, h.hostname].indexOf(k.target_host) >= 0);
+        if (hit) { hsel.value = hit.host_key || hit.hostname || ""; $("rag_target_host").value = ""; }
+      }
     } else {
       ["rag_name", "rag_embed_model", "rag_embed_version", "rag_embed_dim",
        "rag_distance", "rag_chunk_size", "rag_chunk_overlap",
        "rag_chunk_strategy", "rag_top_k", "rag_target_host",
-       "rag_target_port"].forEach(x => { const el = $(x); if (el) el.value = ""; });
+       "rag_target_port", "rag_target_path"].forEach(x => { const el = $(x); if (el) el.value = ""; });
       $("rag_strict").checked = true;
     }
-    $("ragKbTitle").textContent = id ? "编辑RAG知识库" : "新建RAG知识库";
+    ragOnVectorTaskChange();
+    $("ragKbTitle").textContent = id ? "编辑知识库" : "新建知识库";
     $("ragKbModal").dataset.kbId = id || "";
     bootstrap.Modal.getOrCreateInstance($("ragKbModal")).show();
   };
@@ -12437,10 +12652,19 @@
       chunk_strategy: $("rag_chunk_strategy").value.trim(),
       top_k: $("rag_top_k").value,
       strict_version: $("rag_strict").checked,
-      // 异机恢复目标（留空 = 恢复到源主机）
-      target_host: $("rag_target_host") ? $("rag_target_host").value.trim() : "",
+      // 异机恢复目标（留空 = 恢复到源主机）：纳管主机下拉优先，其次自定义地址
+      target_host: (($("rag_target_host_sel") && $("rag_target_host_sel").value) ||
+                    ($("rag_target_host") ? $("rag_target_host").value.trim() : "")),
       target_port: $("rag_target_port") ? $("rag_target_port").value : "",
+      target_path: $("rag_target_path") ? $("rag_target_path").value.trim() : "",
     };
+    const _vt = RAG_TASKS.find(x => String(x.id) === String($("rag_vector_task").value));
+    const _eng = _vt ? RAG_ENGINES.byType[_vt.db_type] : null;
+    if (_eng && _eng.path_based && payload.target_host && !payload.target_path) {
+      const m0 = $("rag_kb_msg");
+      if (m0) m0.textContent = "目录型向量库（" + _eng.label + "）的异机恢复需要填写目标目录";
+      return;
+    }
     try {
       if (id) await api("PUT", `/api/rag-kb/${id}`, payload);
       else await api("POST", "/api/rag-kb", payload);
@@ -12457,7 +12681,23 @@
 
   window.ragProbe = async function (id) {
     try { const d = await api("POST", `/api/rag-kb/${id}/probe`);
-      toast(`探测到 ${(d.collections || []).length} 个 collection${d.note ? " · " + d.note.slice(0, 60) : ""}`);
+      const label = (d.engine && d.engine.label) || d.db_type || "";
+      toast(`${label} 探测到 ${(d.collections || []).length} 个条目${d.note ? " · " + d.note.slice(0, 80) : ""}`);
+    } catch (e) { toast(e.message, "danger"); }
+  };
+
+  window.ragTargetProbe = async function (id) {
+    try {
+      const d = await api("POST", `/api/rag-kb/${id}/target-probe`);
+      const via = d.channel === "ssh" ? "SSH 本机通道" : (d.channel === "direct" ? "平台直连" : "未建通道");
+      if (d.reachable === true) {
+        toast(`目标可达（${via}）：${(d.note || "").slice(0, 120)}`, "success");
+      } else if (d.reachable === false) {
+        toast(`目标不可达（${via}）：${(d.note || "").slice(0, 140)}`, "danger");
+      } else {
+        toast(d.note || "未配置异机目标（按恢复到源主机处理）", "primary");
+      }
+      if (d.hint) setTimeout(() => toast(d.hint, "secondary"), 300);
     } catch (e) { toast(e.message, "danger"); }
   };
 

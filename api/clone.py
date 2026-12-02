@@ -62,16 +62,19 @@ def api_clone_preflight():
 def api_request_clone():
     data = request.get_json(silent=True) or {}
     source_record_id = data.get("source_record_id")
+    task_id = data.get("task_id")
     target_env = data.get("target_env")
     # 申请人默认取当前登录用户（此前一律落 anonymous，事后无法追溯）
     requested_by = data.get("requested_by") or current_operator()
-    if not source_record_id:
-        return jsonify({"error": "source_record_id 必填"}), 400
+    if not source_record_id and not task_id:
+        return jsonify({"error": "请指定克隆来源：备份记录（source_record_id）"
+                                 "或数据库任务（task_id，直连克隆）"}), 400
     if not target_env:
         return jsonify({"error": "target_env 必填"}), 400
     try:
         req = _service.request_clone(
-            int(source_record_id), target_env, requested_by,
+            (int(source_record_id) if source_record_id else None),
+            target_env, requested_by,
             note=data.get("note", ""), itsm_system=data.get("itsm_system"),
             target_host=data.get("target_host") or "127.0.0.1",
             target_password=data.get("target_password") or "",
@@ -79,7 +82,9 @@ def api_request_clone():
             live_source_db=data.get("live_source_db") or "",
             purpose=data.get("purpose") or "test",
             # 整实例克隆的库白名单（留空=归档内全部库；库多时强烈建议指定）
-            databases=data.get("databases") or None)
+            databases=data.get("databases") or None,
+            # 直连克隆：源=数据库任务，平台先做即时快照再拉起 VDB
+            task_id=(int(task_id) if task_id else None))
     except ValueError as e:
         return jsonify({"error": str(e)}), 400
     return jsonify({"ok": True, "id": req["id"], "request": req}), 201
@@ -92,6 +97,33 @@ def api_get_clone(request_id):
     if not req:
         return jsonify({"error": "克隆请求不存在"}), 404
     return jsonify(req)
+
+
+@api_bp.route("/clone/<int:request_id>/log", methods=["GET"])
+@login_required
+def api_clone_log(request_id):
+    """克隆执行日志：逐步动作（申请 → 即时快照 → 拉起 → 就绪/失败）。
+
+    日志落盘在 ``BACKUP_ROOT/clone_logs/<id>.log``，进程重启不丢；
+    老请求没有文件时回退到 note（响应里的 source 字段标明来源）。
+    """
+    from core import clone_service as _cs
+    from core import models as _models
+    req = _models.get_clone_request(request_id, include_secret=False)
+    if not req:
+        return jsonify({"error": "克隆请求不存在: %s" % request_id}), 404
+    try:
+        data = _cs.read_clone_log(request_id)
+    except Exception as e:                      # noqa: BLE001
+        return jsonify({"error": "读取克隆日志失败: %s" % str(e)[:200]}), 500
+    data.update({
+        "status": req.get("status"),
+        "target_host": req.get("target_host"),
+        "target_env": req.get("target_env"),
+        "source_record_id": req.get("source_record_id"),
+        "note": req.get("note") or "",
+    })
+    return jsonify(data)
 
 
 @api_bp.route("/clone/<int:request_id>/diagnose", methods=["GET"])

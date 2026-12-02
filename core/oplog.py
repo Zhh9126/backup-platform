@@ -441,6 +441,33 @@ def read_operation(name: str, day: str = "", tail: int = 0) -> str:
     return ""
 
 
+def read_path(path: str, max_bytes: int = 200000) -> str:
+    """读取操作日志文件的尾部（供「查看日志」按钮用）。
+
+    只允许 operations_root() 之内的文件，杜绝通过日志路径读任意系统文件。
+    """
+    if not path:
+        return ""
+    try:
+        root = operations_root().resolve()
+        real = Path(path).resolve()
+        if not str(real).startswith(str(root)):
+            return ""
+        if not real.is_file():
+            return ""
+        size = real.stat().st_size
+        with open(real, "rb") as fh:
+            if size > max_bytes:
+                fh.seek(size - max_bytes)
+                head = ("…（日志较大，仅显示最后 %d KB，完整文件：%s）\n\n"
+                        % (max_bytes // 1024, str(real)))
+            else:
+                head = ""
+            return head + fh.read().decode("utf-8", errors="replace")
+    except Exception:
+        return ""
+
+
 def purge_old(days: int = None) -> int:
     """清理超过保留期的操作日志，返回清理的目录数（按天）。"""
     keep = int(days if days is not None else OPLOG_RETENTION_DAYS)

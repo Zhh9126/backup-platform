@@ -110,6 +110,19 @@ def _ensure_table() -> None:
                    "TEXT DEFAULT ''")
     except Exception:  # noqa: BLE001 - 列已存在
         pass
+    # 2026-12-02：捕获失败原因单独留存（last_message 会被下一次成功覆盖，
+    # 用户反馈"报错了但看不到详细日志"）。
+    try:
+        db.execute("ALTER TABLE volume_cdp_volumes ADD COLUMN last_error "
+                   "TEXT DEFAULT ''")
+    except Exception:  # noqa: BLE001 - 列已存在
+        pass
+    # 2026-12-02：本次捕获的操作日志文件（页面「日志」按钮直接读它）
+    try:
+        db.execute("ALTER TABLE volume_cdp_volumes ADD COLUMN log_path "
+                   "TEXT DEFAULT ''")
+    except Exception:  # noqa: BLE001 - 列已存在
+        pass
 
 
 def _now() -> str:
@@ -140,15 +153,17 @@ def _probe_remote_volume(host: str, path: str) -> tuple:
     p = str(path or "").strip()
     if not p:
         raise ValueError("远端卷路径不能为空")
-    client = _get_ssh_client(host)
+    client = _get_ssh_client_like(host)[0]
     try:
         # LC_ALL=C：中文 locale 下 `stat -c %F` 会输出「普通文件/块特殊文件」，
         # 英文判断会漏（2026-11-28 真机命中），这里强制英文并对中文兜底。
-        _i, o, e = client.exec_command(
+        # 2026-12-02：统一走 _remote_run —— Agent 通道的客户端没有
+        # exec_command，直接调会在"Agent 已安装"的主机上必失败。
+        _rc, out, err = _remote_run(
+            client,
             "if [ -e {0} ]; then LC_ALL=C stat -Lc '%F|%s' {0}; "
             "else echo MISSING; fi".format(shlex.quote(p)), timeout=30)
-        txt = (o.read().decode("utf-8", "replace")
-               + e.read().decode("utf-8", "replace")).strip()
+        txt = (out + err).strip()
     except Exception as ex:  # noqa: BLE001
         raise ValueError("连接目标主机 %s 失败: %s" % (host, str(ex)[:150]))
     # 注意：这里**不能** close —— client 来自进程级连接池（共享），
@@ -250,6 +265,7 @@ def list_volumes() -> List[dict]:
             "SELECT COUNT(*) n FROM volume_cdp_points WHERE volume_id=?",
             (int(r["id"]),)) or {}).get("n") or 0)
         r["running"] = int(r["id"]) in _WORKERS
+        r["capturing"] = is_capturing(int(r["id"]))
     return rows
 
 
@@ -265,7 +281,7 @@ def delete_volume(vid: int) -> dict:
 
 
 # --------------------------------------------------------------------------- 捕获
-def capture_once(vid: int) -> dict:
+def capture_once(vid: int, progress_cb=None) -> dict:
     """捕获一个恢复点：按 CDC 分块入库，并与上一恢复点比对出变化块。
 
     同一卷的捕获串行执行（后台周期线程与「立即抓一个恢复点」并发时，
@@ -281,12 +297,144 @@ def capture_once(vid: int) -> dict:
     if not lock.acquire(timeout=CAP_LOCK_TIMEOUT):
         raise RuntimeError("该卷正在捕获中，请稍后再试（同一卷的捕获串行执行）")
     try:
-        return _capture_locked(vol)
+        return _capture_locked(vol, progress_cb=progress_cb)
     finally:
         lock.release()
 
 
-def _ingest_volume(src: str, root: str) -> tuple:
+#: 正在后台捕获的卷（前端据此显示「捕获中」，不再靠请求挂住等结果）
+_CAPTURING: Dict[int, int] = {}
+
+
+def is_capturing(vid: int) -> bool:
+    with _LOCK:
+        return int(vid) in _CAPTURING
+
+
+def capture_async(vid: int) -> dict:
+    """**后台**抓一个恢复点，立即返回。
+
+    2026-12-02 现场根因：`POST /capture` 同步执行整卷读取+分块入库，几百 GB
+    的卷要跑几小时，浏览器/反向代理早就超时——用户看到的是「点了没反应，
+    最后报错，也没有详细日志」。改为：立刻返回「已开始」，把整趟执行放进
+    后台线程，进度写进卷记录（页面轮询可见），失败原因写 last_error + 系统日志。
+    """
+    vol = get_volume(vid)
+    if not vol:
+        raise ValueError("卷不存在: %s" % vid)
+    with _LOCK:
+        if int(vid) in _CAPTURING:
+            return {"accepted": False,
+                    "message": "该卷正在捕获中（上一轮尚未结束），完成后再试"}
+        _CAPTURING[int(vid)] = int(time.time())
+
+    name = vol.get("name") or vid
+    total = int(vol.get("total_bytes") or 0) or probe_size_hint(vol)
+    last = {"at": 0.0}
+
+    def _progress(written):
+        # 节流：整卷读取每 32MB 回调一次，写库降到每 2 秒最多一次
+        now = time.time()
+        if now - last["at"] < 2.0:
+            return
+        last["at"] = now
+        pct = ("（%.0f%%）" % (100.0 * written / total)) if total else ""
+        try:
+            db.execute("UPDATE volume_cdp_volumes SET last_message=? WHERE id=?",
+                       ("捕获中：已读取 %s%s" % (_human(int(written)), pct), int(vid)))
+        except Exception:                   # noqa: BLE001
+            pass
+        # 操作日志每 30s 打一行进度：失败时能看到"卡在读到多少字节"
+        try:
+            from core import oplog
+            op = oplog.current()
+            if op and now - last.get("log_at", 0.0) >= 30:
+                last["log_at"] = now
+                op.info("进度：已读取 %s%s", _human(int(written)), pct)
+        except Exception:                   # noqa: BLE001
+            pass
+
+    def _work():
+        from core import oplog
+        t0 = time.time()
+        op = oplog.OperationLog(kind="vcdp", task_name=str(name),
+                                record_id=int(vid))
+        log_path = str(op.path)
+        try:
+            # 日志路径立刻落库：哪怕线程被杀，页面也能找到日志文件
+            db.execute("UPDATE volume_cdp_volumes SET log_path=? WHERE id=?",
+                       (log_path, int(vid)))
+        except Exception:                   # noqa: BLE001
+            pass
+        token = oplog.attach(op)
+        try:
+            op.context({"卷": name, "源": vol.get("source"),
+                        "保护主机": vol.get("host") or "平台本机",
+                        "捕获模式": vol.get("capture_mode") or "cdc",
+                        "快照模式": vol.get("snapshot_mode") or "auto",
+                        "存储目录": _store_root(vol),
+                        "保留恢复点": vol.get("keep_points")})
+            op.info("开始捕获：整卷读取 + 内容分块去重入库（大卷耗时较长，进度见卷列表）")
+            with op.step("抓取恢复点"):
+                res = capture_once(vid, progress_cb=_progress)
+            db.execute("UPDATE volume_cdp_volumes SET last_error='' WHERE id=?",
+                       (int(vid),))
+            logger.info("[vcdp] 卷 %s 捕获成功：序号 %s，变化块 %s，耗时 %.1fs",
+                        name, res.get("seq"), res.get("changed_blocks"),
+                        time.time() - t0)
+            op.info("恢复点序号 %s；变化块 %s；新增/复用见恢复点清单；耗时 %.1fs",
+                    res.get("seq"), res.get("changed_blocks"), time.time() - t0)
+            op.close(status="success",
+                     message="恢复点 序号 %s" % res.get("seq"))
+            db.add_log("INFO", "volume_cdp",
+                       "卷级持续保护：卷 %s 已生成恢复点 序号 %s（变化块 %s，耗时 %.1fs）"
+                       % (name, res.get("seq"), res.get("changed_blocks"),
+                          time.time() - t0),
+                       detail="详细日志: %s" % log_path, log_path=log_path)
+        except Exception as exc:            # noqa: BLE001
+            msg = (str(exc) or type(exc).__name__)
+            logger.error("[vcdp] 卷 %s 手动捕获失败：%s", name, msg, exc_info=True)
+            try:
+                op.fail("卷级捕获失败：" + msg[:300], exc)
+            except Exception:               # noqa: BLE001
+                pass
+            try:
+                db.execute("UPDATE volume_cdp_volumes SET last_message=?, "
+                           "last_error=? WHERE id=?",
+                           ("捕获失败：%s" % msg[:200], msg[:4000], int(vid)))
+            except Exception:               # noqa: BLE001
+                pass
+            db.add_log("ERROR", "volume_cdp",
+                       "卷级持续保护：卷 %s 捕获失败：%s" % (name, msg[:300]),
+                       detail=("%s\n\n详细日志: %s" % (msg, log_path))[:4000],
+                       log_path=log_path)
+        finally:
+            try:
+                oplog.detach(token)
+            except Exception:               # noqa: BLE001
+                pass
+            with _LOCK:
+                _CAPTURING.pop(int(vid), None)
+
+    threading.Thread(target=_work, daemon=True, name="vcdp-capture-%s" % vid).start()
+    return {"accepted": True,
+            "message": "已开始捕获（后台执行）；完成后恢复点会出现在下方列表"}
+
+
+def probe_size_hint(vol: dict) -> int:
+    """卷大小提示（用于进度百分比）：探不到就返回 0（只显示已读字节）。"""
+    try:
+        src = str(vol.get("source") or "")
+        if vol.get("host"):
+            return 0
+        if _is_block_device(src):
+            return int(block_backup._device_size(src) or 0)
+        return int(os.path.getsize(src) or 0)
+    except Exception:                       # noqa: BLE001
+        return 0
+
+
+def _ingest_volume(src: str, root: str, progress_cb=None) -> tuple:
     """把卷内容入库，返回 (store_file 结果, manifest, 备注)。
 
     块设备：先落到稳定临时 raw（同块级备份策略）再分块。
@@ -302,10 +450,11 @@ def _ingest_volume(src: str, root: str) -> tuple:
             tmpdir = os.path.join(root, "tmp")
             tmp = block_backup._stage_device(
                 src, size, tmpdir if os.path.isdir(tmpdir) else root)
-            res = chunk_store.store_file(tmp, store_root=root)
+            res = chunk_store.store_file(tmp, store_root=root, progress_cb=progress_cb)
             return res, chunk_store.load_manifest(res["manifest_id"], root), ""
         try:
-            res = chunk_store.store_file(src, store_root=root)
+            res = chunk_store.store_file(src, store_root=root,
+                                         progress_cb=progress_cb)
             return res, chunk_store.load_manifest(res["manifest_id"], root), ""
         except ValueError as exc:
             if "发生变化" not in str(exc):
@@ -315,7 +464,8 @@ def _ingest_volume(src: str, root: str) -> tuple:
             tmpdir = os.path.join(root, "tmp")
             tmp = block_backup._stage_device(
                 src, size, tmpdir if os.path.isdir(tmpdir) else root)
-            res = chunk_store.store_file(tmp, store_root=root)
+            res = chunk_store.store_file(tmp, store_root=root,
+                                         progress_cb=progress_cb)
             return (res, chunk_store.load_manifest(res["manifest_id"], root),
                     "捕获期间卷有写入，已改用稳定副本入库（快照非原子）")
     finally:
@@ -327,24 +477,78 @@ def _ingest_volume(src: str, root: str) -> tuple:
 
 
 # ------------------------------------------------------------- 远端卷采集（SSH）
+def _host_ip(host_key: str) -> str:
+    """从 ``user@ip:port`` / ``ip`` 里取出 IP（CDP 的 host 字段两种形态都可能）。"""
+    key = str(host_key or "").strip()
+    if "@" in key:
+        key = key.rsplit("@", 1)[-1]
+    if key.startswith("["):                 # [::1]:22
+        return key[1:].split("]", 1)[0]
+    return key.split(":", 1)[0].strip()
+
+
+def _resolve_channel(host: str) -> dict:
+    """把 CDP 的 host 字段解析成通道描述符：**Agent 在线优先，其次纳管 SSH**。
+
+    现场 2026-12-02：主机上已装 Agent（不开 SSH），卷级持续保护仍按 SSH 建连
+    直接失败；块级整机备份同样被"仅支持本机/代理直连"挡住。这里统一走
+    ``agent_hosts`` + ``remote_dump.resolve_ssh_host``，两条通道都能采集。
+    """
+    from core import remote_dump, agent_hosts
+    ip = _host_ip(host)
+    if not ip:
+        raise ValueError("目标主机为空")
+    # 1) Agent：同 IP 的任意库型纳管记录，探活通过即用（CDP 不区库型）
+    desc = agent_hosts.best_channel(ip)
+    if desc:
+        return desc
+    # 2) 纳管 SSH 主机（按 IP / host_key 匹配，库型不限）
+    try:
+        desc = remote_dump.resolve_ssh_host({"host": ip, "db_type": ""})
+    except Exception:                       # noqa: BLE001
+        desc = None
+    if desc:
+        return desc
+    raise ValueError(
+        "目标主机 %s 既没有在线的 Agent，也没有纳管的 SSH 主机。两种处置："
+        "①在「Agent 管理」安装并纳管 Agent（免 SSH）；②在「主机管理」纳管 SSH"
+        "（root@%s:22）。" % (ip, ip))
+
+
+#: host → 已建立的通道客户端（CDP 采集会反复用同一条，避免每 60s 重连）
+_CLIENTS: Dict[str, object] = {}
+_CLIENTS_LOCK = threading.Lock()
+
+
 def _get_ssh_client_like(host: str):
     """返回 ``(client, close)``；host 为空表示**平台本机**（client=None）。
 
-    IO 级 CDP 的实现既要能保护平台本机卷，也要能保护纳管主机上的卷；
-    本机时不需要 SSH 连接，交给 ``_remote_run`` 走本地 bash。
+    兼容三种通道：Agent（无 exec_command，只支持 open_session 流式）、
+    纳管 SSH、平台本机。客户端按 host 缓存复用（CDP 每 60s 采一次，
+    每次新建连接既慢又会被目标机 sshd 的 MaxStartups 限速拒绝）。
 
-    **close 必须是空操作**（2026-12-01 修复）：``_get_ssh_client`` 返回的是
-    **进程级连接池**里的共享连接，CDP 采集线程用完就 close 会把同一条连接
-    关掉，其它线程/任务随后 exec_command 就报
-    ``'NoneType' object has no attribute 'open_session'``（现场恢复点为 0 的
-    根因）。连接生命周期交给连接池的 keepalive 管理。
+    **close 必须是空操作**：客户端被多个采集/巡检线程共享，提前 close 会让
+    其它线程报 ``'NoneType' object has no attribute 'open_session'``
+    （现场 2026-12-01 恢复点为 0 的根因）。
     """
     host = str(host or "").strip()
     if not host:
         return None, (lambda: None)
-    from core.engines.file import _get_ssh_client
-    c = _get_ssh_client(host)
-    return c, (lambda: None)
+    with _CLIENTS_LOCK:
+        c = _CLIENTS.get(host)
+        if c is not None:
+            try:
+                tr = c.get_transport() if hasattr(c, "get_transport") else None
+                if tr is not None and not tr.is_active():
+                    c = None
+            except Exception:               # noqa: BLE001
+                c = None
+        if c is None:
+            desc = _resolve_channel(host)
+            from core import remote_dump
+            c = remote_dump._connect(desc)
+            _CLIENTS[host] = c
+        return c, (lambda: None)
 
 
 def _remote_run(client, cmd: str, timeout: int = 60) -> tuple:
@@ -358,27 +562,32 @@ def _remote_run(client, cmd: str, timeout: int = 60) -> tuple:
                     pr.stderr.decode("utf-8", "replace"))
         except _sp.TimeoutExpired:
             return 124, "", "命令超时（%ss）" % timeout
-    # 连接池里的连接被对端关闭/防火墙回收后，再 exec_command 会走到
-    # transport=None 的 open_session，抛 "'NoneType' object has no attribute
-    # 'open_session'"（现场 2026-12-01 反馈）。这里先校验 transport，转成
-    # 可读、可重试的结论；没有 get_transport 的鸭子类型客户端（测试/本地）跳过。
-    if hasattr(client, "get_transport"):
+    # 鸭子类型客户端（测试桩/本地适配器）：只有 exec_command，没有 transport
+    if not hasattr(client, "get_transport") and hasattr(client, "exec_command"):
+        _i, o, e = client.exec_command(cmd, timeout=timeout)
+        out = o.read() if hasattr(o, "read") else o
+        err = e.read() if hasattr(e, "read") else e
         try:
-            _transport = client.get_transport()
+            rc = o.channel.recv_exit_status()
         except Exception:                   # noqa: BLE001
-            _transport = None
-        if _transport is None or not _transport.is_active():
-            raise RuntimeError(
-                "与目标主机的 SSH 连接已失效。请重试；若反复出现，说明目标机 sshd "
-                "拒绝新连接（MaxStartups/防火墙限速），需在目标机放宽或降低并发。")
-    _i, o, e = client.exec_command(cmd, timeout=timeout)
-    out = o.read().decode("utf-8", "replace")
-    err = e.read().decode("utf-8", "replace")
+            rc = 0
+        _conv = lambda v: v.decode("utf-8", "replace") \
+            if isinstance(v, (bytes, bytearray)) else str(v or "")
+        return int(rc or 0), _conv(out), _conv(err)
+    # 统一走 file 引擎的流式执行器：它用 get_transport().open_session()，
+    # SSH 与 Agent 两种客户端都支持（AgentSSHClient 没有 exec_command）。
+    from core.engines.file import _ssh_exec_pipe
     try:
-        rc = o.channel.recv_exit_status()
-    except Exception:  # noqa: BLE001
-        rc = 0
-    return rc, out, err
+        out, err, rc = _ssh_exec_pipe(client, cmd, timeout=timeout)
+    except Exception as exc:                # noqa: BLE001
+        raise RuntimeError("命令执行通道失败：%s" % (str(exc) or type(exc).__name__))
+
+    def _txt(v):
+        # Agent 通道返回的已经是 str，SSH 通道是 bytes——两种都要能吃
+        return v.decode("utf-8", "replace") if isinstance(v, (bytes, bytearray)) \
+            else str(v or "")
+
+    return int(rc or 0), _txt(out), _txt(err)
 
 
 # ---------------------------------------------------------------------------
@@ -722,26 +931,35 @@ def _remote_drop_snapshot(client, snap: str, method: str = "") -> None:
 
 def _remote_pull_to_file(client, dev: str, local: str,
                         timeout: int = 7200) -> int:
-    """把远端设备/文件按流拉到本地文件（`dd` 直出，内存恒定）。返回字节数。"""
+    """把远端设备/文件按流拉到本地文件（`dd` 直出，内存恒定）。返回字节数。
+
+    2026-12-02：改走 ``_ssh_exec_pipe_to_file``（SSH 与 Agent 通道通用）。
+    旧实现直接 ``client.exec_command`` —— Agent 客户端没有该方法，装了 Agent
+    的主机在这种长读通道上必然失败；另外 ``read(8MB)`` 对 paramiko 是"最多
+    读 8MB"，大卷读取合批效率低，流式执行器按块落盘更稳。
+    """
+    from core.engines.file import _ssh_exec_pipe_to_file
     cmd = "dd if=%s bs=8M 2>/dev/null" % shlex.quote(dev)
-    _i, out_fh, _err_fh = client.exec_command(cmd, timeout=timeout)
-    n = 0
-    with open(local, "wb") as f:
-        while True:
-            chunk = out_fh.read(8 * 1024 * 1024)
-            if not chunk:
-                break
-            f.write(chunk)
-            n += len(chunk)
+    res = _ssh_exec_pipe_to_file(client, cmd, local, timeout=timeout,
+                                 resume=False, label="CDP 卷读取")
+    rc = int(res.get("rc") or 0)
+    n = int(res.get("written") or 0)
+    if rc not in (0,) and n <= 0:
+        raise RuntimeError("远端读取失败（rc=%s）：%s"
+                           % (rc, (res.get("err") or "")[:300]))
     return n
 
 
-def _ingest_remote_volume(vol: dict, root: str) -> tuple:
+def _ingest_remote_volume(vol: dict, root: str, progress_cb=None) -> tuple:
     """远端卷入库：快照 → dd 拉取 → 分块入库。返回 (res, manifest, note)。"""
-    from core.engines.file import _get_ssh_client
+    from core import oplog
     host = str(vol.get("host") or "").strip()
     src = str(vol.get("source") or "")
-    client = _get_ssh_client(host)
+    client = _get_ssh_client_like(host)[0]
+    op = oplog.current()
+    if op:
+        op.context({"通道": host, "远端卷": src,
+                    "快照模式": str(vol.get("snapshot_mode") or "auto")})
     tmpdir = os.path.join(root, "tmp")
     os.makedirs(tmpdir, exist_ok=True)
     tmp = os.path.join(tmpdir, "vcdp_remote_%s_%s.raw"
@@ -763,7 +981,8 @@ def _ingest_remote_volume(vol: dict, root: str) -> tuple:
         n = _remote_pull_to_file(client, snap or src, tmp)
         if n <= 0:
             raise RuntimeError("远端卷读取为空（%s）" % (snap or src))
-        res = chunk_store.store_file(tmp, store_root=root)
+        res = chunk_store.store_file(tmp, store_root=root,
+                                     progress_cb=progress_cb)
         return (res, chunk_store.load_manifest(res["manifest_id"], root),
                 "；".join(notes))
     finally:
@@ -917,16 +1136,26 @@ def _restore_io(vol: dict, row: dict, target: str, verify: bool) -> dict:
     return out
 
 
-def _capture_locked(vol: dict) -> dict:
+def _capture_locked(vol: dict, progress_cb=None) -> dict:
+    from core import oplog
     vid = int(vol["id"])
     root = _store_root(vol)
     os.makedirs(root, exist_ok=True)
     t0 = time.time()
-    # 远端卷（host 非空）走 SSH 采集；本机卷保持原路径（零回归）
+    op = oplog.current()
+    if op:
+        op.info("卷 %s（%s）：源 %s，主机 %s，存储 %s",
+                vid, vol.get("name"), vol.get("source"),
+                vol.get("host") or "平台本机", root)
+    # 远端卷（host 非空）走 Agent/SSH 采集；本机卷保持原路径（零回归）
     if str(vol.get("host") or "").strip():
-        res, man, note = _ingest_remote_volume(vol, root)
+        res, man, note = _ingest_remote_volume(vol, root, progress_cb=progress_cb)
     else:
-        res, man, note = _ingest_volume(vol["source"], root)
+        res, man, note = _ingest_volume(vol["source"], root, progress_cb=progress_cb)
+    if op:
+        op.info("入库完成：数据块 %s（新增 %s / 复用 %s），耗时 %.1fs%s",
+                res.get("chunks"), res.get("new_blocks"), res.get("reused_blocks"),
+                time.time() - t0, ("；备注：" + note) if note else "")
 
     prev = db.query_one(
         "SELECT * FROM volume_cdp_points WHERE volume_id=? ORDER BY id DESC LIMIT 1",
@@ -1003,9 +1232,16 @@ def _loop(vid: int, stop_evt: threading.Event) -> None:
                 # 连续失败 ≥3 次即如实把状态标成 error（此前一直显示「持续捕获中」，
                 # 用户看到 0 个恢复点却以为在跑 —— 2026-12-01 现场反馈）。
                 status = "error" if fails >= 3 else "running"
-                db.execute("UPDATE volume_cdp_volumes SET status=?, last_message=? "
-                           "WHERE id=?",
-                           (status, "捕获失败（连续 %d 次）：%s" % (fails, msg), int(vid)))
+                db.execute("UPDATE volume_cdp_volumes SET status=?, last_message=?, "
+                           "last_error=? WHERE id=?",
+                           (status, "捕获失败（连续 %d 次）：%s" % (fails, msg),
+                            str(exc)[:4000] or msg, int(vid)))
+                if fails == 1 or fails >= 3:
+                    # 首次失败与"判定异常"两次写系统日志：用户不用守着页面等
+                    db.add_log("ERROR", "volume_cdp",
+                               "卷级持续保护：卷 %s 捕获失败（连续 %d 次）：%s"
+                               % (vol.get("name"), fails, msg),
+                               detail=str(exc)[:4000])
             if stop_evt.wait(interval):
                 break
     finally:

@@ -121,7 +121,10 @@ def test_packages_api_declares_unified_distribution():
     assert r.status_code == 200
     data = r.get_json()
     assert data["default_mode"] == "elf"
-    assert all(p["mode"] == "elf" for p in data["packages"])
+    # 发布物一律为二进制：Linux=ELF 单文件，Windows=便携包(bundle)/EXE 单文件。
+    # Windows 无 ELF，故不能要求所有平台 mode 都是 elf；真正的约束是不下发源码包。
+    assert all(p["mode"] in ("elf", "bundle", "exe") for p in data["packages"])
+    assert not any(p["mode"] == "source" for p in data["packages"])
     binary = data["packages"][0]
     assert binary["arch"] in ("x86_64", "aarch64", "loongarch64", "mips64", "sw_64")
     assert "二进制" in binary["note"]

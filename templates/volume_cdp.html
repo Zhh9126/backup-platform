@@ -122,6 +122,28 @@
   </div>
 </div>
 
+<!-- 捕获详细日志（现场反馈：报错了但看不到原因/日志） -->
+<div class="modal fade" id="vcdpLogModal" tabindex="-1">
+  <div class="modal-dialog modal-lg modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header"><h5 class="modal-title">捕获详细日志</h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+      <div class="modal-body">
+        <div class="mb-2 small text-muted" id="vcdpLogMeta"></div>
+        <div class="alert alert-danger py-2 small d-none" id="vcdpLogErr"></div>
+        <pre class="small bg-body-tertiary border rounded p-2" id="vcdpLogText"
+             style="max-height:60vh;overflow:auto;white-space:pre-wrap"></pre>
+      </div>
+      <div class="modal-footer">
+        <button class="btn btn-outline-secondary" data-bs-dismiss="modal">关闭</button>
+        <button class="btn btn-primary" onclick="vcdpCaptureFromLog()">
+          <i class="bi bi-camera"></i> 重新捕获
+        </button>
+      </div>
+    </div>
+  </div>
+</div>
+
 <!-- 恢复到任意时间点 -->
 <div class="modal fade" id="vcdpRestoreModal" tabindex="-1">
   <div class="modal-dialog">
@@ -158,5 +180,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="/static/js/volume_cdp.js?v=2026112915"></script>
+<script src="/static/js/volume_cdp.js?v=2026120202"></script>
 {% endblock %}

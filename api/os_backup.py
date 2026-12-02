@@ -33,12 +33,13 @@ def _estimate_size(source,cap=64*1024**3,seconds=10.0):
             return max(total,20*1024**3)
     return total
 
-def _space_guard(source):
+def _space_guard(source,need=None):
     """备份前空间预检：可用空间明显小于源体积时直接拒绝，避免把磁盘写爆。"""
     try:
         src=Path(source).expanduser().resolve()
         usage=shutil.disk_usage(str(src))
-        need=_estimate_size(str(src))
+        if need is None:
+            need=_estimate_size(str(src))
         # 压缩后通常能到原体积的三分之一左右，留两倍余量更安全
         if usage.free < need//3:
             return "备份空间不足：源约 %.1f GB，可用 %.1f GB"%(need/1024**3,usage.free/1024**3)
@@ -49,7 +50,54 @@ def _space_guard(source):
 @api_bp.route("/os-backup/records",methods=["GET"])
 @permission_required("backup.task.view")
 def os_records():
+    # 僵尸 running 自愈：进程被杀/服务重启后记录不再有心跳，这里按心跳判死，
+    # 避免用户看到「执行中」永远转圈又找不到原因（2026-12-02 现场）。
+    try:
+        os_backup.reap_stale_running()
+    except Exception:                           # noqa: BLE001
+        pass
     return jsonify(ok=True,items=os_backup.list_records(request.args.get("limit",100,type=int)))
+
+@api_bp.route("/os-backup/records/<int:record_id>",methods=["DELETE"])
+@permission_required("backup.task.manage")
+def os_record_delete(record_id):
+    """删除一条操作系统备份/恢复记录。
+
+    ``?purge=1`` 同时删除平台自己生成的归档或块级作业台账（默认只删记录，
+    归档保留，避免误删取证材料）；``?force=1`` 允许删 running 僵尸行。
+    """
+    try:
+        purge=str(request.args.get("purge") or "").lower() in ("1","true","yes")
+        force=str(request.args.get("force") or "").lower() in ("1","true","yes")
+        res=os_backup.delete_record(record_id,purge=purge,force=force)
+        return jsonify(ok=True,message=("记录已删除" if not purge
+                                        else "记录与产物已删除"),**res)
+    except ValueError as e:
+        return jsonify(ok=False,error=str(e)),400
+    except Exception as e:                      # noqa: BLE001
+        return jsonify(ok=False,error="删除失败: %s"%e),500
+
+@api_bp.route("/os-backup/records/<int:record_id>/log",methods=["GET"])
+@permission_required("backup.task.view")
+def os_record_log(record_id):
+    """查看一次操作系统备份/恢复的详细日志（操作日志 + 失败原因 + 产物）。"""
+    from core import oplog
+    rec=os_backup.get_record(record_id)
+    if not rec: return jsonify(ok=False,error="记录不存在"),404
+    path=str(rec.get("log_path") or "")
+    text=oplog.read_path(path) if path else ""
+    if not text and not path:
+        text=("该记录没有操作日志文件（可能是旧版本创建、或进程在写日志前就退出了）。\n"
+              "已尽力从记录本身还原现场：\n"
+              "  状态: %s\n  消息: %s\n  失败原因: %s\n"
+              % (rec.get("status"),rec.get("message") or "-",
+                 rec.get("error_detail") or "-"))
+    return jsonify(ok=True,id=record_id,log_path=path,text=text,
+                   status=rec.get("status"),message=rec.get("message") or "",
+                   error_detail=rec.get("error_detail") or "",
+                   archive_path=rec.get("archive_path") or "",
+                   progress_files=int(rec.get("progress_files") or 0),
+                   progress_bytes=int(rec.get("progress_bytes") or 0))
 
 @api_bp.route("/os-backup/records/<int:record_id>",methods=["GET"])
 @permission_required("backup.task.view")
@@ -82,11 +130,30 @@ def _resolve_host(body):
                 if str(h.get("host_key") or "")==hk:
                     return h
         except Exception:
-            return None
+            pass
+        # 只有 Agent 的主机（未开 SSH）：按 IP 找回 Agent 通道，
+        # 否则「按备份记录的来源主机回原机恢复」在纯 Agent 环境永远报未纳管。
+        try:
+            from core import agent_hosts
+            ip = hk.rsplit("@", 1)[-1].split(":")[0]
+            desc = agent_hosts.best_channel(ip)
+            if desc:
+                return desc
+        except Exception:                   # noqa: BLE001
+            pass
         return None
     hid=body.get("host_id")
     if hid:
         return ssh_hosts.get_host(int(hid),include_secret=True)
+    # 纯 Agent 主机：前端传 agent_hostname（不要求纳管 SSH）
+    agent_ip=str(body.get("agent_hostname") or "").strip()
+    if agent_ip:
+        from core import agent_hosts
+        desc=agent_hosts.best_channel(agent_ip)
+        if not desc:
+            raise ValueError("主机 %s 上没有在线的 Agent：请先在「Agent 管理」"
+                             "安装并纳管，或改用「其他机器」填写 SSH 账号" % agent_ip)
+        return desc
     return None
 
 @api_bp.route("/os-backup/backup",methods=["POST"])
@@ -103,15 +170,33 @@ def os_backup_now():
         label=str(b.get("label") or "").strip()
         excludes=b.get("excludes")
         mode=str(b.get("mode") or "tar").strip().lower()
+        is_block=mode in ("block","chunk","cdc-block")
         if host:
             rid=os_backup.start_backup(source,label,excludes,host=host,mode=mode)
-        else:
-            source=source or "/"
-            if not source.startswith("/"):
-                return jsonify(ok=False,error="本机备份源必须是绝对路径"),400
-            err=_space_guard(source)
-            if err:return jsonify(ok=False,error=err),400
-            rid=os_backup.start_backup(source,label,excludes,mode=mode)
+            msg=("远程块级备份已提交：远端数据流式入库（被保护主机不落临时文件），"
+                 "进度与结果见下方记录表" if is_block else
+                 "备份任务已提交，后台执行中")
+            return jsonify(ok=True,id=rid,status="running",message=msg),202
+        source=source or "/"
+        if not source.startswith("/"):
+            return jsonify(ok=False,error="本机备份源必须是绝对路径"),400
+        est=_estimate_size(source)
+        err=_space_guard(source,need=est)
+        if err:return jsonify(ok=False,error=err),400
+        rid=os_backup.start_backup(source,label,excludes,mode=mode)
+        if is_block:
+            # 整机块级备份是长任务（真机：30GB ≈ 2 小时，约 5 MB/s 入库）。
+            # 提交时就把量级与预计耗时说清楚，并提示进度会写到记录上——
+            # 否则用户只看到「执行中 · 0 个文件」，会以为卡死（2026-12-02 现场）。
+            if est >= 512*1024**2:
+                eta_min=max(1,int(est/5.0/1024/1024/60))
+                msg=("块级备份已提交：源约 %.1f GB，预计 %d 分钟以上"
+                     "（取决于磁盘速度与去重命中率）；进度见下方记录（已处理成员数/字节数）"
+                     % (est/1024**3,eta_min))
+            else:
+                msg=("块级备份已提交：源约 %.1f MB，预计很快完成；"
+                     "进度见下方记录（已处理成员数/字节数）" % (est/1024**2))
+            return jsonify(ok=True,id=rid,status="running",message=msg),202
         return jsonify(ok=True,id=rid,status="running",message="备份任务已提交，后台执行中"),202
     except (TypeError,ValueError,OSError) as e:return jsonify(ok=False,error=str(e)),400
 

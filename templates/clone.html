@@ -100,7 +100,20 @@
         <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
       </div>
       <div class="modal-body">
-        <div class="mb-3 position-relative">
+        <div class="mb-3">
+          <label class="form-label">克隆来源 *</label>
+          <div class="d-flex gap-2 flex-wrap">
+            <input type="radio" class="btn-check" name="c_source_kind" id="c_sk_record"
+                   value="record" checked onchange="cloneSourceKindChanged()">
+            <label class="btn btn-outline-primary btn-sm" for="c_sk_record">
+              备份记录（历史备份产物）</label>
+            <input type="radio" class="btn-check" name="c_source_kind" id="c_sk_task"
+                   value="task" onchange="cloneSourceKindChanged()">
+            <label class="btn btn-outline-primary btn-sm" for="c_sk_task">
+              数据库任务（直连克隆当前数据）</label>
+          </div>
+        </div>
+        <div class="mb-3 position-relative" id="c_record_box">
           <label class="form-label">源备份记录 *</label>
           <input class="form-control" id="c_source_search" autocomplete="off"
                  placeholder="输入关键字搜索：任务名 / 实例 / ID / 类型">
@@ -108,6 +121,13 @@
                style="z-index:1056; max-height:260px; overflow-y:auto; display:none;"></div>
           <input type="hidden" id="c_source_record_id">
           <div id="c_mode_hint" class="form-text"></div>
+        </div>
+        <div class="mb-3" id="c_task_box" style="display:none">
+          <label class="form-label">源数据库任务 *</label>
+          <select class="form-select" id="c_source_task" onchange="cloneTaskChanged()"></select>
+          <div class="form-text" id="c_task_hint">
+            直连克隆：不要求先有备份，平台先抓一份当前数据快照，再拉起克隆库；过程逐步写入「日志」。
+          </div>
         </div>
         <div class="row g-2">
           <div class="col-7">
@@ -133,9 +153,9 @@
             <div class="mb-3">
               <label class="form-label">目标主机</label>
               <input class="form-control" id="c_target_host" list="c_target_host_options"
-                     placeholder="默认本机 127.0.0.1，可填其他机器 IP">
+                     placeholder="必填：纳管主机 IP / 其他机器 IP；本机填 127.0.0.1">
               <datalist id="c_target_host_options"></datalist>
-              <div class="form-text">克隆库拉起位置。Oracle 建议直接填数据库服务器（经 Agent 或 SSH 通道，用服务器自带 impdp，平台零安装、免平台侧客户端）；填本机则平台侧需有 Oracle 客户端与本地实例。</div>
+              <div class="form-text">克隆库拉起位置。<b>必填</b>：本机没有对应数据库实例时填 127.0.0.1 必然失败（这是最常见的克隆失败原因）。想克隆到其他机器就填那台机器 IP，并确保已纳管 SSH（零安装）；Oracle 用服务器自带的 impdp，平台侧无需客户端。</div>
             </div>
             <div class="mb-3">
               <label class="form-label">目标实例密码</label>
@@ -165,6 +185,29 @@
         <button class="btn btn-outline-info" onclick="preflightClone()"><i class="bi bi-clipboard-check me-1"></i>克隆预检</button>
         <button class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
         <button class="btn btn-primary" id="cloneSaveBtn">立即克隆</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- 克隆执行日志（逐步动作，落盘持久化，失败可查） -->
+<div class="modal fade" id="cloneLogModal" tabindex="-1">
+  <div class="modal-dialog modal-lg modal-dialog-scrollable">
+    <div class="modal-content">
+      <div class="modal-header">
+        <h5 class="modal-title">克隆执行日志 <span class="text-muted small" id="cloneLogMeta"></span></h5>
+        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      </div>
+      <div class="modal-body">
+        <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
+          <button class="btn btn-sm btn-outline-secondary" onclick="openCloneLog(window.__cloneLogId)">
+            <i class="bi bi-arrow-clockwise"></i> 刷新</button>
+          <button class="btn btn-sm btn-outline-secondary" onclick="copyCloneLog()">
+            <i class="bi bi-clipboard"></i> 复制</button>
+          <span class="text-muted small" id="cloneLogPath"></span>
+        </div>
+        <pre id="cloneLogText" class="small mb-0"
+             style="max-height:60vh;overflow:auto;white-space:pre-wrap;word-break:break-all;background:#0f172a;color:#e2e8f0;padding:12px;border-radius:8px;min-height:120px"></pre>
       </div>
     </div>
   </div>

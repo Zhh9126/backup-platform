@@ -21,6 +21,13 @@
   }
 
   function statusCell(v) {
+    if (v.capturing) {
+      /* 后台抓点：整卷读取+分块可能几分钟到几小时，页面必须显示"正在捕获"
+         而不是让用户对着没变化的表格等（2026-12-02 现场：点了没反应）。 */
+      return '<span class="badge bg-info text-dark" title="' + esc(v.last_message || "") +
+        '"><span class="spinner-border spinner-border-sm me-1"></span>' +
+        esc(T("捕获中")) + '</span>';
+    }
     if (v.running && v.status === "error") {
       /* 线程还在、但连续失败：状态必须如实显示异常，不能显示「持续捕获中」 */
       return '<span class="badge badge-fail" title="' + esc(v.last_message || "") + '">' +
@@ -61,21 +68,35 @@
           "<td>" + esc(String(v.keep_points || "")) + "</td>" +
           "<td>" + esc(String(v.points || 0)) + "</td>" +
           "<td>" + esc(fmtTime(v.last_point_at)) + "</td>" +
-          "<td>" + statusCell(v) + "</td>" +
+          "<td>" + statusCell(v) +
+          (v.last_error
+            ? '<div class="small text-danger" title="' + esc(v.last_error) + '">' +
+              esc(String(v.last_error).slice(0, 120)) + "</div>"
+            : (v.capturing && v.last_message
+                ? '<div class="small text-muted">' + esc(v.last_message) + "</div>"
+                : "")) + "</td>" +
           '<td class="text-end"><div class="btn-row">' +
           (v.running
             ? '<button class="btn btn-sm btn-outline-secondary" onclick="vcdpAction(' + v.id + ',\'stop\')" title="' + esc(T("停止持续捕获")) + '"><i class="bi bi-stop-fill"></i></button>'
             : '<button class="btn btn-sm btn-primary" onclick="vcdpAction(' + v.id + ',\'start\')" title="' + esc(T("开始持续捕获")) + '"><i class="bi bi-play-fill"></i></button>') +
           '<button class="btn btn-sm btn-outline-secondary" onclick="vcdpAction(' + v.id + ',\'capture\')" title="' + esc(T("立即抓一个恢复点")) + '"><i class="bi bi-camera"></i></button>' +
+          '<button class="btn btn-sm btn-outline-secondary" onclick="vcdpShowLog(' + v.id + ')" title="' + esc(T("查看捕获日志（失败原因/进度）")) + '"><i class="bi bi-file-text"></i></button>' +
           '<button class="btn btn-sm btn-outline-info" onclick="loadVcdpPoints(' + v.id + ')" title="' + esc(T("恢复点时间轴")) + '"><i class="bi bi-clock-history"></i></button>' +
           '<button class="btn btn-sm btn-outline-danger" onclick="vcdpDelete(' + v.id + ",'" + esc(String(v.name || "").replace(/'/g, "")) + "')\" title=\"" + esc(T("删除保护卷（不删已入库块）")) + '"><i class="bi bi-trash"></i></button>' +
           "</div></td></tr>";
       }).join("");
+      /* 有卷在捕获：自动刷新（进度/失败原因会变化），否则用户会以为页面卡死 */
+      var anyCapturing = list.some(function (v) { return v.capturing; });
+      if (anyCapturing) {
+        clearTimeout(_autoTimer);
+        _autoTimer = setTimeout(function () { window.loadVcdpVolumes(); }, 3000);
+      }
     } catch (e) {
       tb.innerHTML = '<tr><td colspan="9" class="text-center text-danger py-3">' +
         esc(T("加载失败") + "：" + (e.message || e)) + "</td></tr>";
     }
   };
+  var _autoTimer = null;
 
   // 被保护主机下拉：空 = 平台本机；选纳管主机 = 保护其他机器的卷（SSH 零安装）
   async function _fillVcdpHosts() {
@@ -229,21 +250,90 @@
     }
   };
 
+  /* 后台抓点的轮询：捕获中 → 每 2s 刷新卷列表；结束后刷新恢复点并报结果/失败原因 */
+  var _capTimers = {};
+  function pollCapture(vid) {
+    if (_capTimers[vid]) return;
+    _capTimers[vid] = setInterval(async function () {
+      try {
+        var r = await api("GET", "/api/volume-cdp/" + vid);
+        var v = (r && r.volume) || {};
+        await window.loadVcdpVolumes();
+        if (v.capturing) return;
+        clearInterval(_capTimers[vid]); delete _capTimers[vid];
+        if (v.last_error) {
+          window.BKP.toast(T("捕获失败") + "：" + String(v.last_error).slice(0, 200) +
+            "（" + T("点该行「日志」查看完整原因") + "）", "danger");
+        } else {
+          window.BKP.toast(T("恢复点已生成"), "success");
+        }
+        if (window.__vcdpVid === vid) window.loadVcdpPoints(vid);
+      } catch (e) { /* 轮询失败下一轮再试 */ }
+    }, 2000);
+  }
+
   window.vcdpAction = async function (vid, action) {
     try {
       var r = await api("POST", "/api/volume-cdp/" + vid + "/" + action);
       if (action === "capture") {
-        window.BKP.toast(T("已生成恢复点") + " " + T("序号") + " " + (r.seq || "") +
-          "（" + T("变化块") + " " + (r.changed_blocks || 0) + " / " + T("新增块") + " " +
-          (r.new_blocks || 0) + "）" + (r.note ? "；" + r.note : ""), "success");
-        if (window.__vcdpVid === vid) window.loadVcdpPoints(vid);
+        if (r && r.accepted === false) {
+          window.BKP.toast(r.message || T("该卷正在捕获中"), "warning");
+        } else if (r && r.accepted) {
+          window.BKP.toast(r.message || T("已开始捕获（后台执行）"), "success");
+          await window.loadVcdpVolumes();
+          pollCapture(vid);
+        } else {
+          /* 同步返回（测试/兼容路径） */
+          window.BKP.toast(T("已生成恢复点") + " " + T("序号") + " " + (r.seq || "") +
+            "（" + T("变化块") + " " + (r.changed_blocks || 0) + " / " + T("新增块") + " " +
+            (r.new_blocks || 0) + "）" + (r.note ? "；" + r.note : ""), "success");
+          if (window.__vcdpVid === vid) window.loadVcdpPoints(vid);
+        }
       } else {
         window.BKP.toast(r.message || T("操作完成"), "success");
       }
     } catch (e) {
-      window.BKP.toast((e.message || e), "danger");
+      var detail = (e && e.data && (e.data.detail || e.data.error)) || e.message || e;
+      window.BKP.toast(String(detail), "danger");
     }
     window.loadVcdpVolumes();
+  };
+
+  /* 捕获详细日志：失败原因 + 操作日志全文（失败时能看到卡在哪一步/哪条命令） */
+  window.vcdpShowLog = async function (vid) {
+    var modalEl = document.getElementById("vcdpLogModal");
+    if (!modalEl) return;
+    var txt = document.getElementById("vcdpLogText");
+    var err = document.getElementById("vcdpLogErr");
+    var meta = document.getElementById("vcdpLogMeta");
+    window.__vcdpLogVid = vid;
+    txt.textContent = T("加载中…");
+    err.classList.add("d-none");
+    meta.textContent = "";
+    new bootstrap.Modal(modalEl).show();
+    try {
+      var r = await api("GET", "/api/volume-cdp/" + vid + "/log");
+      txt.textContent = (r && r.text) || T("暂无日志");
+      meta.textContent = (r.log_path ? (T("日志文件") + "：" + r.log_path + " · ") : "") +
+        (T("状态") + "：" + (r.status || "-")) +
+        (r.capturing ? " · " + T("正在捕获") : "");
+      if (r && r.last_error) {
+        err.textContent = T("最近一次失败原因") + "：" + r.last_error;
+        err.classList.remove("d-none");
+      }
+    } catch (e) {
+      txt.textContent = T("加载日志失败") + "：" + ((e && e.message) || e);
+    }
+  };
+
+  window.vcdpCaptureFromLog = function () {
+    var vid = window.__vcdpLogVid;
+    var modalEl = document.getElementById("vcdpLogModal");
+    if (modalEl) {
+      var ins = bootstrap.Modal.getInstance(modalEl);
+      if (ins) ins.hide();
+    }
+    if (vid) window.vcdpAction(vid, "capture");
   };
 
   window.vcdpDelete = async function (vid, name) {

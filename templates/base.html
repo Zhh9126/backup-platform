@@ -186,7 +186,7 @@
         <a class="nav-link {% if page=='vm' %}active{% endif %}" href="/vm" title="虚拟机备份（整机恢复点 / 永久增量 / 克隆新 VM）"><i class="bi bi-pc-display-horizontal"></i> <span class="nav-label">虚拟机备份</span></a>
         <a class="nav-link {% if page=='container' %}active{% endif %}" href="/container" title="容器与 Kubernetes 备份：Docker 容器（镜像 + 运行配置 + 命名卷）/ K8s 命名空间（资源对象 + PVC 数据），宿主机与管理节点零安装" data-perm="backup.task.view"><i class="bi bi-boxes"></i> <span class="nav-label">容器/K8s备份</span></a>
         <a class="nav-link {% if page=='ai_backup' %}active{% endif %}" href="/ai_backup" title="AI模型备份：模型权重/检查点、向量索引（Qdrant/Chroma）、训练数据集与元数据的跨层一致性保护计划"><i class="bi bi-cpu"></i> <span class="nav-label">AI模型备份</span></a>
-        <a class="nav-link {% if page=='rag_backup' %}active{% endif %}" href="/rag_backup" title="RAG知识库备份：向量索引 + 原始文档 + embedding 配置指纹，固化质量基线，恢复前拦截配置漂移，支持异机恢复"><i class="bi bi-diagram-3"></i> <span class="nav-label">RAG知识库备份</span></a>
+        <a class="nav-link {% if page=='rag_backup' %}active{% endif %}" href="/rag_backup" title="RAG备份：多向量库快照（Qdrant/Milvus/Weaviate/Elasticsearch/Chroma/pgvector）+ 原始文档 + embedding 配置指纹，固化质量基线，恢复前拦截配置漂移，异机走纳管 SSH 通道"><i class="bi bi-diagram-3"></i> <span class="nav-label">RAG备份</span></a>
         <div class="nav-parent {% if page in ('storage-media','storage','tape') %}active{% endif %}" id="storageNavParent" data-nav-group data-target="storageNavSub" role="button" tabindex="0" title="存储管理：备份落点与介质（存储池 / 磁带库 / FTP / NFS / 外挂）" data-perm="backup.storage.manage">
           <i class="bi bi-hdd-rack"></i> <span class="nav-label">存储管理</span>
           <i class="bi bi-chevron-down nav-caret"></i>
@@ -352,12 +352,12 @@
   <!-- 首屏注入 META（数据库类型/显示名/默认端口）：必须在 bkp-core.js 之前，
        否则依赖 BKP.META 的下拉会被填成空（见 app.py context_processor 注释） -->
   <script>window.__BKP_META__ = {{ bkp_meta | default({}) | tojson }};</script>
-  <script src="/static/js/i18n.js?v=2026120104"></script>
+  <script src="/static/js/i18n.js?v=2026120205"></script>
   <script src="/static/js/notifications.js?v=2026112915"></script>
   <script src="/static/js/bkp-core.js?v=2026112915"></script>
   <script src="/static/js/pager.js?v=2026112915"></script>
   <script src="/static/js/precheck.js?v=2026112915"></script>
-  <script src="/static/js/app.js?v=2026120105"></script>
+  <script src="/static/js/app.js?v=2026120208"></script>
   {% if has_ai_agent %}<script src="/static/js/ai-agent.js?v=2026112915"></script>{% endif %}
   <script>
     // 按权限隐藏菜单（每个 <a class="nav-link" data-perm="..."> 命中则可见）

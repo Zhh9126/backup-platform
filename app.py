@@ -755,7 +755,7 @@ def create_app() -> Flask:
     @app.route("/rag_backup")
     @login_required
     def rag_backup_page():
-        """RAG知识库备份（独立一级菜单）：配置指纹 / 质量基线 / 异机恢复校验。"""
+        """RAG备份（独立一级菜单）：多向量库快照 + 配置指纹 / 质量基线 / 异机恢复校验。"""
         return render_template("rag_backup.html", page="rag_backup")
 
     @app.route("/realtime")

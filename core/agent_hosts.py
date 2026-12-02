@@ -83,6 +83,46 @@ def get_by_host(hostname: str, db_type: str = "") -> dict:
     return {}
 
 
+def best_channel(hostname: str, timeout: int = 5) -> dict:
+    """按主机地址选**可用的 Agent 通道**（在线探活通过才返回，否则 {}）。
+
+    与 :func:`get_by_host` 的差别：
+      · 不要求库型匹配——操作系统 / 卷级 / 文件类保护不区库型，同一台主机
+        上登记的 Agent 可能是按 mysql/os 等库型注册的；
+      · **先探活再返回**——避免把"登记了但进程没起来"的 Agent 当作可用通道，
+        让调用方无谓地等一次超时（现场：块级整机备份提示"仅支持本机/代理直连"，
+        用户明明装了 Agent）。
+    返回结构可直接作为 ``remote_dump._connect`` 的 host 描述符（transport=agent）。
+    """
+    hostname = str(hostname or "").strip()
+    if not hostname:
+        return {}
+    try:
+        rows = db.query("SELECT * FROM agent_hosts WHERE enabled=1 AND hostname=?",
+                        (hostname,)) or []
+    except Exception:                       # noqa: BLE001
+        return {}
+    # 通用记录（db_type=''）优先：它代表"整机级"Agent，能力最全
+    rows = sorted([dict(r) for r in rows],
+                  key=lambda r: 1 if (r.get("db_type") or "") else 0)
+    from core.agent_client import AgentTransport
+    for r in rows:
+        try:
+            AgentTransport(r["hostname"], int(r.get("port") or 8466),
+                           get_token(r), timeout=timeout).health()
+        except Exception:                   # noqa: BLE001
+            continue
+        return {"name": r.get("name") or hostname,
+                "host_key": r.get("host_key") or ("root@%s:22" % hostname),
+                "hostname": r["hostname"],
+                "port": int(r.get("port") or 8466),
+                "transport": "agent",
+                "agent_token": get_token(r),
+                "os_type": "linux",
+                "remark": "Agent 代理通道（免 SSH）"}
+    return {}
+
+
 def get_by_id(agent_id: int) -> dict:
     r = db.query_one("SELECT * FROM agent_hosts WHERE id=?", (int(agent_id),))
     return dict(r) if r else {}

@@ -62,15 +62,25 @@ def probe_rag_kb(kb_id):
         return jsonify({"error": str(e)}), 400
 
 
+@api_bp.route("/rag-kb/engines", methods=["GET"])
+@login_required
+def rag_vector_engines():
+    """受支持的向量库清单（含能否真实读元数据的能力标注，供前端下拉/说明）。"""
+    return jsonify({"engines": rag_backup.list_engines()})
+
+
 @api_bp.route("/rag-kb/<int:kb_id>/target-probe", methods=["POST"])
 @login_required
 def probe_rag_target(kb_id):
-    """探测异机恢复目标是否就绪（Qdrant 真实探测 / 其它库型 TCP 可达性）。"""
+    """探测异机恢复目标：纳管 SSH 通道优先（目标机本机执行），直连兜底。"""
     kb = rag_backup.get_kb(kb_id)
     if not kb:
         return jsonify({"error": "知识库不存在"}), 404
+    data = request.get_json(force=True, silent=True) or {}
+    override = {k: data[k] for k in ("target_host", "target_port", "target_path")
+                if k in data}
     try:
-        return jsonify(rag_backup.probe_target(kb))
+        return jsonify(rag_backup.probe_target(kb, override or None))
     except rag_backup.RAGError as e:
         return jsonify({"error": str(e)}), 400
     except Exception as e:                      # noqa: BLE001

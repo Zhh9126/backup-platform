@@ -20,6 +20,7 @@ import logging
 import os
 import re
 import threading
+import time
 from datetime import datetime, timedelta
 from typing import Optional
 
@@ -41,8 +42,26 @@ _STEP_LOCK = threading.Lock()
 _STEPS = {}          # request_id -> ["12:00:01 ...", ...]
 
 
+def clone_log_path(request_id) -> str:
+    """克隆执行日志文件路径（``BACKUP_ROOT/clone_logs/<id>.log``）。"""
+    try:
+        rid = int(request_id)
+    except (TypeError, ValueError):
+        return ""
+    try:
+        root = os.path.join(str(config.get_backup_root()), "clone_logs")
+        os.makedirs(root, exist_ok=True)
+    except Exception:                       # noqa: BLE001
+        return ""
+    return os.path.join(root, "%s.log" % rid)
+
+
 def record_step(request_id, message: str) -> str:
-    """记录一条克隆执行步骤（进程内环形缓冲，最多 60 条）。"""
+    """记录一条克隆执行步骤。
+
+    同时进进程内缓冲（供失败时落 note）与**磁盘日志文件**：进程重启、调度器
+    在另一个进程执行都不丢，页面「日志」按钮直接读文件。
+    """
     try:
         rid = int(request_id)
     except (TypeError, ValueError):
@@ -53,7 +72,37 @@ def record_step(request_id, message: str) -> str:
         arr.append(line)
         if len(arr) > 60:
             del arr[:-60]
+    try:
+        path = clone_log_path(rid)
+        if path:
+            with open(path, "a", encoding="utf-8") as fh:
+                fh.write(line + "\n")
+    except Exception:                       # noqa: BLE001 - 日志失败不影响克隆
+        pass
     return line
+
+
+def read_clone_log(request_id, limit_lines: int = 800) -> dict:
+    """读取克隆执行日志：文件优先，无文件回退 note（历史请求/日志被清）。"""
+    rid = int(request_id)
+    path = clone_log_path(rid)
+    lines, source = [], "file"
+    if path and os.path.isfile(path):
+        try:
+            with open(path, encoding="utf-8", errors="replace") as fh:
+                lines = [x.rstrip() for x in fh.read().splitlines() if x.strip()]
+        except Exception as exc:            # noqa: BLE001
+            lines = ["读取日志文件失败：%s" % str(exc)[:200]]
+    if not lines:
+        source = "note"
+        req = models.get_clone_request(rid, include_secret=False) or {}
+        lines = [x.strip() for x in str(req.get("note") or "").splitlines()
+                 if x.strip()]
+    if limit_lines and len(lines) > limit_lines:
+        lines = lines[-limit_lines:]
+    return {"id": rid, "source": source,
+            "log_path": path if source == "file" else "",
+            "lines": lines, "text": "\n".join(lines)}
 
 
 def drain_steps(request_id) -> list:
@@ -139,16 +188,23 @@ class CloneService:
         self.logger = logger or _logger
 
     # ------------------------- 申请 -------------------------
-    def request_clone(self, source_record_id: int, target_env: str,
-                      requested_by: str, note: str = "",
+    def request_clone(self, source_record_id: int = None, target_env: str = "",
+                      requested_by: str = "anonymous", note: str = "",
                       itsm_system: str = None,
-                      target_host: str = "127.0.0.1",
+                      target_host: str = "",
                       target_password: str = "",
                       clone_mode: str = "logical",
                       live_source_db: str = "",
                       purpose: str = "test",
-                      databases: list = None) -> dict:
+                      databases: list = None,
+                      task_id: int = None) -> dict:
         """提交克隆申请。
+
+        克隆来源（二选一，2026-12-02 起支持直连数据库）：
+        - source_record_id：既有备份记录的产物（历史口径）
+        - task_id：**直接克隆数据库**——不需要先有备份，平台在克隆流程里先对
+          该任务做一次即时快照（复用既有备份通道，日志逐步可见），再拉起 VDB。
+          目标主机填另一台机器即为「把库克隆到其他机器」。
 
         clone_mode：
         - logical（默认）：从备份产物逻辑导入克隆（mysqldump/pg_restore 流式导入）
@@ -171,9 +227,20 @@ class CloneService:
 
         itsm 模式（CLONE_AUTO_APPROVE=false）：走原审批流。
         """
-        rec = models.get_record(source_record_id)
-        if not rec:
+        rec = models.get_record(source_record_id) if source_record_id else None
+        if source_record_id and not rec:
             raise ValueError(f"源备份记录不存在: {source_record_id}")
+        task = None
+        if task_id:
+            try:
+                task = models.get_task(int(task_id), include_secret=True)
+            except (TypeError, ValueError):
+                task = None
+            if not task:
+                raise ValueError("源数据库任务不存在: %s" % task_id)
+        if not rec and not task:
+            raise ValueError("必须指定克隆来源：备份记录（source_record_id）"
+                             "或数据库任务（task_id）")
         target_env = (target_env or "").strip()
         if not target_env:
             raise ValueError("目标环境 target_env 必填")
@@ -187,22 +254,29 @@ class CloneService:
         # VDB 克隆预检（只读，对标 zBackup clonePreflight）：在创建申请之前
         # 拦住产物缺失 / 目标端口不可达 / 安全隔离态，避免拉起半成品 VDB。
         from core.clone_preflight import preflight as _clone_preflight
-        pf = _clone_preflight(rec, target_host=target_host,
-                              target_password=target_password,
-                              note=note, clone_mode=clone_mode)
-        if not pf["ok"]:
-            raise ValueError("克隆预检未通过: " + "；".join(pf["errors"]))
-        if pf["warnings"]:
-            self.logger.info("[clone] 预检提示: %s", "；".join(pf["warnings"]))
+        if rec:
+            pf = _clone_preflight(rec, target_host=target_host,
+                                  target_password=target_password,
+                                  note=note, clone_mode=clone_mode)
+            if not pf["ok"]:
+                raise ValueError("克隆预检未通过: " + "；".join(pf["errors"]))
+            if pf["warnings"]:
+                self.logger.info("[clone] 预检提示: %s", "；".join(pf["warnings"]))
+        else:
+            # 直连克隆（源=数据库任务）：此刻还没有产物，产物类预检放到即时快照
+            # 之后（_snapshot_from_task → _launch_vdb 的通道校验）。
+            self.logger.info("[clone] 直连克隆：跳过产物类预检（先做即时快照）")
 
-        # 克隆模式编码进 note（免改表结构，_launch_vdb 解析）
+        # 克隆模式与来源编码进 note（免改表结构，_launch_vdb / 快照阶段解析）
         mode_tag = f"[clone_mode={clone_mode}]"
         if live_source_db:
             mode_tag += f"[live_src={live_source_db}]"
+        if task:
+            mode_tag += f"[source=task:{int(task['id'])}]"
         note = (mode_tag + "\n" + note) if note else mode_tag
 
         req_id = models.create_clone_request({
-            "source_record_id": source_record_id,
+            "source_record_id": (int(rec["id"]) if rec else None),
             "target_env": target_env,
             "target_host": target_host,
             "target_password": target_password or "",
@@ -225,6 +299,11 @@ class CloneService:
             })
             models.update_clone_request(req_id, {"itsm_ticket_id": ticket["id"]})
 
+        record_step(req_id, "克隆申请已创建：来源=%s，模式=%s，目标主机=%s，申请人=%s"
+                    % (("备份记录 %s" % source_record_id) if source_record_id
+                       else ("数据库任务 %s" % task_id),
+                       clone_mode, target_host, requested_by))
+
         if config.CLONE_AUTO_APPROVE:
             self.logger.info("[clone] 申请 %s 已提交，免审批直通拉起（env=%s, by=%s）",
                              req_id, target_env, requested_by)
@@ -233,6 +312,53 @@ class CloneService:
             self.logger.info("[clone] 申请 %s 已提交，等待审批（env=%s, by=%s）",
                              req_id, target_env, requested_by)
         return self.get_clone(req_id)
+
+    @staticmethod
+    def _task_id_of(req: dict) -> int:
+        """从 note 解析直连克隆的源任务 id（``[source=task:7]``）。"""
+        m = re.search(r"\[source=task:(\d+)\]", str((req or {}).get("note") or ""))
+        return int(m.group(1)) if m else 0
+
+    def _snapshot_from_task(self, task_id: int, request_id: int) -> int:
+        """直连克隆：对源库做一次即时快照，返回备份记录 id。
+
+        用户口径（2026-12-02）「直接把数据库进行克隆啊，不是克隆备份任务的」：
+        克隆源可以是数据库任务本身——先按既有备份通道抓一份当前数据的快照，
+        再走克隆通道拉起 VDB。整个过程逐步写日志，页面上可查。
+        """
+        from core import scheduler
+        task = models.get_task(task_id, include_secret=True)
+        if not task:
+            raise ValueError("源数据库任务不存在: %s" % task_id)
+        row0 = db.query_one(
+            "SELECT MAX(id) AS i FROM backup_records WHERE task_id=?", (task_id,)) or {}
+        before = int(row0.get("i") or 0)
+        record_step(request_id, "直连克隆：开始对任务「%s」（%s）做即时快照"
+                    % (task.get("name") or task_id, task.get("db_type") or "-"))
+        res = scheduler.run_task_now(task_id, operator="clone")
+        rec = dict(res) if isinstance(res, dict) else {}
+        if rec.get("accepted") or not rec.get("id"):
+            # 文件类备份走异步队列：轮询该任务新增记录直到终态（最长 10 分钟）
+            rec = {}
+            for _ in range(600):
+                time.sleep(1)
+                row = db.query_one(
+                    "SELECT id, status, message, size_bytes FROM backup_records "
+                    "WHERE task_id=? AND id>? ORDER BY id DESC LIMIT 1",
+                    (task_id, before))
+                if row and str(row.get("status") or "") in ("success", "failed"):
+                    rec = dict(row)
+                    break
+        if not rec.get("id"):
+            raise ValueError("即时快照未产出备份记录（任务可能被并发执行、被插件策略"
+                             "拦截或仍在执行）")
+        if str(rec.get("status") or "") == "failed":
+            raise ValueError("即时快照失败：%s" % (str(rec.get("message") or "")[:200]))
+        record_step(request_id, "即时快照完成：备份记录 %s（%s）"
+                    % (rec.get("id"),
+                       db.human_size(int(rec.get("size_bytes") or 0))))
+        models.update_clone_request(request_id, {"source_record_id": int(rec["id"])})
+        return int(rec["id"])
 
     def _provision_async(self, request_id: int) -> None:
         """后台线程拉起 VDB：creating → ready / failed（失败原因写入 note）。"""
@@ -250,7 +376,17 @@ class CloneService:
                 if not claimed:
                     return
                 req = models.get_clone_request(request_id, include_secret=True)
+                # 直连克隆（源=数据库任务）：先做即时快照拿到产物，再拉起 VDB
+                if not req.get("source_record_id"):
+                    src_task = self._task_id_of(req)
+                    if not src_task:
+                        raise ValueError("克隆来源缺失：既没有备份记录也没有数据库任务")
+                    self._snapshot_from_task(src_task, request_id)
+                    req = models.get_clone_request(request_id, include_secret=True)
                 self.logger.info("[clone] 请求 %s 开始拉起 VDB", request_id)
+                record_step(request_id, "开始拉起克隆库（目标环境 %s，目标主机 %s）"
+                            % (req.get("target_env") or "-",
+                               req.get("target_host") or "-"))
                 vdb_id = self._launch_vdb(req)
                 ttl = _default_ttl_days()
                 expires = _compute_expires(ttl)
@@ -259,6 +395,8 @@ class CloneService:
                     "vdb_instance_id": vdb_id,
                     "expires_at": expires,
                 })
+                record_step(request_id, "克隆库已就绪：VDB 实例 %s，到期 %s"
+                            % (vdb_id, expires))
                 self.logger.info("[clone] 请求 %s VDB %s 已就绪，到期 %s",
                                  request_id, vdb_id, expires)
                 # 交付即测数据量（对标国际先进克隆服务的克隆件容量视图）：
@@ -270,6 +408,7 @@ class CloneService:
                                         request_id, exc)
             except Exception as exc:
                 self.logger.error("[clone] 请求 %s 拉起失败: %s", request_id, exc)
+                record_step(request_id, "拉起失败：%s" % str(exc)[:300])
                 cur = self.get_clone(request_id) or {}
                 note = (cur.get("note") or "").strip()
                 # 失败原因 + 已执行步骤一起落库与系统日志：
@@ -620,6 +759,17 @@ class CloneService:
         rows = models.list_clone_requests()
         for r in rows:
             self._decorate_sizes(r)
+            # 直连克隆（源=数据库任务）：没有备份记录，列表要能看出源任务
+            if not r.get("source_record_id"):
+                tid = self._task_id_of(r)
+                if tid:
+                    r["source_task_id"] = tid
+                    try:
+                        t = models.get_task(tid)
+                        r["source_task_name"] = (t or {}).get("name") or ""
+                        r["source_db_type"] = (t or {}).get("db_type") or r.get("source_db_type")
+                    except Exception:           # noqa: BLE001
+                        r["source_task_name"] = ""
         return rows
 
     @staticmethod
@@ -748,7 +898,13 @@ class CloneService:
         """
         if req.get("vdb_instance_id"):
             raise ValueError("此申请仍有关联克隆资源，请先销毁后新建申请")
-        rec = models.get_record(req["source_record_id"]) or {}
+        _rid = req.get("source_record_id")
+        if not _rid:
+            raise ValueError("克隆源缺失：未绑定备份记录"
+                             "（直连克隆的即时快照未完成，或快照失败）")
+        rec = models.get_record(_rid) or {}
+        if not rec:
+            raise ValueError("克隆源备份记录不存在: %s" % _rid)
         db_type = rec.get("db_type") or "mysql"
         instance_name = f"clone_{req['id']}"
         (clone_mode, live_src), user_note = self._parse_mode(req)
@@ -756,7 +912,7 @@ class CloneService:
         req["note"] = user_note
         backup_path = rec.get("backup_path") or ""
         # 分步日志：失败时把这条链落到 note 与系统日志，用户不必再猜
-        record_step(req["id"], "开始克隆：备份记录 #%s（%s，%s 模式）"
+        record_step(req["id"], "开始克隆：备份记录 %s（%s，%s 模式）"
                     % (rec.get("id"), db_type, clone_mode))
         record_step(req["id"], "产物：%s（%s 字节）"
                     % (backup_path or "-", rec.get("size_bytes") or 0))

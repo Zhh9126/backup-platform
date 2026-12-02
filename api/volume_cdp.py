@@ -155,6 +155,7 @@ def api_vcdp_get(vid):
     if not vol:
         return jsonify({"error": "卷不存在"}), 404
     vol["running"] = int(vid) in volume_cdp._WORKERS
+    vol["capturing"] = volume_cdp.is_capturing(int(vid))
     vol["points"] = volume_cdp.list_points(vid, limit=200)
     return jsonify({"ok": True, "volume": vol})
 
@@ -188,12 +189,45 @@ def api_vcdp_stop(vid):
 @api_bp.route("/volume-cdp/<int:vid>/capture", methods=["POST"])
 @login_required
 def api_vcdp_capture(vid):
+    """抓一个恢复点。
+
+    默认**后台执行**并立即返回 202：几百 GB 的卷整卷读取+分块要跑很久，
+    同步请求必然被浏览器/反代超时掐断（现场表现就是"点了没反应，最后报错，
+    也没有详细日志"）。请求体传 ``{"sync": true}`` 可同步执行（自动化测试用）。
+    """
+    d = request.get_json(silent=True) or {}
     try:
-        return jsonify({"ok": True, **volume_cdp.capture_once(vid)})
+        if d.get("sync"):
+            return jsonify({"ok": True, **volume_cdp.capture_once(vid)})
+        res = volume_cdp.capture_async(vid)
+        return jsonify({"ok": True, **res}), (202 if res.get("accepted") else 200)
     except ValueError as e:
-        return jsonify({"error": str(e)}), 404
+        return jsonify({"error": str(e), "detail": str(e)}), 404
     except Exception as e:                      # noqa: BLE001
-        return jsonify({"error": "捕获失败: %s" % e}), 500
+        return jsonify({"error": "捕获失败: %s" % e, "detail": str(e)}), 500
+
+
+@api_bp.route("/volume-cdp/<int:vid>/log", methods=["GET"])
+@login_required
+def api_vcdp_log(vid):
+    """查看该卷最近一次捕获的详细日志（操作日志 + 失败原因 + 当前进度）。"""
+    from core import oplog
+    vol = volume_cdp.get_volume(vid)
+    if not vol:
+        return jsonify({"error": "卷不存在"}), 404
+    path = str(vol.get("log_path") or "")
+    text = oplog.read_path(path) if path else ""
+    if not text:
+        text = ("该卷还没有捕获日志文件（可能尚未捕获过，或旧版本创建的卷）。\n"
+                "当前现场：状态=%s；消息=%s；失败原因=%s\n"
+                % (vol.get("status"), vol.get("last_message") or "-",
+                   vol.get("last_error") or "-"))
+    return jsonify({"ok": True, "id": vid, "log_path": path, "text": text,
+                    "status": vol.get("status"),
+                    "capturing": volume_cdp.is_capturing(int(vid)),
+                    "last_message": vol.get("last_message") or "",
+                    "last_error": vol.get("last_error") or "",
+                    "capture_mode": vol.get("capture_mode") or "cdc"})
 
 
 @api_bp.route("/volume-cdp/<int:vid>/points", methods=["GET"])

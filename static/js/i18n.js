@@ -267,6 +267,15 @@ window.I18N = (function () {
     "立即备份": "Backup Now",
     "立即执行": "Run Now",
     "立即克隆": "Clone Now",
+    "克隆来源 *": "Clone source *",
+    "备份记录（历史备份产物）": "Backup record (historical artifact)",
+    "数据库任务（直连克隆当前数据）": "Database task (clone live data directly)",
+    "源数据库任务 *": "Source database task *",
+    "直连克隆：不要求先有备份，平台先抓一份当前数据快照，再拉起克隆库；过程逐步写入「日志」。": "Direct clone: no prior backup required; the platform takes a snapshot of current data first, then launches the clone DB, with every step written to the Log.",
+    "必填：纳管主机 IP / 其他机器 IP；本机填 127.0.0.1": "Required: managed host IP or another machine's IP; use 127.0.0.1 for the platform host",
+    "克隆库拉起位置。": "Where the clone database runs. ",
+    "：本机没有对应数据库实例时填 127.0.0.1 必然失败（这是最常见的克隆失败原因）。想克隆到其他机器就填那台机器 IP，并确保已纳管 SSH（零安装）；Oracle 用服务器自带的 impdp，平台侧无需客户端。": ": filling 127.0.0.1 when the platform host has no such database instance always fails (the most common clone failure). To clone to another machine, enter that machine's IP and manage its SSH (zero install); Oracle uses the server's own impdp, so no client is needed on the platform.",
+    "克隆执行日志": "Clone execution log",
     "立即分析": "Analyze Now",
     "立即巡检": "Inspect Now",
     "开始恢复": "Start Restore",
@@ -398,6 +407,7 @@ window.I18N = (function () {
     "行数": "Rows",
     "条数": "Count",
     "记录ID": "Record ID",
+    "作业": "Job",
     "记录": "Records",
     "关联记录": "Related Records",
     "操作人": "Operator",
@@ -4864,6 +4874,19 @@ window.I18N = (function () {
     "如 text-embedding-3-large": "e.g. text-embedding-3-large",
     "如 v2 / 2024-01": "e.g. v2 / 2024-01",
     "如：客服知识库-prod": "e.g. support-kb-prod",
+    // 卷级持续保护：后台捕获与失败原因（2026-12-02）
+    "捕获中": "Capturing",
+    "恢复点已生成": "Restore point created",
+    "该卷正在捕获中（上一轮尚未结束），完成后再试": "This volume is already capturing (previous run not finished); try again after it completes",
+    "该卷正在捕获中": "This volume is already capturing",
+    "已开始捕获（后台执行）": "Capture started in the background",
+    "已开始捕获（后台执行）；完成后恢复点会出现在下方列表": "Capture started in the background; the restore point appears in the list below when done",
+    "捕获失败": "Capture failed",
+    // 操作系统备份记录：删除记录（2026-12-02）
+    "删除记录": "Delete record",
+    "记录正在执行中，结束后再删除": "The record is running; delete it after it finishes",
+    "删除该记录？（默认只删记录，归档文件保留在磁盘上）": "Delete this record? (Only the record is deleted by default; the archive file stays on disk)",
+    "是否同时删除归档产物/块级作业台账？该操作不可恢复。\n点「取消」= 只删记录": "Also delete the archive file / block job entry? This cannot be undone.\nClick Cancel to delete the record only",
   });
 
   var PREFIXES = [
@@ -5713,8 +5736,8 @@ window.I18N = (function () {
     "备份引擎": "Backup engine",
     "标准归档（tar，整包）": "Standard archive (tar, whole set)",
     "块级（CDC 分块 + 去重 + 增量）": "Block-level (CDC chunking + dedup + incremental)",
-    "块级：按内容分块，重复数据只存一份；同一源再次备份只写变化块，恢复按清单精确重建并校验。仅本机/直连可用。":
-      "Block-level: content-defined chunks, duplicate data stored once; re-backup writes only changed chunks; restore rebuilds exactly per manifest with verification. Local/direct connections only.",
+    "块级：按内容分块，重复数据只存一份；同一源再次备份只写变化块，恢复按清单精确重建并校验。本机与远程主机（SSH / Agent 通道）均可，远程主机上不落临时产物。":
+      "Block-level: content-defined chunks, duplicate data stored once; re-backup writes only changed chunks; restore rebuilds exactly per manifest with verification. Works for the local host and for remote hosts over SSH / Agent (no temporary archive is left on the protected host).",
     "块级备份作业": "Block-level jobs",
     "内容定义分块（CDC）+ 内容寻址去重：同一份数据多次备份只存变化块。可在这里按作业恢复。":
       "Content-defined chunking (CDC) + content-addressed dedup: repeat backups store only changed chunks. Restore by job here.",
@@ -5725,8 +5748,8 @@ window.I18N = (function () {
     "复用块": "Reused chunks",
     "还没有块级作业：把上面的「备份引擎」选为块级后执行一次备份":
       "No block jobs yet: choose the block engine above and run a backup",
-    "块级备份当前仅支持本机；继续将按本机整机块级执行，确认？":
-      "Block-level backup currently supports the local host only; continue as local block backup?",
+    "块级备份按内容分块入库，整机数据量大时会持续较长时间（期间记录会显示已处理成员数与字节数）。确认开始？":
+      "Block-level backup chunks data into the store; whole-machine volumes take a long time (the record shows processed members and bytes while running). Start?",
     "恢复到目标目录（留空则恢复到默认恢复目录）":
       "Restore to target directory (leave empty for default restore directory)",
     "块级恢复完成：": "Block restore finished: ",
@@ -6141,6 +6164,24 @@ window.I18N = (function () {
     "如 192.168.163.60（须已纳管 SSH 或已装 Agent）": "e.g. 192.168.163.60 (SSH managed or Agent installed)",
     "异机说明": "Cross-host notes",
     "目标机需具备同名向量库实例（Qdrant/Chroma）与相同 embedding 配置；严格版本校验开启时配置不一致会拒绝恢复。": "The target host needs the same vector DB instance (Qdrant/Chroma) and identical embedding config; with strict version check enabled, mismatched config is refused.",
+    "RAG备份": "RAG Backup",
+    "RAG备份：多向量库快照（Qdrant/Milvus/Weaviate/Elasticsearch/Chroma/pgvector）+ 原始文档 + embedding 配置指纹，固化质量基线，恢复前拦截配置漂移，异机走纳管 SSH 通道": "RAG backup: multi vector-DB snapshots (Qdrant/Milvus/Weaviate/Elasticsearch/Chroma/pgvector) + source documents + embedding config fingerprint; quality baseline frozen, config drift blocked before restore, cross-host via managed SSH",
+    "向量库不止 Qdrant/Chroma：Qdrant / Milvus / Weaviate / Elasticsearch 可真实读取索引元数据，Chroma（目录型）与 pgvector（库内扩展）如实标注能力边界。本页额外锁定 embedding 模型版本 / 向量维度 / 分块规则，恢复前拦截配置漂移；异机恢复优先走纳管 SSH 通道（零安装、零 Agent）。": "Vector DBs go beyond Qdrant/Chroma: Qdrant, Milvus, Weaviate and Elasticsearch can read index metadata for real, while Chroma (directory-based) and pgvector (in-database extension) are labelled honestly with their limits. This page also pins the embedding model version, vector dimension and chunking rules to block config drift before restore; cross-host restore prefers the managed SSH channel (zero install, zero agent).",
+    "怎么备份 RAG：": "How to back up RAG: ",
+    "①向量索引任务保住向量库快照；②原始文档任务（文件/对象存储）保住可重建源；③": "1) a vector index task keeps the vector DB snapshot; 2) a source document task (file/object storage) keeps the rebuildable source; 3) ",
+    "本页锁定 embedding 配置指纹": "this page pins the embedding config fingerprint",
+    "——模型版本/维度/分块任一漂移，恢复后检索结果会变。备份前点「固化基线」，恢复前点「恢复校验」，异机场景先点「目标探测」确认通道。": " — any drift in model version, dimension or chunking changes retrieval results after restore. Click Freeze baseline before backup and Restore check before restore; for cross-host, run Target probe first to confirm the channel.",
+    "新建知识库": "New knowledge base",
+    "向量索引备份任务 *": "Vector index backup task *",
+    "选择任务后显示库型能力（能否读取索引元数据）": "Library capability (whether index metadata is readable) is shown after selecting a task",
+    "原始文档备份任务（文件/对象存储，可选）": "Source document backup task (file/object storage, optional)",
+    "— 留空：恢复到源主机 —": "— empty: restore to source host —",
+    "自定义地址（IP 或 user@ip:port）": "Custom address (IP or user@ip:port)",
+    "不选上方主机时填这里": "Fill here when no host above is selected",
+    "目标目录（目录型）": "Target directory (directory-based)",
+    "异机连接": "Cross-host connection ",
+    "优先走纳管 SSH 通道": "prefers the managed SSH channel",
+    "：平台在目标机本机执行探测与恢复，不受「向量库只监听 127.0.0.1」或防火墙限制，目标机无需安装任何 Agent；未纳管时回落到平台直连 IP:端口。Chroma 等目录型库用「目标目录」确认落点。": ": the platform probes and restores on the target host itself, unaffected by a vector DB listening only on 127.0.0.1 or by firewalls; no agent is required on the target. Without a managed host it falls back to direct IP:port. For directory-based DBs such as Chroma, set Target directory to pin the landing point.",
   });
 
   // Agent 发布物：只有二进制；缺包提示只提示一次
@@ -6148,6 +6189,31 @@ window.I18N = (function () {
     "平台暂无 Agent 二进制发布包（提示已忽略；状态变化时会重新提示）": "No Agent binary release package on this platform (notice dismissed; re-prompted when the state changes)",
     "二进制单文件 ELF（目标机零依赖、零源码）": "Single-file ELF binary (zero dependency, zero source on the target host)",
     "研发调试源码包（正式下发只用二进制）": "Dev-only source bundle (production delivery is binary only)",
+  });
+
+  // 卷级持续保护 / 操作系统备份：日志查看与进度/删除（2026-12-02）
+  Object.assign(EN, {
+    "捕获详细日志": "Capture Detailed Log",
+    "重新捕获": "Capture Again",
+    "查看捕获日志（失败原因/进度）": "View capture log (failure reason / progress)",
+    "查看作业日志": "View job log",
+    "查看执行日志（失败原因/进度）": "View execution log (failure reason / progress)",
+    "删除作业记录": "Delete job record",
+    "块级作业日志": "Block Job Log",
+    "操作系统备份日志": "OS Backup Log",
+    "最近一次失败原因": "Last failure reason",
+    "点该行「日志」查看完整原因": "click the row's Log button for the full reason",
+    "暂无日志": "No log yet",
+    "日志文件": "Log file",
+    "加载日志失败": "Failed to load log",
+    "个成员": "members",
+    "正在捕获": "Capturing",
+    "删除块级作业记录 #": "Delete block job record #",
+    "只删除作业台账，已入库的块由内容寻址库共享（删除记录不影响其它作业恢复）。": "Only the job record is removed; blocks are content-addressed and shared (other jobs can still restore).",
+    "该作业仍在执行：强制删除会中断记录跟踪。": "The job is still running: force delete stops record tracking.",
+    "作业记录已删除": "Job record deleted",
+    "任务已中断：超过 %d 分钟没有进度心跳（执行线程被杀/服务重启/OOM）。": "Task interrupted: no progress heartbeat for over %d minutes (thread killed / service restart / OOM).",
+    "Agent：": "Agent: ",
   });
 
   return {

@@ -1476,7 +1476,7 @@ class AIPredictor:
                 checked += 1
             else:
                 failed += 1
-                uncovered.append("#%s（任务 %s）%s内无成功的恢复校验报告"
+                uncovered.append("备份记录 %s（任务 %s）%s内无成功的恢复校验报告"
                                  % (r.get("id"), tid, stale_days))
         return {
             "enabled": True,

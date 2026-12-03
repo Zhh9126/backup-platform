@@ -550,11 +550,10 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/
 
 ## Docker 部署（含离线运行）
 
-> **v4.0.0 离线镜像**：`aidbm:4.0.0-local`（Docker save 产物
-> `packages/aidbm_4.0.0_image.tar.gz`，**900 MB**，附 `.sha256`）。
-> 包内含 3 个 tag（`aidbm:4.0.0-local` / `aidbm:4.0.0` / `aidbm:latest`），**工具链最全**：MySQL 8.0.42 客户端+mysqld、Percona XtraBackup 8.0.35 与 2.4、mariabackup、mongodump/mongorestore 100.9.4、redis-cli、OpenJDK 17 与 JDBC 驱动全套。
-> 导入：`docker load -i aidbm_4.0.0_image.tar.gz`；
-> 运行：`docker run -d --name aidbm -p 8080:8080 -v /data/backup-platform:/data aidbm:4.0.0-local`
+> **v4.1.3 离线镜像**：`aidbm_4.1.3_offline.tar.gz`（Docker save + gzip 产物，**约 1.3G**，附 `.sha256`）。
+> 包内含 4 个 tag（`aidbm:4.1.3` / `aidbm:latest` / `ghcr.io/zhh9126/backup-platform:v4.1.3` / `ghcr.io/zhh9126/backup-platform:latest`），**工具链最全 + AI 模块**：MySQL 8.0.42 客户端+mysqld、Percona XtraBackup 8.0.35 与 2.4、mariabackup、mongodump/mongorestore 100.9.4、redis-cli、OpenJDK 17 与 JDBC 驱动全套。
+> 导入：`docker load -i aidbm_4.1.3_offline.tar.gz`；
+> 运行：`docker run -d --name aidbm -p 8080:8080 -v /data/backup-platform:/data aidbm:4.1.3`
 > 镜像自带 `HEALTHCHECK`，`/login` 返回 200 即就绪；**镜像内已烘焙**全部备份/恢复工具
 > （MySQL 一族客户端 + Percona XtraBackup 2.4/8.0 + mariabackup + mongodump/restore +
 > JRE/JDBC 驱动），运行时零联网、零外部安装。
@@ -599,22 +598,30 @@ python tools/check_env.py
 {"registry-mirrors": ["https://docker.m.daocloud.io", "https://dockerproxy.com"]}
 ```
 
-> **离线交付包版本说明**：当前交付包 **`aidbm_3.0.1_offline.tar.gz`**（约 978M，gzip 压缩完整镜像，
-> 含全部运行依赖与备份工具；随包 `.sha256` 校验文件，导入前可 `sha256sum -c` 核对）。
-> **历史产物保留策略**：每个离线包约 1GB，发布流程在新包产出后清理历史版本包与旧镜像 tag，
-> 仅保留当前版本；**git tag 一律保留**，旧版本仍可用源码回溯，需要旧离线包请在清理前自行归档。
+> **离线交付包版本说明**：当前交付包 **`aidbm_4.1.3_offline.tar.gz`**（约 1.3G，gzip 压缩完整镜像，
+> 含全部运行依赖与备份工具 + AI 模块；随包 `.sha256` 校验文件，导入前可 `sha256sum -c` 核对）。
+> 包内已带 **4 个 tag**：`aidbm:4.1.3` / `aidbm:latest` /
+> `ghcr.io/zhh9126/backup-platform:v4.1.3` / `ghcr.io/zhh9126/backup-platform:latest`，
+> `docker load` 后**用任意一个名字都能启动**（不必再手动 `docker tag`）。
+> **历史产物保留策略**：每个离线包约 1GB+，发布流程在新包产出后清理历史版本包，
+> **git tag 一律保留**，旧版本仍可用源码回溯，需要旧离线包请在清理前自行归档。
 
 ### 离线导入
 
 ```bash
-# 交付包：aidbm_3.0.1_offline.tar.gz（gzip 压缩的完整镜像，含全部运行依赖与备份工具）
-docker load -i aidbm_3.0.1_offline.tar.gz
+# 交付包：aidbm_4.1.3_offline.tar.gz（gzip 压缩的完整镜像，含全部运行依赖与备份工具）
+sha256sum -c aidbm_4.1.3_offline.tar.gz.sha256     # 可选：先核对完整性
+docker load -i aidbm_4.1.3_offline.tar.gz
 
 # 导入后确认镜像名（离线环境不会自动去公网拉取）
 docker images | grep -E 'backup-platform|aidbm'
-# 包内镜像名为 aidbm:3.0.1；如需其它别名自行补 tag（同一镜像 ID，任选其一启动，全程零联网）：
-docker tag aidbm:3.0.1 aidbm:latest
+# 应看到 4 个 tag 指向同一 IMAGE ID，任选其一启动即可（全程零联网）：
+docker run -d --name aidbm -p 8080:8080 -v backup-data:/data \
+  -e BACKUP_ROOT=/data/backups --restart unless-stopped aidbm:latest
 ```
+
+> 若包内只有一个 tag（自己 `docker save` 时没打齐），才需要手工补：
+> `docker tag aidbm:4.1.3 aidbm:latest`。
 
 > 若遇到 `Unable to find image 'xxx' locally` 后跟着
 > `Get "https://registry-1.docker.io/v2/": context deadline exceeded`，
@@ -677,7 +684,7 @@ docker run -d --name aidbm -p 8080:8080 \
   --device /dev/sg2:/dev/sg2:rwm \
   -v /opt/backup-platform/data:/data \
   -e BACKUP_ROOT=/data/backups -e TZ=Asia/Shanghai \
-  aidbm:3.0.1
+  aidbm:4.1.3
 ```
 
 离线安装脚本支持 `TAPE_DEVICES="/dev/tape/by-id/scsi-XXXX-nst /dev/sg2" ./install.sh`，
@@ -705,11 +712,11 @@ docker run -d --name backup-platform \
   -v backup-data:/data \
   -e BACKUP_ROOT=/data/backups \
   --restart unless-stopped \
-  aidbm:3.0.1
+  aidbm:4.1.3
 ```
 
 > 离线环境请用**固定版本 tag**（不要用 `:latest` 指代"从公网拉最新"）。
-> 交付包内 `aidbm:3.0.1` 与自行补的 `aidbm:latest` 别名
+> 交付包内 `aidbm:4.1.3` 与自行补的 `aidbm:latest` 别名
 > 均与上面这个镜像名指向同一个镜像 ID，替换使用完全等效。
 
 > **备份文件存在哪？** 镜像默认把备份产物写到容器内 `/data/backups`（布局 `<该路径>/<数据库类型>/<任务ID_任务名>/`）。
@@ -720,14 +727,14 @@ docker run -d --name backup-platform \
 
 ```bash
 # 1. 导入新版本镜像（把交付包拷入离线机器）
-docker load -i aidbm_3.0.1_offline.tar.gz
+docker load -i aidbm_4.1.3_offline.tar.gz
 
 # 2. 停止并删除旧容器（备份数据在 backup-data 卷中，不受影响）
 docker stop backup-platform
 docker rm backup-platform
 
 # 3. 用新版本镜像启动（命令与首次部署完全一致，仅换镜像 tag）
-docker run -d --name backup-platform   -p 8080:8080   -v backup-data:/data   -e BACKUP_ROOT=/data/backups   --restart unless-stopped   aidbm:3.0.1
+docker run -d --name backup-platform   -p 8080:8080   -v backup-data:/data   -e BACKUP_ROOT=/data/backups   --restart unless-stopped   aidbm:4.1.3
 
 # 4.（可选）删除旧版本镜像释放空间
 docker rmi aidbm:3.0.0
@@ -745,7 +752,7 @@ docker stop backup-platform
 docker rm backup-platform
 
 # 2. 删除镜像
-docker rmi aidbm:3.0.1
+docker rmi aidbm:4.1.3
 
 # 3.（谨慎）删除数据卷 —— 会清掉全部备份产物与元数据，操作前务必
 #    先把备份文件拷贝转移！

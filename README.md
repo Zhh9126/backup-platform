@@ -15,7 +15,7 @@ Oracle · MySQL · MariaDB · PostgreSQL · Kingbase（金仓） · DM（达梦�
 
 **备份 · 恢复 · PITR · 数据迁移 · 数据同步 · 数据对比 · 容灾切换 · 恢复演练 · 预校验 · 克隆（VDB） · 不可变备份 · 巡检 · 监控 · AI 告警**
 
-[![Version](https://img.shields.io/badge/Version-v4.1.2-0D9488)](#更新日志)
+[![Version](https://img.shields.io/badge/Version-v4.1.3-0D9488)](#更新日志)
 [![License](https://img.shields.io/badge/License-MIT-green)](#许可证)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-blue)](https://www.python.org/)
 [![Docker](https://img.shields.io/badge/Docker-ghcr.io-2496ED)](#docker-部署含离线运行)
@@ -561,6 +561,29 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/
 
 > v1.4.4 起镜像已内置全部运行依赖与备份工具（Python 原生驱动 / JDBC+JRE / xtrabackup / mariabackup 等），`docker run` 开箱即用，无需再外部挂载任何工具目录。
 
+### 在线拉取（公网环境）
+
+```bash
+docker pull ghcr.io/zhh9126/backup-platform:latest        # 或指定版本 :v4.1.3
+docker run -d --name aidbm -p 8080:8080 -v backup-data:/data \
+  -e BACKUP_ROOT=/data/backups --restart unless-stopped \
+  ghcr.io/zhh9126/backup-platform:latest
+```
+
+> **镜像名就是拉取名**：`docker pull` 得到的镜像叫
+> `ghcr.io/zhh9126/backup-platform:latest`（或 `:v4.1.3`），**不会**自动变成
+> `aidbm:4.1.1` 之类的短名——`docker run aidbm:4.1.1` 会报
+> `Unable to find image 'aidbm:4.1.1' locally` 然后去公网拉（离线/被墙就卡住）。
+> 想用短名启动，先补一条 tag（同一镜像 ID，不改内容）：
+>
+> ```bash
+> docker tag ghcr.io/zhh9126/backup-platform:latest aidbm:latest
+> # 或指定版本：docker tag ghcr.io/zhh9126/backup-platform:v4.1.3 aidbm:4.1.3
+> ```
+>
+> 用 `docker images` 看实际 tag 再决定 run 什么名字；版本号以**容器内
+> `config.PLATFORM_VERSION` 与登录页页脚**为准，不要按记忆猜。
+
 ### 服务端环境自检（部署后先跑一遍）
 
 ```bash
@@ -858,6 +881,19 @@ docker build -t backup-platform:local .
 - 默认账号请立即修改（首登会标记 `must_change_password`）；生产环境建议限制来源 IP
 
 ## 更新日志
+
+### v4.1.3（2026-12-03）
+
+- **网络设备配置备份三处现场修复**：①编辑设备时密码留空点「测试 SSH 连接」被误报
+  "认证失败"——现在自动回退使用该设备/令牌已保存的凭据（表单重填则以表单为准）；
+  ②华为/H3C 的 `---- More ----` 分页没关导致配置**只抓到第一屏**（页面预览与下载都
+  残缺）——采集器现在自动翻页、产物不再残留分页提示符，没配关闭分页命令时按厂商
+  预设兜底，真到上限时在产物里明确标注"可能不完整"（不静默截断）；已抓残的旧备份
+  无法补救，**请重新备份一次**；③配置弹窗「复制到剪贴板」在 HTTP 环境报
+  `Cannot read properties of undefined (reading 'writeText')`——统一走剪贴板降级链。
+- **Docker 在线拉取说明纠偏**：`docker pull ghcr.io/zhh9126/backup-platform` 得到的
+  镜像名就是拉取名，不会自动变成 `aidbm:x.y.z`——README 明确 `docker run` 应用拉取
+  名（或先 `docker tag` 补短名），避免 `Unable to find image` 后卡在公网拉取。
 
 ### v4.1.2（2026-12-02）
 

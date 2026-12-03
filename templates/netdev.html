@@ -1389,6 +1389,8 @@
     resultEl.innerHTML = `<span class="spinner-border spinner-border-sm text-primary"></span> 测试中...`;
 
     const payload = {
+      // 编辑已有设备时带上 device_id：密码留空表示“不修改”，后端回退用库里的凭据
+      device_id: parseInt(document.getElementById("dev_id").value) || null,
       host: host,
       port: parseInt(document.getElementById("dev_port").value) || 22,
       token_id: tokenId ? parseInt(tokenId) : null,
@@ -1715,11 +1717,34 @@
 
   function copyConfigContent() {
     const text = document.getElementById("configModalPre").textContent;
-    navigator.clipboard.writeText(text).then(() => {
-      alert("已复制配置内容到剪贴板！");
-    }).catch(() => {
-      alert("复制失败，请手动选择复制。");
-    });
+    // HTTP 环境下 navigator.clipboard 为 undefined（非安全上下文），
+    // 统一走 app.js 的 window.copyText（clipboard API → execCommand 回退）
+    if (typeof window.copyText === "function") {
+      window.copyText(text).then(() => {
+        alert("已复制配置内容到剪贴板！");
+      }).catch(() => {
+        alert("复制失败，请手动选择复制。");
+      });
+      return;
+    }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(() => {
+        alert("已复制配置内容到剪贴板！");
+      }).catch(() => {
+        alert("复制失败，请手动选择复制。");
+      });
+      return;
+    }
+    const ta = document.createElement("textarea");
+    ta.value = text;
+    ta.style.position = "fixed";
+    ta.style.opacity = "0";
+    document.body.appendChild(ta);
+    ta.select();
+    let ok = false;
+    try { ok = document.execCommand("copy"); } catch (e) { ok = false; }
+    document.body.removeChild(ta);
+    alert(ok ? "已复制配置内容到剪贴板！" : "复制失败，请手动选择复制。");
   }
 
   async function deleteBackup(backupId) {

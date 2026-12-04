@@ -550,10 +550,26 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/
 
 ## Docker 部署（含离线运行）
 
-> **v4.1.4 离线镜像**：`aidbm_4.1.4_offline.tar.gz`（Docker save + gzip 产物，**约 1.4G**，附 `.sha256`）。
-> 包内含 4 个 tag（`aidbm:4.1.4` / `aidbm:latest` / `ghcr.io/zhh9126/backup-platform:v4.1.4` / `ghcr.io/zhh9126/backup-platform:latest`），**工具链最全 + AI 模块**：MySQL 8.0.42 客户端+mysqld、Percona XtraBackup 8.0.35 与 2.4、mariabackup、mongodump/mongorestore 100.9.4、redis-cli、OpenJDK 17 与 JDBC 驱动全套。
-> 导入：`docker load -i aidbm_4.1.4_offline.tar.gz`；
-> 运行：`docker run -d --name aidbm -p 8080:8080 -v /data/backup-platform:/data aidbm:4.1.4`
+### ⭐ 标准启动命令（**每次升级都用这一条，不要改容器名/镜像名**）
+
+```bash
+docker pull ghcr.io/zhh9126/backup-platform:latest
+docker run -d --name backup-platform -p 8080:8080 -v backup-data:/data \
+  -e BACKUP_ROOT=/data/backups --restart unless-stopped \
+  ghcr.io/zhh9126/backup-platform:latest
+```
+
+> **镜像名 = 你 pull 的那个完整名字**（`ghcr.io/zhh9126/backup-platform:latest`）。
+> `aidbm:x.y.z` / `aidbm:latest` **只存在于两种场景**：① 本机自己 `docker build`；
+> ② 离线包 `docker load` 之后。**`docker pull` 不会产生 `aidbm:*`**，所以
+> `docker run ... aidbm:latest` 必然报 `Unable to find image 'aidbm:latest' locally`。
+> 想用短名启动就先补别名：`docker tag ghcr.io/zhh9126/backup-platform:latest aidbm:latest`。
+> 一个镜像多名字很正常，`docker images` 看实际 tag 再敲命令，别凭记忆写。
+
+> **v4.1.5 离线镜像**：`aidbm_4.1.5_offline.tar.gz`（Docker save + gzip 产物，**约 1.4G**，附 `.sha256`）。
+> 包内含 4 个 tag（`aidbm:4.1.5` / `aidbm:latest` / `ghcr.io/zhh9126/backup-platform:v4.1.5` / `ghcr.io/zhh9126/backup-platform:latest`），**工具链最全 + AI 模块**：MySQL 8.0.42 客户端+mysqld、Percona XtraBackup 8.0.35 与 2.4、mariabackup、mongodump/mongorestore 100.9.4、redis-cli、OpenJDK 17 与 JDBC 驱动全套。
+> 导入：`docker load -i aidbm_4.1.5_offline.tar.gz`；
+> 运行：`docker run -d --name backup-platform -p 8080:8080 -v /data/backup-platform:/data ghcr.io/zhh9126/backup-platform:v4.1.5`
 > 镜像自带 `HEALTHCHECK`，`/login` 返回 200 即就绪；**镜像内已烘焙**全部备份/恢复工具
 > （MySQL 一族客户端 + Percona XtraBackup 2.4/8.0 + mariabackup + mongodump/restore +
 > JRE/JDBC 驱动），运行时零联网、零外部安装。
@@ -563,14 +579,14 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/
 ### 在线拉取（公网环境）
 
 ```bash
-docker pull ghcr.io/zhh9126/backup-platform:latest        # 或指定版本 :v4.1.3
-docker run -d --name aidbm -p 8080:8080 -v backup-data:/data \
+docker pull ghcr.io/zhh9126/backup-platform:latest        # 或指定版本 :v4.1.5
+docker run -d --name backup-platform -p 8080:8080 -v backup-data:/data \
   -e BACKUP_ROOT=/data/backups --restart unless-stopped \
   ghcr.io/zhh9126/backup-platform:latest
 ```
 
 > **镜像名就是拉取名**：`docker pull` 得到的镜像叫
-> `ghcr.io/zhh9126/backup-platform:latest`（或 `:v4.1.3`），**不会**自动变成
+> `ghcr.io/zhh9126/backup-platform:latest`（或 `:v4.1.5`），**不会**自动变成
 > `aidbm:4.1.1` 之类的短名——`docker run aidbm:4.1.1` 会报
 > `Unable to find image 'aidbm:4.1.1' locally` 然后去公网拉（离线/被墙就卡住）。
 > 想用短名启动，先补一条 tag（同一镜像 ID，不改内容）：
@@ -609,19 +625,22 @@ python tools/check_env.py
 ### 离线导入
 
 ```bash
-# 交付包：aidbm_4.1.4_offline.tar.gz（gzip 压缩的完整镜像，含全部运行依赖与备份工具）
-sha256sum -c aidbm_4.1.4_offline.tar.gz.sha256     # 可选：先核对完整性
-docker load -i aidbm_4.1.4_offline.tar.gz
+# 交付包：aidbm_4.1.5_offline.tar.gz（gzip 压缩的完整镜像，含全部运行依赖与备份工具）
+sha256sum -c aidbm_4.1.5_offline.tar.gz.sha256     # 可选：先核对完整性
+docker load -i aidbm_4.1.5_offline.tar.gz
 
 # 导入后确认镜像名（离线环境不会自动去公网拉取）
 docker images | grep -E 'backup-platform|aidbm'
 # 应看到 4 个 tag 指向同一 IMAGE ID，任选其一启动即可（全程零联网）：
-docker run -d --name aidbm -p 8080:8080 -v backup-data:/data \
-  -e BACKUP_ROOT=/data/backups --restart unless-stopped aidbm:latest
+docker run -d --name backup-platform -p 8080:8080 -v backup-data:/data \
+  -e BACKUP_ROOT=/data/backups --restart unless-stopped \
+  ghcr.io/zhh9126/backup-platform:latest
 ```
 
+> 离线包内 `aidbm:4.1.5` 与 `ghcr.io/zhh9126/backup-platform:v4.1.5` 是**同一个镜像 ID**
+> 的不同名字，用哪个都行；但**在线 pull 只会有 ghcr 名**，请按标准命令走。
 > 若包内只有一个 tag（自己 `docker save` 时没打齐），才需要手工补：
-> `docker tag aidbm:4.1.4 aidbm:latest`。
+> `docker tag aidbm:4.1.5 aidbm:latest`。
 
 > 若遇到 `Unable to find image 'xxx' locally` 后跟着
 > `Get "https://registry-1.docker.io/v2/": context deadline exceeded`，
@@ -679,12 +698,12 @@ mt  -f /dev/nst0 rewind && tar cvf /dev/nst0 /etc/hostname \
 单纯 `-v /dev:/dev` 会被 cgroup 拦截。
 
 ```bash
-docker run -d --name aidbm -p 8080:8080 \
+docker run -d --name backup-platform -p 8080:8080 \
   --device /dev/tape/by-id/scsi-XXXX-nst:/dev/tape/by-id/scsi-XXXX-nst:rwm \
   --device /dev/sg2:/dev/sg2:rwm \
   -v /opt/backup-platform/data:/data \
   -e BACKUP_ROOT=/data/backups -e TZ=Asia/Shanghai \
-  aidbm:4.1.4
+  ghcr.io/zhh9126/backup-platform:latest
 ```
 
 离线安装脚本支持 `TAPE_DEVICES="/dev/tape/by-id/scsi-XXXX-nst /dev/sg2" ./install.sh`，
@@ -712,12 +731,13 @@ docker run -d --name backup-platform \
   -v backup-data:/data \
   -e BACKUP_ROOT=/data/backups \
   --restart unless-stopped \
-  aidbm:4.1.4
+  ghcr.io/zhh9126/backup-platform:latest
 ```
 
-> 离线环境请用**固定版本 tag**（不要用 `:latest` 指代"从公网拉最新"）。
-> 交付包内 `aidbm:4.1.4` 与自行补的 `aidbm:latest` 别名
-> 均与上面这个镜像名指向同一个镜像 ID，替换使用完全等效。
+> 离线环境请用**固定版本 tag**（如 `ghcr.io/zhh9126/backup-platform:v4.1.5`，
+> 不要用 `:latest` 指代"从公网拉最新"）。
+> 离线包内的 `aidbm:4.1.5` / `aidbm:latest` 与上面这个镜像名指向**同一个镜像 ID**，
+> 替换使用完全等效；但在线 `docker pull` 只会产生 ghcr 名。
 
 > **备份文件存在哪？** 镜像默认把备份产物写到容器内 `/data/backups`（布局 `<该路径>/<数据库类型>/<任务ID_任务名>/`）。
 > **必须把 `/data` 挂载到宿主机持久化卷**，否则备份会写进容器可写层（`docker inspect` 的 UpperDir 里能看到，重建容器即丢失）。
@@ -727,17 +747,17 @@ docker run -d --name backup-platform \
 
 ```bash
 # 1. 导入新版本镜像（把交付包拷入离线机器）
-docker load -i aidbm_4.1.4_offline.tar.gz
+docker load -i aidbm_4.1.5_offline.tar.gz
 
 # 2. 停止并删除旧容器（备份数据在 backup-data 卷中，不受影响）
 docker stop backup-platform
 docker rm backup-platform
 
 # 3. 用新版本镜像启动（命令与首次部署完全一致，仅换镜像 tag）
-docker run -d --name backup-platform   -p 8080:8080   -v backup-data:/data   -e BACKUP_ROOT=/data/backups   --restart unless-stopped   aidbm:4.1.4
+docker run -d --name backup-platform   -p 8080:8080   -v backup-data:/data   -e BACKUP_ROOT=/data/backups   --restart unless-stopped   ghcr.io/zhh9126/backup-platform:v4.1.5
 
 # 4.（可选）删除旧版本镜像释放空间
-docker rmi aidbm:3.0.0
+docker rmi ghcr.io/zhh9126/backup-platform:v4.1.4
 ```
 
 > 升级不丢数据：元数据库、备份产物、日志都在 `backup-data` 卷（`/data`），
@@ -890,6 +910,19 @@ docker build -t backup-platform:local .
 ## 更新日志
 
 ### v4.1.5（2026-12-04）
+
+> **本次标准启动命令（与历史版本完全一致，只换 tag）**：
+>
+> ```bash
+> docker pull ghcr.io/zhh9126/backup-platform:latest
+> docker run -d --name backup-platform -p 8080:8080 -v backup-data:/data \
+>   -e BACKUP_ROOT=/data/backups --restart unless-stopped \
+>   ghcr.io/zhh9126/backup-platform:latest
+> ```
+>
+> 容器名固定 `backup-platform`；镜像名固定用 **pull 下来的完整名**。
+> `aidbm:*` 只有本地构建或离线包 `docker load` 后才有，直接 `docker run aidbm:latest`
+> 必然 `Unable to find image ... locally`（老问题，已在本版 README 全面纠正）。
 
 - **恢复校验新增「自动恢复测试」**：此前校验只查产物、要人工去克隆页建好副本才能做实启
   验证，报告长期停在"部分通过（没有就绪隔离副本）"。现在策略可开**自动恢复测试**

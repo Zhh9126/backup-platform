@@ -52,19 +52,19 @@
             <div class="wiz-step" data-step="4"><span class="wiz-dot"><i class="bi bi-check-lg"></i></span><span class="wiz-label">备份计划&确认</span></div>
           </div>
 
-          <!-- 步骤 1：基本参数 -->
+          <!-- 步骤 1：基本参数（三列铺满一行，不留空栅格） -->
           <div class="fwiz-pane" data-step="1">
           <div class="row g-3">
-            <div class="col-md-6">
+            <div class="col-md-4">
               <label class="form-label">业务系统 *</label>
               <input class="form-control" id="f_biz_system" placeholder="如：OA 办公系统、核心交易库" required>
               <div class="form-text">用于备份/恢复记录统一展示；任务名称仅用于任务管理</div>
             </div>
-            <div class="col-md-6">
+            <div class="col-md-4">
               <label class="form-label">任务名称 *</label>
               <input class="form-control" id="f_name" required>
             </div>
-            <div class="col-md-6">
+            <div class="col-md-4">
               <label class="form-label">备份类型</label>
               <select class="form-select" id="f_backup_type">
                 <option value="full">全量</option>
@@ -80,12 +80,13 @@
           <div class="row g-3">
             <div class="col-md-4">
               <label class="form-label">备份通道</label>
-              <select class="form-select" id="f_backup_transport" onchange="refreshFileHostSelects()">
+              <select class="form-select" id="f_backup_transport" onchange="refreshFileHostSelects()"
+                      title="Agent 代理：数据经源/目标机 Agent，被备份主机不用开 SSH；直连：平台经 SSH 直连；自动：有在线 Agent 时优先用 Agent">
                 <option value="auto">自动（有 Agent 优先）</option>
                 <option value="lanfree">Agent 代理（LAN-Free，免 SSH）</option>
                 <option value="lan">直连（SSH）</option>
               </select>
-              <div class="form-text">Agent 代理 = 数据流经源/目标机 Agent，被备份主机不用开 SSH；直连 = 平台经 SSH 直连；自动 = 有在线 Agent 时优先用 Agent。</div>
+              <div class="form-text">Agent 代理免 SSH；直连走 SSH；自动优先用在线 Agent</div>
             </div>
             <div class="col-md-4">
               <label class="form-label">源类型</label>
@@ -94,11 +95,12 @@
                 <option value="remote">远程主机</option>
               </select>
             </div>
-            <div class="col-md-4 f-remote-only d-none">
-              <label class="form-label">源远程主机 *</label>
+            <div class="col-md-4 f-remote-only">
+              <label class="form-label">源远程主机</label>
               <select class="form-select" id="f_remote_host"></select>
+              <div class="form-text" id="f_remote_host_tip">源类型选「远程主机」时必选</div>
             </div>
-            <div class="col-12">
+            <div class="col-md-8">
               <div class="d-flex align-items-center justify-content-between">
                 <label class="form-label mb-1">源路径（每行一个）</label>
                 <button class="btn btn-outline-primary btn-sm" type="button" id="f_discover_shares_btn"
@@ -121,7 +123,7 @@
               <select class="form-select" id="f_target_host"></select>
               <input class="form-control" id="f_target_path">
             </div>
-            <div class="col-12">
+            <div class="col-md-4">
               <label class="form-label">备份存储</label>
               <div class="alert alert-light border small mb-0 py-2">
                 <i class="bi bi-hdd-stack me-1"></i>
@@ -182,15 +184,6 @@
                 </label>
               </div>
             </div>
-            <div class="col-md-6">
-              <label class="form-label">重复数据删除范围</label>
-              <select class="form-select form-select-sm" id="f_dedup_scope">
-                <option value="global">全局共享（跨任务/跨周期，最高节省率）</option>
-                <option value="cycle">周期内局部重删 · 跨周期不重删（提升数据安全）</option>
-              </select>
-              <div class="form-text">周期以最近一次成功全量备份为界；跨周期不复用旧字节可避免块库损坏扩散</div>
-            </div>
-
             <div class="col-12 f-src-remote-box">
               <div class="form-check">
                 <input class="form-check-input" type="checkbox" id="f_win_hash_verify">
@@ -200,6 +193,15 @@
                 <div class="form-text">开启后可识别「时间戳被还原但内容已改写」，代价是每轮对每个文件读盘算哈希；仅对 Windows 远程源生效，DSM 侧零安装。</div>
               </div>
             </div>
+            <div class="col-md-6">
+              <label class="form-label">重复数据删除范围</label>
+              <select class="form-select form-select-sm" id="f_dedup_scope">
+                <option value="global">全局共享（跨任务/跨周期，最高节省率）</option>
+                <option value="cycle">周期内局部重删 · 跨周期不重删（提升数据安全）</option>
+              </select>
+              <div class="form-text">周期以最近一次成功全量备份为界；跨周期不复用旧字节可避免块库损坏扩散</div>
+            </div>
+
             <div class="col-md-6 f-src-remote-box">
               <label class="form-label">Windows 指纹清单上限（文件数）</label>
               <input class="form-control form-control-sm" id="f_win_max_files" type="number" min="1" value="50000">

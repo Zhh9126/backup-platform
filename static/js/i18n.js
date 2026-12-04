@@ -6242,6 +6242,10 @@ window.I18N = (function () {
     "Agent 只替代主机通道，数据库账号仍按实际填写；「测试连接」在平台侧探测，平台到库不通时属正常，可用「预检」验证 Agent 通道":
       "The Agent only replaces the host channel; the database account is still required. \"Test connection\" probes from the platform host, so it may fail while the Agent channel is fine — use Precheck to verify the Agent channel.",
     "（= Agent 主机）": "(= Agent host)",
+    "Agent 代理免 SSH；直连走 SSH；自动优先用在线 Agent":
+      "Agent proxy needs no SSH; direct uses SSH; auto prefers an online Agent",
+    "Agent 代理：数据经源/目标机 Agent，被备份主机不用开 SSH；直连：平台经 SSH 直连；自动：有在线 Agent 时优先用 Agent":
+      "Agent proxy: data goes through the Agent on the source/target host, so no SSH is needed there; direct: the platform connects over SSH; auto: prefer an online Agent",
   });
 
   Object.assign(EN, {
@@ -6259,6 +6263,9 @@ window.I18N = (function () {
     "Agent 代理 = 数据流经源/目标机 Agent，被备份主机不用开 SSH；直连 = 平台经 SSH 直连；自动 = 有在线 Agent 时优先用 Agent。":
       "Agent proxy: data flows through the Agent on the source/target host, so no SSH is needed there; Direct: the platform connects over SSH; Auto: prefer an online Agent.",
     "源远程主机 *": "Source host *",
+    "源远程主机": "Source host",
+    "源类型选「远程主机」时必选": "Required when the source type is a remote host",
+    "本地目录无需远程主机": "No remote host needed for a local directory",
     "远程主机": "Remote host",
   });
 

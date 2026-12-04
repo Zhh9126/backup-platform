@@ -1236,8 +1236,10 @@ body {
   line-height: 1.55; }
 
 /* ---------- 任务向导整页化（点新建=页内整屏展开，关闭=回列表） ---------- */
+/* 2026-12-04 用户反馈：向导左右留白过大、字段挤在中间。改为跟随主内容区铺满
+   （对齐「对象存储」页的全宽卡片观感），并收紧左右内边距。 */
 .task-page { margin-bottom: 20px; }
-.task-page .task-page-inner { max-width: min(1400px, 100%); margin: 0 auto; }
+.task-page .task-page-inner { max-width: min(1720px, 100%); margin: 0 auto; }
 .task-page .modal-content {
   border: none;
   border-radius: 14px;
@@ -1249,8 +1251,10 @@ body {
   border-bottom: 1px solid var(--border-color, #e2e8f0);
   flex: 0 0 auto;
 }
-.task-page .modal-body { padding: 22px 28px; }
-.task-page .modal-body .row.g-3 { row-gap: 18px; }
+.task-page .modal-body { padding: 20px 22px; }
+.task-page .modal-body .row.g-3 { row-gap: 16px; }
+/* 向导内说明文字统一紧凑：长解释用 title 提示，正文只留一行，避免把整行栅格撑高 */
+.task-page .form-text { font-size: 12px; line-height: 1.45; }
 .task-page .form-label { font-weight: 500; margin-bottom: 6px; }
 .task-page .modal-footer {
   padding: 14px 24px;

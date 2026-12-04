@@ -5046,9 +5046,22 @@
   };
 
   function bindFileTaskFormEvents() {
+    // 源主机下拉**始终占位**（本地目录时置灰），否则该行只剩 8 栅格、
+    // 右侧留一条空档（用户反馈"周围留白"）。禁用态仍可读值，保存逻辑不变。
     $("f_source_type").onchange = () => {
-      document.querySelectorAll(".f-remote-only").forEach((el) =>
-        el.classList.toggle("d-none", $("f_source_type").value !== "remote"));
+      const remote = $("f_source_type").value === "remote";
+      document.querySelectorAll(".f-remote-only").forEach((el) => {
+        el.classList.remove("d-none");
+        el.classList.toggle("opacity-50", !remote);
+        const sel = el.querySelector("select");
+        if (sel) sel.disabled = !remote;
+      });
+      const tip = $("f_remote_host_tip");
+      if (tip) {
+        tip.innerHTML = remote
+          ? "源类型选「远程主机」时必选"
+          : '<span class="text-muted">本地目录无需远程主机</span>';
+      }
     };
     $("f_target_type").onchange = () => {
       document.querySelectorAll(".f-target-remote").forEach((el) =>

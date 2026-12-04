@@ -6273,10 +6273,10 @@ window.I18N = (function () {
     "文件备份：按计划整目录打包备份": "File backup: pack whole directories on a schedule",
     "源端零安装：平台周期指纹扫描（或 Agent 事件流），仅拉取变更文件，版本化保留，可回滚到任一版本": "Nothing installed at the source: the platform scans fingerprints periodically (or consumes the Agent event stream), pulls only changed files, keeps versions and can roll back to any of them",
     "轮询间隔内的多次改写只保留最后状态；需要逐次捕获可选择 Agent 事件流": "Multiple rewrites within a polling interval keep only the final state; choose the Agent event stream to capture each change",
-    "Windows 客户端防护：向已纳管 Windows 主机下发 Defender 受控文件夹访问 / NTFS 拒绝删除（零安装，源头加固）": "Windows client protection: push Defender Controlled Folder Access / NTFS deny-delete to managed Windows hosts (nothing installed; source-side hardening)",
-    "零安装：经已纳管 Windows 主机的 SSH 通道下发系统自带策略（Defender 受控文件夹访问 / NTFS 拒绝删除），不替代备份侧不可变锁定": "Nothing installed: Windows built-in policies (Defender Controlled Folder Access / NTFS deny-delete) are pushed over the managed host's SSH channel; this does not replace backup-side immutability",
-    "主机纳管：登记 Windows 主机的 SSH 凭据（防护下发当前需 SSH 通道）": "Host management: register SSH credentials for Windows hosts (hardening currently requires the SSH channel)",
-    "通过已纳管的 Windows 主机（SSH 通道）下发": "Pushed to managed Windows hosts over SSH",
+    "Windows 客户端防护：经 SSH 或 Agent 通道向已纳管 Windows 主机下发 Defender 受控文件夹访问 / NTFS 拒绝删除（零安装，源头加固）": "Windows client protection: push Defender Controlled Folder Access / NTFS deny-delete to managed Windows hosts over SSH or the Agent channel (nothing installed; source-side hardening)",
+    "零安装：经 SSH 或 Agent 通道下发 Windows 自带策略（Defender 受控文件夹访问 / NTFS 拒绝删除），不替代备份侧不可变锁定": "Nothing installed: Windows built-in policies (Defender Controlled Folder Access / NTFS deny-delete) are pushed over SSH or the Agent channel; this does not replace backup-side immutability",
+    "主机纳管：登记 Windows 主机的 SSH 凭据（Agent 主机免 SSH，可直接下发）": "Host management: register SSH credentials for Windows hosts (Agent hosts need no SSH and can be hardened directly)",
+    "通过已纳管的 Windows 主机下发": "Pushed to managed Windows hosts",
     "系统概览": "Overview",
     "仪表看板": "Dashboard",
     "重新开启仪表看板安全提示": "Re-enable the dashboard security notice",
@@ -6284,6 +6284,13 @@ window.I18N = (function () {
     "终端防护": "Endpoint protection",
     "文件同步": "File sync",
     "虚机平台": "Virtualization",
+    "Agent 通道": "Agent channel",
+    "SSH 通道": "SSH channel",
+    "Windows 主机（SSH / Agent）": "Windows host (SSH / Agent)",
+    "。支持两条通道：": ". Two channels are supported:",
+    "（Windows OpenSSH）与": " (Windows OpenSSH) and",
+    "（仅装 Agent、不开 SSH 也可下发）。\n    需管理员权限的账号；下发后请点「核查状态」确认主机侧真实生效。此为源头加固，不替代备份侧不可变锁定。":
+      " (hosts with only an Agent, no SSH, work too).\n    An administrator account is required; click \"Check status\" afterwards to confirm the policy really took effect. This is source-side hardening and does not replace backup-side immutability.",
     "库表恢复": "Database restore",
     "对象恢复": "Object restore",
     "虚机恢复": "VM restore",
@@ -6321,7 +6328,7 @@ window.I18N = (function () {
     "数据挖掘：脱敏导出与规则化取数": "Data mining: masked export and rule-based data extraction",
     "接口对接": "Integrations",
     "Agent 管理": "Agent management",
-    "仅装了 Agent、未开 SSH 的 Windows 主机暂不支持下发。": "Hosts with only an Agent (no SSH) are not supported for hardening yet.",
+    "支持 SSH 与 Agent 两条通道，仅装 Agent 未开 SSH 也能下发。": "Supports both the SSH and Agent channels; hosts with only an Agent (no SSH) can be hardened too.",
   });
 
   return {

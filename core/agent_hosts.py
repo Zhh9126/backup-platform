@@ -37,6 +37,12 @@ def save_capabilities(agent_id: int, caps: dict) -> dict:
     """
     from core import agent_capabilities
     matrix = agent_capabilities.evaluate(caps)
+    # 自报操作系统（win32 / linux …）：Windows 客户端防护等按 OS 选择执行通道时必须知道
+    # 目标机是什么系统，否则会把"仅装 Agent 的 Windows"误判成 Linux（2026-12-04）。
+    try:
+        matrix["os"] = str(caps.get("os") or "")
+    except Exception:                        # noqa: BLE001
+        pass
     try:
         db.execute("UPDATE agent_hosts SET capabilities=?, capabilities_at=?, "
                    "updated_at=? WHERE id=?",

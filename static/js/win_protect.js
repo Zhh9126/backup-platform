@@ -11,7 +11,7 @@
   function body() {
     const raw = ($("wp_paths").value || "").split(/\r?\n/).map((x) => x.trim()).filter(Boolean);
     return {
-      host_id: parseInt($("wp_host").value, 10) || 0,
+      host_ref: ($("wp_host").value || "").trim(),
       paths: raw,
       mode: $("wp_mode").value || "cfa",
       allowed_apps: ($("wp_apps").value || "").split(/\r?\n/).map((x) => x.trim()).filter(Boolean)
@@ -19,7 +19,7 @@
   }
   function valid() {
     const b = body();
-    if (!b.host_id) { toast("请先选择一台已纳管的 Windows 主机", "danger"); return null; }
+    if (!b.host_ref) { toast("请先选择一台 Windows 主机（SSH 或 Agent 通道）", "danger"); return null; }
     if (!b.paths.length) { toast("请至少填写一个受保护目录（每行一个）", "danger"); return null; }
     return b;
   }
@@ -44,7 +44,7 @@
     if (!window.confirm("确认解除这些目录的防护？解除后不再受防删除 / 防勒索保护。")) return;
     try {
       await A("POST", "/api/win-protect/remove",
-        { host_id: b.host_id, paths: b.paths, mode: b.mode });
+        { host_ref: b.host_ref, paths: b.paths, mode: b.mode });
       toast("防护已解除", "warning");
       show({ ok: true }, "解除结果");
       await refresh();
@@ -54,7 +54,7 @@
     const b = valid(); if (!b) return;
     try {
       const r = await A("POST", "/api/win-protect/check",
-        { host_id: b.host_id, paths: b.paths });
+        { host_ref: b.host_ref, paths: b.paths });
       show(r.data || r, "主机侧真实状态");
     } catch (e) { toast("核查失败：" + (e.message || e), "danger"); }
   };
@@ -79,10 +79,28 @@
       HOSTS = r.items || [];
       const sel = $("wp_host");
       if (!sel) return;
-      sel.innerHTML = HOSTS.length
-        ? HOSTS.map((h) => '<option value="' + h.id + '">' + esc(h.name || h.hostname) +
-            "（" + esc(h.hostname) + "）</option>").join("")
-        : '<option value="">（尚未纳管 Windows 主机）</option>';
+      if (!HOSTS.length) {
+        sel.innerHTML = '<option value="">（尚未纳管 Windows 主机）</option>';
+        return;
+      }
+      // 两条通道分组：SSH 纳管主机（s:<id>）/ Agent 主机（a:<id>，免 SSH）
+      const grp = { ssh: [], agent: [] };
+      HOSTS.forEach(function (h) { (grp[h.kind === "agent" ? "agent" : "ssh"]).push(h); });
+      const opt = function (h) {
+        const on = String(h.status || "").indexOf("online") === 0;
+        const osTxt = h.os_type ? "" : " · OS 未探测";
+        return '<option value="' + esc(h.ref) + '">' + esc(h.name || h.hostname) +
+          "（" + esc(h.hostname) + ":" + esc(h.port || "") +
+          (on ? " · 在线" : "") + osTxt + "）</option>";
+      };
+      let html = "";
+      if (grp.ssh.length) {
+        html += '<optgroup label="SSH 主机">' + grp.ssh.map(opt).join("") + "</optgroup>";
+      }
+      if (grp.agent.length) {
+        html += '<optgroup label="Agent 主机（免 SSH）">' + grp.agent.map(opt).join("") + "</optgroup>";
+      }
+      sel.innerHTML = html || '<option value="">（尚未纳管 Windows 主机）</option>';
     } catch (e) { toast("加载主机失败：" + (e.message || e), "danger"); }
   }
   const MODE_NAMES = { cfa: "受控文件夹访问", acl_deny_delete: "NTFS 拒绝删除", both: "双重防护" };
@@ -92,8 +110,14 @@
     try {
       const r = await A("GET", "/api/win-protect/rules");
       const rows = r.items || [];
+      const hostLabel = function (x) {
+        const kind = x.host_kind === "agent" ? "Agent" : "SSH";
+        const h = HOSTS.filter(function (y) { return y.ref === (x.host_kind === "agent" ? "a:" : "s:") + x.host_id; })[0];
+        const nm = h ? (h.name || h.hostname) : ("主机 " + (x.host_id || "-"));
+        return '<span class="badge bg-light text-dark border me-1">' + kind + "</span>" + esc(nm);
+      };
       tb.innerHTML = rows.length ? rows.map((x) =>
-        "<tr><td>" + (x.host_id || "-") + "</td><td><code>" + esc(x.path) + "</code></td>" +
+        "<tr><td>" + hostLabel(x) + "</td><td><code>" + esc(x.path) + "</code></td>" +
         "<td>" + esc(MODE_NAMES[x.mode] || x.mode) + "</td>" +
         '<td><span class="badge bg-light text-dark border">' + esc(x.status || "unknown") + "</span></td>" +
         '<td class="text-end"><button class="btn btn-sm btn-outline-danger" onclick="wpDeleteRule(' +

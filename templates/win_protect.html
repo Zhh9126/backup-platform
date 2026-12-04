@@ -3,23 +3,23 @@
 <div class="toolbar" id="winProtectToolbar">
   <div>
     <div class="page-title">终端防护</div>
-    <div class="page-sub">零安装：经已纳管 Windows 主机的 SSH 通道下发系统自带策略（Defender 受控文件夹访问 / NTFS 拒绝删除），不替代备份侧不可变锁定</div>
+    <div class="page-sub">零安装：经 SSH 或 Agent 通道下发 Windows 自带策略（Defender 受控文件夹访问 / NTFS 拒绝删除），不替代备份侧不可变锁定</div>
   </div>
-  <a class="btn btn-outline-primary btn-sm" href="/hosts" title="主机纳管：登记 Windows 主机的 SSH 凭据（防护下发当前需 SSH 通道）"><i class="bi bi-hdd-network"></i> 主机纳管</a>
+  <a class="btn btn-outline-primary btn-sm" href="/hosts" title="主机纳管：登记 Windows 主机的 SSH 凭据（Agent 主机免 SSH，可直接下发）"><i class="bi bi-hdd-network"></i> 主机纳管</a>
 </div>
 
 <!-- Windows客户端防护（防删除 / 防勒索，零安装） -->
 <div class="page-card" id="winProtectCard">
   <div class="card-section-title"><i class="bi bi-shield-lock"></i> Windows客户端防护</div>
   <p class="form-text-hint mb-3">
-    通过已纳管的 Windows 主机（SSH 通道）下发 <b>Defender 受控文件夹访问</b>（防勒索加密）与
-    <b>NTFS 拒绝删除</b> 策略，被管机<b>不安装任何组件</b>。需管理员权限的账号；
-    下发后请点「核查状态」确认主机侧真实生效。此为源头加固，不替代备份侧不可变锁定。
-    <span class="text-muted">仅装了 Agent、未开 SSH 的 Windows 主机暂不支持下发。</span>
+    通过已纳管的 Windows 主机下发 <b>Defender 受控文件夹访问</b>（防勒索加密）与
+    <b>NTFS 拒绝删除</b> 策略，被管机<b>不安装任何组件</b>。支持两条通道：
+    <b>SSH 通道</b>（Windows OpenSSH）与 <b>Agent 通道</b>（仅装 Agent、不开 SSH 也可下发）。
+    需管理员权限的账号；下发后请点「核查状态」确认主机侧真实生效。此为源头加固，不替代备份侧不可变锁定。
   </p>
   <div class="row g-3">
     <div class="col-md-3">
-      <label class="form-label">Windows 主机</label>
+      <label class="form-label">Windows 主机（SSH / Agent）</label>
       <select class="form-select" id="wp_host"></select>
     </div>
     <div class="col-md-3">
@@ -59,5 +59,5 @@
     </table>
   </div>
 </div>
-<script src="/static/js/win_protect.js?v=2026120403"></script>
+<script src="/static/js/win_protect.js?v=2026120410"></script>
 {% endblock %}

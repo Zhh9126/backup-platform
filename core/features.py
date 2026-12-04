@@ -28,7 +28,7 @@ CATALOG: List[dict] = [
     dict(id="dashboard", name="仪表盘", group="概览",
          paths=["/", "/screen"], perms=["dashboard.view"], api=[], protected=True),
     dict(id="backup_task", name="备份任务与记录", group="备份管理",
-         paths=["/tasks", "/file_backup", "/records", "/scan-fs",
+         paths=["/tasks", "/hosts", "/file_backup", "/records", "/scan-fs",
                 "/netdev", "/synology", "/ai_backup", "/rag_backup", "/container",
                 "/os-backup", "/ransomware", "/volume_cdp"],
          perms=["backup.task.view", "backup.task.manage", "backup.run"],

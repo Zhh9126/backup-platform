@@ -542,6 +542,12 @@ def create_app() -> Flask:
     def logs_page():
         return render_template("logs.html", page="logs")
 
+    @app.route("/hosts")
+    @login_required
+    def hosts_page():
+        """主机纳管（独立一级菜单）：SSH 凭据 / 已装 Agent 主机，供各类备份任务复用执行通道。"""
+        return render_template("hosts.html", page="hosts")
+
     @app.route("/file_backup")
     @login_required
     def file_backup_page():

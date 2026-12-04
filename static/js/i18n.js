@@ -6244,6 +6244,24 @@ window.I18N = (function () {
     "（= Agent 主机）": "(= Agent host)",
   });
 
+  Object.assign(EN, {
+  // 主机纳管独立菜单 + 文件备份通道（2026-12-04）
+    "主机纳管": "Host management",
+    "主机纳管：登记 SSH 凭据 / 查看已装 Agent 的主机，数据库备份、文件备份、操作系统备份共用同一执行通道": "Host management: register SSH credentials / list hosts running an Agent; database, file and OS backups share the same execution channel",
+    "主机纳管：维护 SSH / Agent 执行通道凭据": "Host management: maintain SSH / Agent channel credentials",
+    "无需在被管主机安装任何组件：登记 SSH 凭据后，数据库备份 / 文件备份 / 操作系统备份共用同一执行通道（已装 Agent 的主机可免 SSH）": "Nothing to install on managed hosts: once SSH credentials are registered, database, file and OS backups share the same execution channel (hosts with an Agent need no SSH)",
+    "Agent 管理": "Agent management",
+    "Agent 管理：在目标机安装执行器后可不走 SSH": "Agent management: install the executor on the target host to run without SSH",
+    "无需安装 Agent，基于 SSH / Agent 通道实现文件 / 目录的备份与恢复（主机凭据在「主机纳管」维护）": "No Agent required: back up and restore files/directories over the SSH / Agent channel (host credentials live in Host management)",
+    "自动（有 Agent 优先）": "Auto (prefer Agent when available)",
+    "Agent 代理（LAN-Free，免 SSH）": "Agent proxy (LAN-Free, no SSH)",
+    "直连（SSH）": "Direct (SSH)",
+    "Agent 代理 = 数据流经源/目标机 Agent，被备份主机不用开 SSH；直连 = 平台经 SSH 直连；自动 = 有在线 Agent 时优先用 Agent。":
+      "Agent proxy: data flows through the Agent on the source/target host, so no SSH is needed there; Direct: the platform connects over SSH; Auto: prefer an online Agent.",
+    "源远程主机 *": "Source host *",
+    "远程主机": "Remote host",
+  });
+
   return {
     t: t,
     apply: apply,

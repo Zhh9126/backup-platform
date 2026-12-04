@@ -134,12 +134,46 @@ def _get_extra(task: dict) -> dict:
         return {}
 
 
+def is_agent_ref(ref) -> bool:
+    """主机引用是否为 Agent 通道（``agent:<agent_hosts.id>``）。"""
+    return str(ref or "").strip().lower().startswith("agent:")
+
+
+def _agent_channel_client(ref: str):
+    """``agent:<id>`` → Agent 通道的 paramiko 兼容客户端（被备份主机零 SSH）。
+
+    与 SSH 通道的关系：Agent 客户端同样提供 exec_command / open_sftp，
+    文件引擎整套（tar 打包、指纹扫描、SFTP 拉取/推送、恢复）无需分支。
+    记录不存在/停用必须给出可执行原因，绝不静默回退 SSH。
+    """
+    from core import agent_hosts as _ah
+    from core.agent_client import connect_agent
+
+    raw = str(ref or "").strip().split(":", 1)[1] if ":" in str(ref) else ""
+    try:
+        aid = int(str(raw).strip())
+    except (TypeError, ValueError):
+        raise ValueError("Agent 主机引用格式应为 agent:<id>，实际为 %r" % ref)
+    rec = _ah.get_by_id(aid) or {}
+    if not rec:
+        raise ValueError("Agent 主机（id=%s）不存在，可能已被删除；"
+                         "请到「Agent 管理」确认或改用 SSH 纳管主机" % aid)
+    if not rec.get("enabled"):
+        raise ValueError("Agent 主机 %s 已停用，请先在「Agent 管理」启用后再执行"
+                         % (rec.get("name") or rec.get("hostname") or aid))
+    hostname = (rec.get("hostname") or "").strip()
+    if not hostname:
+        raise ValueError("Agent 主机（id=%s）未登记主机地址" % aid)
+    return connect_agent(hostname, int(rec.get("port") or 8466),
+                         _ah.get_token(rec), timeout=30)
+
+
 def _get_ssh_client(host_key: str, password: str = None,
                     private_key: str = None):
     """
-    获取或创建 SSH 连接（带连接池复用 + 活性探测）。
-    host_key 格式: "user@hostname:port" 或 "user@hostname"
-    密码优先从参数取，其次从 ssh_hosts 表查询。
+    获取或创建执行通道客户端（SSH 或 Agent，带连接池复用 + 活性探测）。
+    host_key 格式: "user@hostname:port" / "user@hostname" / "agent:<id>"
+    密码优先从参数取，其次从 ssh_hosts 表查询；agent: 前缀走 Agent 通道免 SSH。
 
     背景：长时间空闲后，中间防火墙/NAT 会静默断开 TCP，但 paramiko 的
     transport.is_active() 仍可能返回 True，导致复用死连接时 exec_command
@@ -147,6 +181,18 @@ def _get_ssh_client(host_key: str, password: str = None,
     探测连接是否真正可用，不可用则丢弃重建。
     """
     import paramiko
+
+    host_key = str(host_key or "")
+    # Agent 通道：HTTP 短连接（无 TCP 长连接可死），直接按主机复用客户端对象
+    if is_agent_ref(host_key):
+        with _ssh_lock:
+            cached = _ssh_pool.get(host_key)
+        if cached is not None:
+            return cached
+        cli = _agent_channel_client(host_key)
+        with _ssh_lock:
+            _ssh_pool[host_key] = cli
+        return cli
 
     with _ssh_lock:
         if host_key in _ssh_pool:
@@ -3244,6 +3290,23 @@ class FileBackupEngine(BackupEngine):
             cmd = " ".join(shlex.quote(p) for p in parts)
             payload = "\n".join(changed).encode("utf-8")
         client = _ensure_alive(_get_ssh_client(host_key), host_key)
+        # Agent 通道（HTTP /exec-stream）的远端 stdin 是 DEVNULL：`tar -T -` 收不到
+        # 清单会一直等 stdin（表现为任务卡死/空产物）。清单改写被备份主机的临时
+        # 文件后用 `-T <file>`，两端通道行为一致（2026-12-04 文件增量真机实测）。
+        listf = ""
+        if payload is not None and is_agent_ref(host_key):
+            listf = "/tmp/.aidbm_tarlist_%d_%d.lst" % (os.getpid(), int(time.time()))
+            try:
+                _sftp = client.open_sftp()
+                with _sftp.open(listf, "wb") as _f:
+                    _f.write(payload)
+                if " -T -" in cmd:
+                    cmd = cmd.replace(" -T -", " -T " + shlex.quote(listf))
+                payload = None
+            except Exception as exc:              # noqa: BLE001
+                raise RuntimeError(
+                    "增量文件清单写入被备份主机失败（Agent 通道 %s）：%s"
+                    % (host_key, str(exc) or type(exc).__name__))
         # 2026-11-27 整改：原通道 `_ssh_exec_pipe` 把整个增量归档读进 bytearray，
         # 大增量（GB 级）会直接把平台内存打爆；改为流式落盘（内存恒定），
         # 并在任务开启直采时同步切块入去重池，避免备份完再整文件搬运一遍。
@@ -3273,6 +3336,12 @@ class FileBackupEngine(BackupEngine):
             except OSError:
                 pass
             raise
+        finally:
+            if listf:                       # 远端清单临时文件：成败都清掉
+                try:
+                    _ssh_exec(client, "rm -f " + shlex.quote(listf), timeout=20)
+                except Exception:           # noqa: BLE001
+                    pass
         try:
             os.replace(tmp_path, archive_path)
         except OSError as exc:

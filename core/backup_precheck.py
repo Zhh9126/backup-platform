@@ -123,6 +123,36 @@ def _sample_object_readability(task: dict, sample: int = 20):
             pass
 
 
+def _file_channel_probe(ref):
+    """文件备份的远程主机引用探测，返回 (level, message)；level 空串 = 无引用。
+
+    ref 可能是 host_key（root@ip:22）、主机 id 或 ``agent:<id>``。
+    Agent 引用按 Agent 通道建连（免 SSH），失败如实报原因，绝不静默回退 SSH。
+    """
+    from core.engines import file as _fe
+
+    ref = str(ref or "").strip()
+    if not ref:
+        return ("fail", "未选择远程主机（主机引用为空）")
+    is_agent = _fe.is_agent_ref(ref)
+    try:
+        _fe._get_ssh_client(ref)          # 建连成功即写入连接池，后续备份直接复用
+    except Exception as e:                # noqa: BLE001
+        label = "Agent 通道不可达（%s）" if is_agent else "SSH 通道不可达（%s）"
+        return ("fail", (label % ref) + ": " + (str(e) or type(e).__name__)[:120])
+    if is_agent:
+        addr = ""
+        try:
+            from core import agent_hosts as _ah
+            rec = _ah.get_by_id(int(ref.split(":", 1)[1])) or {}
+            if rec.get("hostname"):
+                addr = " → %s:%s" % (rec.get("hostname"), rec.get("port") or 8466)
+        except Exception:                 # noqa: BLE001
+            addr = ""
+        return ("pass", "Agent 通道连通（%s）%s" % (ref, addr))
+    return ("pass", "SSH 通道连通（%s）" % ref)
+
+
 def precheck_backup(task: dict) -> dict:
     """对单个备份任务做「可备份性」预检。task 为已解密（include_secret=True）行。"""
     items = []
@@ -159,29 +189,51 @@ def precheck_backup(task: dict) -> dict:
     # 2) 执行通道（Agent 代理 / SSH 主机 / 本机）
     #    任务选了「连接方式 = Agent」时这里解析出的就是 Agent 通道，文案不能再写
     #    「SSH 通道」（用户明明没在用 SSH，报错会指向错误的排查方向）。
-    ssh_host = None
-    _ch_err = ""
+    #    文件备份的通道写在 extra_options.source_host / target_host，可能是
+    #    host_key，也可能是 agent:<id>（Agent 代理，免 SSH）——不能拿任务 host
+    #    去匹配纳管主机（那会把 agent:13 当主机名，误报「未找到在线 Agent」）。
+    _extra = {}
     try:
-        ssh_host = remote_dump.resolve_ssh_host(task)
-    except Exception as e:                              # noqa: BLE001
-        _ch_err = str(e) or type(e).__name__
-    _is_agent = bool(ssh_host and ssh_host.get("transport") == "agent")
-    _ch_name = "Agent 通道" if _is_agent else "SSH 通道"
-    if ssh_host:
-        try:
-            client = remote_dump._connect(ssh_host)
-            client.close()
-            _add(items, "ssh_channel", "pass",
-                 "%s连通（%s）" % (_ch_name, ssh_host.get("host_key")))
-        except Exception as e:                          # noqa: BLE001
-            _add(items, "ssh_channel", "fail",
-                 "%s不可达: %s" % (_ch_name, str(e)[:120]))
-    elif _ch_err:
-        # 指定的 Agent 记录被删/停用等：如实报原因，不再误报成「本机通道」
-        _add(items, "ssh_channel", "fail",
-             "执行通道解析失败: %s" % _ch_err[:160])
+        _raw = task.get("extra_options")
+        _extra = _raw if isinstance(_raw, dict) else json.loads(_raw or "{}")
+    except Exception:                                   # noqa: BLE001
+        _extra = {}
+    if db_type == "file":
+        _any = False
+        for _side, _typ_key, _ref_key in (("源", "source_type", "source_host"),
+                                          ("目标", "target_type", "target_host")):
+            if str(_extra.get(_typ_key) or "local").lower() != "remote":
+                continue
+            _level, _msg = _file_channel_probe(_extra.get(_ref_key))
+            if _level:
+                _any = True
+                _add(items, "ssh_channel", _level, "%s侧 %s" % (_side, _msg))
+        if not _any:
+            _add(items, "ssh_channel", "skip", "源与目标均为本地目录，无需远程通道")
     else:
-        _add(items, "ssh_channel", "skip", "未指定执行主机（本机通道）")
+        ssh_host = None
+        _ch_err = ""
+        try:
+            ssh_host = remote_dump.resolve_ssh_host(task)
+        except Exception as e:                          # noqa: BLE001
+            _ch_err = str(e) or type(e).__name__
+        _is_agent = bool(ssh_host and ssh_host.get("transport") == "agent")
+        _ch_name = "Agent 通道" if _is_agent else "SSH 通道"
+        if ssh_host:
+            try:
+                client = remote_dump._connect(ssh_host)
+                client.close()
+                _add(items, "ssh_channel", "pass",
+                     "%s连通（%s）" % (_ch_name, ssh_host.get("host_key")))
+            except Exception as e:                      # noqa: BLE001
+                _add(items, "ssh_channel", "fail",
+                     "%s不可达: %s" % (_ch_name, str(e)[:120]))
+        elif _ch_err:
+            # 指定的 Agent 记录被删/停用等：如实报原因，不再误报成「本机通道」
+            _add(items, "ssh_channel", "fail",
+                 "执行通道解析失败: %s" % _ch_err[:160])
+        else:
+            _add(items, "ssh_channel", "skip", "未指定执行主机（本机通道）")
 
     # 2.5) 归档/日志健康：备份成功 ≠ 能恢复到任意时间点。归档没开时只能
     # 恢复到备份时刻，必须在这里明说（移植自 ZBackup 的 dbprobe 思路）。

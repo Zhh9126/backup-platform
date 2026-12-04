@@ -1887,20 +1887,29 @@
     if (cur) sel.value = cur;
   }
 
-  // 拉取 Agent 列表并填充下拉（模块级缓存 window.AGENT_HOSTS，重复打开弹窗零请求）
-  async function loadAgentOptions(force) {
-    const sel = $("t_agent_host");
-    if (!sel) return;
-    if (!force && window.AGENT_HOSTS) {
-      if (sel.options.length <= 1) fillAgentSelect(window.AGENT_HOSTS);
-      return;
-    }
+  // 拉取 Agent 主机列表（模块级缓存 window.AGENT_HOSTS）：
+  // 数据库任务表单的「Agent 主机」下拉与文件任务的远程主机下拉共用同一份数据。
+  async function loadAgentHosts(force) {
+    if (!force && window.AGENT_HOSTS) return window.AGENT_HOSTS;
     try {
       const r = await api("GET", "/api/agents");
       window.AGENT_HOSTS = Array.isArray(r) ? r : (r.items || r.data || []);
     } catch (e) {
       window.AGENT_HOSTS = [];
     }
+    return window.AGENT_HOSTS;
+  }
+  window.loadAgentHosts = loadAgentHosts;
+
+  // 拉取 Agent 列表并填充下拉（重复打开弹窗零请求）
+  async function loadAgentOptions(force) {
+    const sel = $("t_agent_host");
+    if (!sel) { await loadAgentHosts(force); return; }
+    if (!force && window.AGENT_HOSTS) {
+      if (sel.options.length <= 1) fillAgentSelect(window.AGENT_HOSTS);
+      return;
+    }
+    await loadAgentHosts(true);
     fillAgentSelect(window.AGENT_HOSTS);
   }
   window.loadAgentOptions = loadAgentOptions;
@@ -2592,6 +2601,14 @@
     });
   }
 
+  /** 任务增删改后刷新当前页面列表：文件备份页刷文件任务，其它页刷数据库任务。
+   *  克隆/删除在两类任务榜上共用同一入口，避免各写一份造成"克隆成功但列表没变"。 */
+  async function refreshTaskListAfterMutation() {
+    if ($("fileTaskTable")) { await loadFileTasks(); return; }
+    await loadTasks();
+  }
+  window.refreshTaskListAfterMutation = refreshTaskListAfterMutation;
+
   window.cloneTask = async (id) => {
     const ok = await confirmDialog({
       title: "确认克隆该任务？",
@@ -2603,7 +2620,7 @@
     try {
       const r = await api("POST", `/api/tasks/${id}/clone`);
       toast(r.message || "已克隆", "success");
-      await loadTasks();
+      await refreshTaskListAfterMutation();
     } catch (e) {
       toast("克隆失败: " + e.message, "danger", 5000);
     }
@@ -2621,7 +2638,7 @@
     try {
       await verifyGate((code) =>
         api("DELETE", `/api/tasks/${id}`, code ? { verify_code: code } : undefined));
-      toast("已删除"); await loadTasks();
+      toast("已删除"); await refreshTaskListAfterMutation();
     } catch (e) { toast(e.message, "danger"); }
   };
   window.stopTask = async (id) => {
@@ -4993,9 +5010,25 @@
       toast("请先把「源类型」切换为远程主机 并选择 NAS 主机", "warning", 5000);
       return;
     }
+    // 下拉 value 可能是 host_key / 主机 id / agent:<id>：统一解析成纳管主机 id
+    // （旧实现把 host_key 直接拼进 URL，路由是 <int:host_id>，必然 404）
+    const raw = String(hostSel.value || "").trim();
+    if (raw.indexOf("agent:") === 0) {
+      toast("Agent 通道暂不支持自动枚举 NAS 共享目录：请手工填写源路径，或把该主机按 SSH 纳管后再用此按钮", "warning", 6500);
+      return;
+    }
+    let hostId = /^\d+$/.test(raw) ? raw : "";
+    if (!hostId) {
+      const h = (FILE_HOSTS || []).find((x) => String(x.host_key) === raw);
+      hostId = h ? String(h.id) : "";
+    }
+    if (!hostId) {
+      toast("该主机未在「主机纳管」登记，无法枚举共享目录", "warning", 6000);
+      return;
+    }
     if (btn) { btn.disabled = true; btn.innerHTML = '<i class="bi bi-hourglass-split"></i> 枚举中…'; }
     try {
-      const r = await api("POST", "/api/hosts/" + hostSel.value + "/list-shares");
+      const r = await api("POST", "/api/hosts/" + hostId + "/list-shares");
       const shares = r.shares || [];
       if (!shares.length) {
         toast("未发现共享目录（该主机 /volume* 下没有业务目录）", "warning", 5000);
@@ -5048,12 +5081,49 @@
     refreshFileScheduleByDayBox();
   }
 
-  function fillHostSelect(sel, hosts, includeEmpty) {
+  /**
+   * 文件任务的「远程主机」下拉：SSH 纳管主机 + Agent 主机（免 SSH）分组列出。
+   * 备份通道决定候选：lanfree 只列 Agent、lan 只列 SSH、auto 两组都列。
+   * Agent 的 value 用 `agent:<id>`，后端 file 引擎按前缀解析成 Agent 通道。
+   */
+  function fillHostSelect(sel, hosts, includeEmpty, agents) {
+    if (!sel) return;
+    const keep = sel.value;
+    const mode = (($("f_backup_transport") || {}).value) || "auto";
+    const list = agents || window.AGENT_HOSTS || [];
     let opts = includeEmpty ? '<option value="">（请选择远程主机）</option>' : "";
-    opts += (hosts || []).map((h) =>
-      `<option value="${esc(h.host_key)}">${esc(h.name)} (${esc(h.host_key)})</option>`).join("");
+    if (mode !== "lanfree" && (hosts || []).length) {
+      opts += '<optgroup label="SSH 主机">' + (hosts || []).map((h) =>
+        `<option value="${esc(h.host_key)}">${esc(h.name)} (${esc(h.host_key)})</option>`).join("") + "</optgroup>";
+    }
+    if (mode !== "lan") {
+      const alive = (list || []).filter((a) => a && a.id && a.enabled !== 0 && a.enabled !== false);
+      if (alive.length) {
+        opts += '<optgroup label="Agent 主机（免 SSH）">' + alive.map((a) => {
+          const online = String(a.last_status || "").indexOf("online") === 0;
+          return `<option value="agent:${esc(a.id)}">Agent：${esc(a.name || a.hostname)} (${esc(a.hostname)}:${esc(a.port || 8466)}${online ? " · 在线" : ""})</option>`;
+        }).join("") + "</optgroup>";
+      }
+    }
+    if (!opts) {
+      opts = '<option value="">（无可用主机：请到「主机纳管」或「Agent 管理」登记）</option>';
+    }
     sel.innerHTML = opts;
+    // 尽量保留原选择（切换通道后若该项被过滤掉则回到空）
+    if (keep) {
+      sel.value = keep;
+      if (!sel.value) sel.selectedIndex = 0;
+    }
   }
+
+  /** 备份通道变化 → 重新枚举源/目标远程主机候选（保留已选值）。 */
+  function refreshFileHostSelects() {
+    fillHostSelect($("f_remote_host"), FILE_HOSTS, true);
+    fillHostSelect($("f_target_host"), FILE_HOSTS, true);
+  }
+  window.refreshFileHostSelects = refreshFileHostSelects;
+
+  let _pendingFileHosts = null;   // 编辑文件任务时待回填的源/目标主机（选通道后再赋值）
 
   function openFileTaskModal(task) {
     // 与 openTaskModal 同款防御式入口：失败必须 toast 可见，不能静默无响应。
@@ -5135,20 +5205,36 @@
       } catch (e) {
         if ($("f_encrypt_pool")) $("f_encrypt_pool").checked = false;
       }
-      // 回填远程主机选择（值为 host_key）
-      setTimeout(() => {
-        if (extra.source_host) $("f_remote_host").value = extra.source_host;
-        if (extra.target_host) $("f_target_host").value = extra.target_host;
-      }, 0);
+      // 备份通道（Agent / 直连 / 自动）+ 远程主机回填（值为 host_key 或 agent:<id>）
+      if ($("f_backup_transport")) {
+        $("f_backup_transport").value = task.backup_transport || extra.transport || "auto";
+      }
+      _pendingFileHosts = { src: extra.source_host || "", dst: extra.target_host || "" };
     } else {
       $("fileTaskModalTitle").textContent = "新建文件备份任务";
       $("f_id").value = "";
       $("f_source_type").value = "local";
       $("f_target_type").value = "local";
       $("f_backup_type").value = "full";
+      if ($("f_backup_transport")) $("f_backup_transport").value = "auto";
+      _pendingFileHosts = null;
     }
     fillHostSelect($("f_remote_host"), FILE_HOSTS, true);
     fillHostSelect($("f_target_host"), FILE_HOSTS, true);
+    // 按通道重建候选后再回填已选主机：旧任务若指向已删除的 Agent，值会落空并在保存时提示重选
+    if (_pendingFileHosts) {
+      if (_pendingFileHosts.src) $("f_remote_host").value = _pendingFileHosts.src;
+      if (_pendingFileHosts.dst) $("f_target_host").value = _pendingFileHosts.dst;
+      if (_pendingFileHosts.src && !$("f_remote_host").value) {
+        $("f_remote_host").innerHTML += `<option value="${esc(_pendingFileHosts.src)}">${esc(_pendingFileHosts.src)}（已失效）</option>`;
+        $("f_remote_host").value = _pendingFileHosts.src;
+      }
+      if (_pendingFileHosts.dst && !$("f_target_host").value) {
+        $("f_target_host").innerHTML += `<option value="${esc(_pendingFileHosts.dst)}">${esc(_pendingFileHosts.dst)}（已失效）</option>`;
+        $("f_target_host").value = _pendingFileHosts.dst;
+      }
+      _pendingFileHosts = null;
+    }
     $("f_source_type").dispatchEvent(new Event("change"));
     $("f_target_type").dispatchEvent(new Event("change"));
     $("f_backup_type").dispatchEvent(new Event("change"));
@@ -5213,6 +5299,8 @@
       biz_system: $("f_biz_system").value.trim(),
       db_type: "file",
       host: sourceType === "remote" ? extra.source_host : "本地",
+      // 备份通道：auto / lanfree(Agent 代理) / lan(SSH 直连)；与数据库任务同字段同语义
+      backup_transport: ($("f_backup_transport") || {}).value || "auto",
       backup_type: backupType,
       schedule_type: schedule_type,
       cron_expr: cron_expr,
@@ -5248,35 +5336,60 @@
     } catch (e) { toast(e.message, "danger"); }
   }
 
+  /** 文件任务主机引用的人话：agent:<id> → Agent：名称(IP)，SSH 保持 host_key。 */
+  function fhostLabel(ref) {
+    const s = String(ref || "");
+    if (!s) return "-";
+    if (s.indexOf("agent:") === 0) {
+      const id = Number(s.slice(6));
+      const a = (window.AGENT_HOSTS || []).find((x) => Number(x.id) === id);
+      return a ? ("Agent：" + (a.name || a.hostname) + " (" + a.hostname + ")") : ("Agent #" + id + "（已删除）");
+    }
+    return s;
+  }
+  window.fhostLabel = fhostLabel;
+
   async function loadFileTasks() {
+    if (!$("fileTaskTable")) return;      // 非文件备份页（如 /hosts）调用时静默跳过
+    if (!window.AGENT_HOSTS) { try { await loadAgentHosts(); } catch (e) { /* 列表渲染不因 Agent 拉取失败中断 */ } }
     const tasks = await api("GET", "/api/tasks?db_type=file");
     const pg = Pager.slice("fileTasks", tasks);
     $("fileTaskTable").innerHTML = pg.list.map((t, fi) => {
       let extra = {};
       try { extra = JSON.parse(t.extra_options || "{}"); } catch (e) { extra = {}; }
       const src = extra.source_type === "remote"
-        ? `${esc(extra.source_host || "")} : ${esc((extra.source_paths || [])[0] || "")}`
+        ? `${esc(fhostLabel(extra.source_host))} : ${esc((extra.source_paths || [])[0] || "")}`
         : `本地 : ${esc((extra.source_paths || [])[0] || "")}`;
       const dst = extra.target_type === "remote"
-        ? `${esc(extra.target_host || "")} : ${esc(extra.target_path || "")}`
+        ? `${esc(fhostLabel(extra.target_host))} : ${esc(extra.target_path || "")}`
         : `本地 : ${esc(extra.target_path || "")}`;
+      const chBadge = t.backup_transport === "lanfree"
+        ? '<span class="badge bg-info text-dark" title="Agent 代理通道（LAN-Free）：数据流经被备份主机 Agent，免 SSH">Agent</span>'
+        : (t.backup_transport === "lan"
+            ? '<span class="badge bg-light text-muted" title="SSH 直连通道">SSH</span>' : "");
       return `<tr>
         <td>${pg.startNo + fi}</td>
         <td>${esc(t.biz_label || "-")}</td>
         <td>${esc(t.name)}</td>
         <td class="text-truncate" style="max-width:200px">${src}</td>
         <td class="text-truncate" style="max-width:200px">${dst}</td>
-        <td><code>${esc((extra.source_host) || "-")}</code> → <code>${esc((extra.target_host) || "-")}</code></td>
+        <td><code>${esc(fhostLabel(extra.source_host))}</code> → <code>${esc(fhostLabel(extra.target_host))}</code> ${chBadge}</td>
         <td>${esc(t.backup_type_display || t.backup_type)}</td>
         <td>${scheduleCell(t)}</td>
         <td>${t.enabled ? statusBadge(t.last_status || "never") : '<span class="badge bg-secondary">' + T("已停用") + '</span>'}</td>
         <td class="text-end" style="white-space:nowrap">
           ${t._running
-            ? `<button class="btn btn-sm btn-outline-danger" onclick="stopTask(${t.id})" title="停止运行中的备份（协作式取消，断点保留可续传）">停止</button>
-          <button class="btn btn-sm btn-outline-secondary" onclick="liveLog(${t.id})" title="实时查看操作日志">实时日志</button>`
-            : `<button class="btn btn-sm btn-outline-success" onclick="runFileTask(${t.id})">备份</button>`}
-          <button class="btn btn-sm btn-outline-primary" onclick="editFileTask(${t.id})">编辑</button>
-          <button class="btn btn-sm btn-outline-danger" onclick="delFileTask(${t.id})">删除</button>
+            ? `<button class="btn-row btn-row-danger" onclick="stopTask(${t.id})" title="停止运行中的备份（协作式取消，断点保留可续传）"><i class="bi bi-stop-circle"></i> ${T("停止")}</button>
+          <button class="btn-row" onclick="liveLog(${t.id})" title="实时查看本次备份的操作日志（2.5s 自动刷新）"><i class="bi bi-terminal"></i> ${T("实时日志")}</button>`
+            : `${(t.last_status === "success" || t.last_status === "failed" || t.last_status === "cancelled")
+          ? `<button class="btn-row" onclick="liveLog(${t.id})" title="查看最近一次备份的操作日志与结论"><i class="bi bi-terminal"></i> ${T("日志")}</button>` : ""}
+          <button class="btn-row btn-row-primary" onclick="runFileTask(${t.id})" title="${T("立即备份")}"><i class="bi bi-play-circle"></i> ${T("立即备份")}</button>
+          <button class="btn-row" onclick="BKP.runBackupPrecheck(${t.id})" title="备份预检：先探测配置/通道/源路径/工具/空间能否支持本次备份"><i class="bi bi-clipboard-check"></i> ${T("预检")}</button>`}
+          ${(t.last_status === "failed" && !t._running)
+            ? `<button class="btn-row" onclick="retryTask(${t.id})" title="重跑最近一次失败的备份（沿用原备份类型，失败记录保留）"><i class="bi bi-arrow-clockwise"></i> ${T("重试")}</button>` : ""}
+          <button class="btn-row" onclick="editFileTask(${t.id})" title="${T("编辑")}"><i class="bi bi-pencil"></i> ${T("编辑")}</button>
+          <button class="btn-row" onclick="cloneTask(${t.id})" title="克隆任务：复制全部配置，默认停用，核对后启用"><i class="bi bi-copy"></i> ${T("克隆")}</button>
+          <button class="btn-row btn-row-danger" onclick="delTask(${t.id})" title="${T("删除")}"><i class="bi bi-trash"></i> ${T("删除")}</button>
         </td>
       </tr>`;
     }).join("") ||
@@ -5341,14 +5454,28 @@
     catch (e) { toast(e.message, "danger"); }
   };
 
-  // ---------------- 主机纳管 ----------------
+  // ---------------- 主机纳管（独立页面 /hosts） ----------------
   function bindHostFormEvents() {
-    $("h_auth_type").onchange = () => {
-      const v = $("h_auth_type").value;
+    const authSel = $("h_auth_type");
+    if (!authSel) return;                 // /file_backup 等页面不再内嵌主机表单
+    authSel.onchange = () => {
+      const v = authSel.value;
       document.querySelectorAll(".h-pwd-only").forEach((el) => el.classList.toggle("d-none", v !== "password"));
       document.querySelectorAll(".h-key-only").forEach((el) => el.classList.toggle("d-none", v !== "key"));
     };
   }
+
+  async function initHosts() {
+    const hmEl = document.getElementById("hostModal");
+    if (hmEl) hostModal = new bootstrap.Modal(hmEl);
+    bindHostFormEvents();
+    const hsBtn = $("hostSaveBtn");
+    if (hsBtn) hsBtn.onclick = saveHost;
+    const nhBtn = $("newHostBtn");
+    if (nhBtn) nhBtn.onclick = () => openHostModal(null);
+    await loadHosts();
+  }
+  window.initHosts = initHosts;
 
   function openHostModal(host) {
     $("hostForm").reset();
@@ -5406,8 +5533,10 @@
 
   async function loadHosts() {
     FILE_HOSTS = await api("GET", "/api/hosts");
+    const hostTb = $("hostTable");
+    if (!hostTb) return;              // 主机纳管已独立成 /hosts 页，其它页面只刷新缓存
     const pgh = Pager.slice("hosts", FILE_HOSTS);
-    $("hostTable").innerHTML = pgh.list.map((h, hi) => {
+    hostTb.innerHTML = pgh.list.map((h, hi) => {
       const status = h.last_status || "unknown";
       const dotCls = status === "ok" ? "ok" : (status === "failed" ? "fail" : "unknown");
       const statusText = status === "ok" ? "正常" : (status === "failed" ? "失败" : "未探测");
@@ -5689,6 +5818,7 @@
     if (hmEl) hostModal = new bootstrap.Modal(hmEl);
     bindFileTaskFormEvents();
     bindHostFormEvents();
+    await loadAgentHosts();   // Agent 主机候选（文件任务远程主机下拉的「免 SSH」分组）
     loadFileSync();   // P1-4 文件实时同步
     const ftsBtn = $("fileTaskSaveBtn");
     if (ftsBtn) ftsBtn.onclick = saveFileTask;
@@ -7566,6 +7696,7 @@
       if (page === "dashboard") await initDashboard();
       else if (page === "tasks") await initTasks();
       else if (page === "records") await initRecords();
+      else if (page === "hosts") await initHosts();
       else if (page === "file_backup") await initFileBackup();
       // sync 页面由独立的 static/js/sync.js 管理，不再调用 app.js 中的旧版 initSync，
       // 避免请求 /api/sync/tasks、/api/sync/records 等旧路径造成 404。

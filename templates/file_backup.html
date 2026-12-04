@@ -1,32 +1,18 @@
 {% extends "base.html" %}
 {% block content %}
-<!-- ============ 主机纳管 ============ -->
 <div class="toolbar" id="fileToolbar">
   <div>
     <div class="page-title">文件备份</div>
-    <div class="page-sub">无需安装 Agent，基于 SSH 直连实现文件 / 目录的实时备份与恢复</div>
+    <div class="page-sub">无需安装 Agent，基于 SSH / Agent 通道实现文件 / 目录的备份与恢复（主机凭据在「主机纳管」维护）</div>
   </div>
-  <button class="btn btn-primary" id="newHostBtn"><i class="bi bi-hdd-network"></i> 纳管主机</button>
+  <a class="btn btn-outline-primary btn-sm" href="/hosts" title="主机纳管：维护 SSH / Agent 执行通道凭据"><i class="bi bi-hdd-network"></i> 主机纳管</a>
   <button class="btn btn-outline-secondary btn-sm" onclick="refreshFileBackup()" title="刷新"><i class="bi bi-arrow-clockwise"></i> 刷新</button>
   <a class="btn btn-outline-info btn-sm" href="/api/tasks/template?type=file" title="下载CSV模板"><i class="bi bi-file-earmark-spreadsheet"></i> 模板</a>
   <button class="btn btn-outline-success btn-sm" onclick="importFileTasksCsv()" title="批量导入CSV"><i class="bi bi-upload"></i> 导入</button>
 </div>
 
-<div class="page-card" id="fileHostsCard">
-  <div class="card-section-title"><i class="bi bi-server"></i> 已纳管主机</div>
-  <div class="table-responsive" style="flex:1">
-    <table class="table table-hover align-middle mb-0">
-      <thead><tr>
-        <th>#</th><th>名称</th><th>连接标识</th><th>地址</th><th>认证</th>
-        <th>状态</th><th class="text-end">操作</th>
-      </tr></thead>
-      <tbody id="hostTable"></tbody>
-    </table>
-  </div>
-</div>
-
 <!-- ============ 文件备份任务 ============ -->
-<div class="page-card mt-4" id="fileTasksCard">
+<div class="page-card" id="fileTasksCard">
   <div class="card-section-title d-flex justify-content-between align-items-center">
     <span><i class="bi bi-folder2-open"></i> 文件备份任务</span>
     <button class="btn btn-sm btn-primary" id="newFileTaskBtn"><i class="bi bi-plus-lg"></i> 新建任务</button>
@@ -110,15 +96,24 @@
           <!-- 步骤 2：源与目标 -->
           <div class="fwiz-pane d-none" data-step="2">
           <div class="row g-3">
-            <div class="col-md-6">
+            <div class="col-md-4">
+              <label class="form-label">备份通道</label>
+              <select class="form-select" id="f_backup_transport" onchange="refreshFileHostSelects()">
+                <option value="auto">自动（有 Agent 优先）</option>
+                <option value="lanfree">Agent 代理（LAN-Free，免 SSH）</option>
+                <option value="lan">直连（SSH）</option>
+              </select>
+              <div class="form-text">Agent 代理 = 数据流经源/目标机 Agent，被备份主机不用开 SSH；直连 = 平台经 SSH 直连；自动 = 有在线 Agent 时优先用 Agent。</div>
+            </div>
+            <div class="col-md-4">
               <label class="form-label">源类型</label>
               <select class="form-select" id="f_source_type">
                 <option value="local">本地目录</option>
-                <option value="remote">远程主机 (SSH 无 Agent)</option>
+                <option value="remote">远程主机</option>
               </select>
             </div>
-            <div class="col-md-6 f-remote-only d-none">
-              <label class="form-label">远程主机 *</label>
+            <div class="col-md-4 f-remote-only d-none">
+              <label class="form-label">源远程主机 *</label>
               <select class="form-select" id="f_remote_host"></select>
             </div>
             <div class="col-12">
@@ -137,7 +132,7 @@
               <label class="form-label">目标类型</label>
               <select class="form-select" id="f_target_type">
                 <option value="local">本地目录</option>
-                <option value="remote">远程主机 (SSH 无 Agent)</option>
+                <option value="remote">远程主机</option>
               </select>
             </div>
             <div class="col-md-6 f-target-remote d-none">
@@ -316,93 +311,6 @@
         <button class="btn btn-outline-secondary" id="fileWizPrev" type="button" style="display:none"><i class="bi bi-arrow-left"></i> 上一步</button>
         <button class="btn btn-primary" id="fileWizNext" type="button">下一步 <i class="bi bi-arrow-right"></i></button>
         <button class="btn btn-success" id="fileTaskSaveBtn" style="display:none"><i class="bi bi-check-lg"></i> 保存</button>
-      </div>
-    </div>
-  </div>
-</div>
-
-<!-- ============ 主机纳管 模态框 ============ -->
-<div class="modal fade" id="hostModal" tabindex="-1">
-  <div class="modal-dialog modal-dialog-scrollable">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h5 class="modal-title" id="hostModalTitle">纳管主机</h5>
-        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-      </div>
-      <div class="modal-body">
-        <form id="hostForm">
-          <input type="hidden" id="h_id">
-          <div class="row g-3">
-            <div class="col-md-6">
-              <label class="form-label">主机名称 *</label>
-              <input class="form-control" id="h_name" required>
-            </div>
-            <div class="col-md-6">
-              <label class="form-label">系统类型</label>
-              <select class="form-select" id="h_os_type">
-                <option value="linux">Linux</option>
-                <option value="windows">Windows</option>
-                <option value="synology">群晖 NAS (DSM/Linux)</option>
-              </select>
-            </div>
-            <div class="col-md-8">
-              <label class="form-label">主机地址 *</label>
-              <input class="form-control" id="h_hostname" placeholder="192.168.1.100">
-            </div>
-            <div class="col-md-4">
-              <label class="form-label">端口</label>
-              <input class="form-control" id="h_port" type="number" value="22">
-            </div>
-            <div class="col-md-6">
-              <label class="form-label">用户名</label>
-              <input class="form-control" id="h_username" value="root">
-            </div>
-            <div class="col-md-6">
-              <label class="form-label" title="该纳管记录服务的数据库类型；同一台服务器上的 Oracle 与达梦等多套数据库实例可各自纳管（重复判定 = 连接 + 数据库类型）">数据库类型</label>
-              <select class="form-select" id="h_db_type">
-                <option value="">通用（SSH 备份机）</option>
-                <option value="oracle">Oracle</option>
-                <option value="dameng">达梦</option>
-                <option value="mysql">MySQL</option>
-                <option value="mariadb">MariaDB</option>
-                <option value="postgresql">PostgreSQL</option>
-                <option value="kingbase">金仓</option>
-                <option value="opengauss">openGauss</option>
-                <option value="panwei">磐维</option>
-                <option value="sqlserver">SQL Server</option>
-                <option value="redis">Redis</option>
-                <option value="mongodb">MongoDB</option>
-              </select>
-            </div>
-            <div class="col-md-6">
-              <label class="form-label">认证方式</label>
-              <select class="form-select" id="h_auth_type">
-                <option value="password">密码</option>
-                <option value="key">私钥</option>
-              </select>
-            </div>
-            <div class="col-md-6">
-              <label class="form-label" title="数据库软件的安装属主用户（如 oracle / dmdba / omm / kingbase / postgres）；留空则按数据库类型用默认用户。Oracle、达梦、openGauss、金仓等工具链仅在该用户 profile 中可见，若安装用户与默认不同必须在此填写">数据库 OS 用户</label>
-              <input class="form-control" id="h_db_os_user" placeholder="留空 = 按数据库类型默认（oracle/dmdba/omm…）">
-            </div>
-            <div class="col-md-6 h-pwd-only">
-              <label class="form-label">密码</label>
-              <input class="form-control" id="h_password" type="password" placeholder="留空表示不修改">
-            </div>
-            <div class="col-12 h-key-only d-none">
-              <label class="form-label">私钥（PEM）</label>
-              <textarea class="form-control" id="h_private_key" rows="4" placeholder="-----BEGIN RSA PRIVATE KEY-----"></textarea>
-            </div>
-            <div class="col-12">
-              <label class="form-label">备注</label>
-              <input class="form-control" id="h_remark" placeholder="可选">
-            </div>
-          </div>
-        </form>
-      </div>
-      <div class="modal-footer">
-        <button class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
-        <button class="btn btn-primary" id="hostSaveBtn">保存</button>
       </div>
     </div>
   </div>

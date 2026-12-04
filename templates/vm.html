@@ -29,9 +29,22 @@
             <th>#</th><th>名称</th><th>类型</th><th>连接地址</th><th>版本</th>
             <th>状态</th><th>最近检查</th><th class="text-end">操作</th>
           </tr></thead>
-          <tbody id="hvTable"></tbody>
+    <div class="page-card p-3 mt-3">
+      <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 mb-2">
+        <div>
+          <h6 class="mb-0">虚拟化平台覆盖</h6>
+          <div class="stx-hint">只有标「可备份」的平台才有真实数据面（快照/导出/恢复）；标「仅纳管」的只做连通探测与资产发现，备份会如实拒绝。未接入的平台列出接入路线，需现场接口文档与联调。</div>
+        </div>
+      </div>
+      <div class="table-responsive">
+        <table class="stx-table stx-table--compact align-middle mb-0">
+          <thead><tr>
+            <th>平台</th><th>覆盖版本</th><th>备份能力</th><th>验证状态</th>
+          </tr></thead>
+          <tbody id="hvCapTable"></tbody>
         </table>
       </div>
+      <div class="small text-muted mt-2" id="hvPlanned"></div>
     </div>
   </div>
 
@@ -278,5 +291,5 @@
 
 {% block scripts %}
 <script src="{{ url_for('static', filename='js/test-records.js') }}?v=2026112101"></script>
-<script src="{{ url_for('static', filename='js/vm.js') }}?v=2026120471"></script>
+<script src="{{ url_for('static', filename='js/vm.js') }}?v=2026120481"></script>
 {% endblock %}

@@ -39,13 +39,43 @@
       (list || []).forEach((p) => {
         const o = document.createElement("option");
         o.value = p.id;
-        o.textContent = p.name + " — " + p.desc;
+        // 2026-12-04：能力如实标注——只有控制面的平台，选之前就能看见
+        o.textContent = p.name + (p.data_plane === false ? "（仅纳管 / 不可备份）" : "")
+          + " — " + p.desc;
         o.dataset.desc = p.desc || "";
         $("hv_provider").appendChild(o);
       });
       if (list && list.length) $("hv_provider_hint").textContent = list[0].desc || "";
     } catch (e) {
       window.BKP.toast("加载平台类型失败: " + e.message, "danger");
+    }
+  }
+
+  /* 虚拟化平台覆盖矩阵（2026-12-04）：能备 / 仅纳管 / 未接入一次说清 */
+  async function loadCapabilities() {
+    const tb = $("hvCapTable");
+    if (!tb) return;
+    try {
+      const d = await window.BKP.api("GET", "/api/vm/capabilities");
+      const rows = (d.providers || []).map((p) => {
+        const able = p.data_plane !== false;
+        return "<tr><td><b>" + window.BKP.esc(p.name) + "</b></td>" +
+          '<td class="small">' + window.BKP.esc(p.platforms || "-") + "</td>" +
+          '<td class="small">' + window.BKP.esc(p.backup || p.desc || "-") + "</td>" +
+          '<td class="small">' +
+          (able ? '<span class="stx-badge stx-badge--success-outline">可备份</span>'
+                 : '<span class="stx-badge stx-badge--outline">仅纳管</span>') +
+          " " + window.BKP.esc(p.verified || "-") + "</td></tr>";
+      }).join("");
+      tb.innerHTML = rows || '<tr><td colspan="4" class="text-muted small">暂无</td></tr>';
+      if ($("hvPlanned") && (d.planned || []).length) {
+        $("hvPlanned").innerHTML = "未接入：" + d.planned.map((x) =>
+          window.BKP.esc(x.name) + "（" + window.BKP.esc(x.route) + " · " +
+          window.BKP.esc(x.status) + "）").join("；");
+      }
+    } catch (e) {
+      tb.innerHTML = '<tr><td colspan="4" class="text-danger small">' +
+        window.BKP.esc(e.message) + "</td></tr>";
     }
   }
 
@@ -509,6 +539,7 @@
 
   document.addEventListener("DOMContentLoaded", function () {
     loadProviders();
+    loadCapabilities();
     loadVmSshHosts();
     vmLoadAll();
     $("hv_provider").addEventListener("change", syncWsFields);

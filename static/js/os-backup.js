@@ -342,5 +342,53 @@
          try{document.execCommand("copy");}catch(e){} document.body.removeChild(ta);}
     toast(T("恢复脚本已复制"),"success");
   };
+  /* 支持的操作系统矩阵 + 目标系统检测（2026-12-04）
+     目的：把"到底支持哪些系统、这次会用哪个归档器"显式展示出来，
+     而不是让用户备份失败后才发现 AIX 的 tar 不认 GNU 选项。 */
+  async function loadMatrix(){
+    const tb=$("osPlatMatrix"); if(!tb)return;
+    try{
+      const d=await api("/api/os-backup/support-matrix");
+      const items=d.items||[];
+      tb.innerHTML=items.map(x=>"<tr><td class=\"small\">"+esc(T(x.group||"-"))+"</td>"+
+        "<td class=\"small\">"+esc(x.items||"-")+"</td>"+
+        "<td class=\"small\">"+esc(T(x.archiver||"-"))+"</td>"+
+        "<td class=\"small\">"+esc(T(x.verified||"-"))+"</td></tr>").join("");
+    }catch(e){
+      tb.innerHTML='<tr><td colspan="4" class="text-danger small">'+esc(String(e.message||e))+"</td></tr>";
+    }
+  }
+  async function detectPlat(){
+    const box=$("osPlatResult"); if(!box)return;
+    const btn=$("osDetect"); const old=btn?btn.innerHTML:"";
+    if(btn){btn.disabled=true;btn.innerHTML=T("探测中…");}
+    box.innerHTML='<span class="text-muted">'+T("正在探测目标系统（SSH 只读，零安装）…")+"</span>";
+    try{
+      const direct=$("osHost").value==="direct"; const hv=$("osHost").value||"";
+      const body={};
+      if(direct)body.ssh_cred={hostname:$("osRemoteHost").value,port:Number($("osRemotePort").value)||22,
+                                username:$("osRemoteUser").value,password:$("osRemotePassword").value};
+      else if(hv.indexOf("agent:")===0)body.agent_hostname=hv.slice(6);
+      else if(hv)body.host_id=hv;
+      const d=await api("/api/os-backup/detect",{method:"POST",body:JSON.stringify(body)});
+      const p=d.platform||{};
+      const notes=(p.notes||[]).map(n=>'<div class="text-warning small mt-1">'+esc(T(n))+"</div>").join("");
+      box.innerHTML='<div><b>'+esc(p.family_label||p.family||"-")+"</b>"+
+        (p.distro_label?" · "+esc(p.distro_label):"")+
+        (p.version?" "+esc(p.version):"")+
+        (p.kernel?" · "+T("内核")+" "+esc(p.kernel):"")+
+        (p.arch?" · "+esc(p.arch):"")+"</div>"+
+        '<div class="mt-1">'+T("归档器")+'：<code>'+esc(p.archiver||"-")+"</code> · "+esc(T(p.archiver_label||""))+"</div>"+
+        '<div class="mt-1">'+T("整机元数据（分区 / 引导 / LVM）")+"："+
+        (p.metadata_supported?'<span class="text-success">'+T("支持")+"</span>":
+          '<span class="text-warning">'+T("仅部分采集，换盘恢复需人工确认引导")+"</span>")+"</div>"+notes;
+    }catch(e){
+      box.innerHTML='<span class="text-danger">'+esc(String(e.message||e))+"</span>";
+    }finally{
+      if(btn){btn.disabled=false;btn.innerHTML=old;}
+    }
+  }
+  if($("osDetect"))$("osDetect").onclick=detectPlat;
+  loadMatrix();
   loadHosts();load();loadBlock();
 })();

@@ -6491,6 +6491,21 @@ window.I18N = (function () {
     "只看数据文件 / 日志 / 控制文件 / 配置（被特殊恢复真正需要的那些）": "Only data files / logs / control files / configs (what a special recovery actually needs)",
   });
 
+  Object.assign(EN, {
+  // 操作系统备份：系统覆盖矩阵 + 目标系统检测（2026-12-04）
+    "支持的操作系统": "Supported operating systems",
+    "系统分组": "System group",
+    "覆盖版本": "Covered versions",
+    "使用的归档器": "Archiver",
+    "验证状态": "Verification status",
+    "检测目标系统": "Detect target OS",
+    "归档器按目标系统自动探测：Linux 用 GNU tar 或 bsdtar；AIX / Solaris / HP-UX 用 POSIX pax（无 pax 时用系统 tar）；Windows 用系统自带 tar.exe。选好目标主机后点「检测目标系统」，可看到实际识别结果与本次要用的归档器。": "The archiver is detected automatically: GNU tar or bsdtar on Linux; POSIX pax on AIX / Solaris / HP-UX (falling back to the system tar); the built-in tar.exe on Windows. Pick the target host and click “Detect target OS” to see what is actually detected and which archiver will be used.",
+  // 虚拟机备份：平台覆盖矩阵（2026-12-04）
+    "虚拟化平台覆盖": "Virtualization platform coverage",
+    "备份能力": "Backup capability",
+    "只有标「可备份」的平台才有真实数据面（快照/导出/恢复）；标「仅纳管」的只做连通探测与资产发现，备份会如实拒绝。未接入的平台列出接入路线，需现场接口文档与联调。": "Only platforms marked “Can back up” have a real data path (snapshot / export / restore); those marked “Inventory only” just do connectivity checks and asset discovery, and backups are refused honestly. Platforms not yet integrated list their integration route and require on-site API docs and joint debugging.",
+  });
+
   return {
     t: t,
     apply: apply,

@@ -65,6 +65,30 @@ def api_vm_providers():
     return jsonify(_svc().list_providers())
 
 
+@api_bp.route("/vm/capabilities", methods=["GET"])
+@login_required
+def api_vm_capabilities():
+    """虚拟化平台能力矩阵：哪些能真备、哪些只能纳管、哪些还没接入。
+
+    2026-12-04：用户要求"虚拟化备份支持常见所有平台"。当前 8 个 provider 中
+    5 个有真实数据面，3 个只有控制面；国内私有云（华为/深信服/新华三/浪潮/
+    ZStack）尚未接入。这里把真实状态一次说清，前端照着显示，不靠猜。
+    """
+    from core.vm.providers import PLANNED_PLATFORMS, PROVIDER_META
+    providers = [dict(p) for p in PROVIDER_META]
+    return jsonify({
+        "ok": True,
+        "providers": providers,
+        "planned": [dict(x) for x in PLANNED_PLATFORMS],
+        "summary": {
+            "total": len(providers),
+            "data_plane": sum(1 for p in providers if p.get("data_plane")),
+            "control_only": sum(1 for p in providers if not p.get("data_plane")),
+            "planned": len(PLANNED_PLATFORMS),
+        },
+    })
+
+
 # ---------------- 虚拟化平台纳管 ----------------
 @api_bp.route("/vm/hypervisors", methods=["GET"])
 @login_required

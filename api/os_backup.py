@@ -262,3 +262,31 @@ def os_restore_plan():
         plan=os_backup.build_restore_plan(archive)
         return jsonify(ok=True,plan=plan,script=os_backup.render_restore_script(plan))
     except (TypeError,ValueError,OSError) as e:return jsonify(ok=False,error=str(e)),400
+
+@api_bp.route("/os-backup/support-matrix",methods=["GET"])
+@permission_required("backup.task.view")
+def os_support_matrix():
+    """操作系统备份的系统覆盖矩阵（含未验证项，页面如实展示）。"""
+    from core import osplat
+    return jsonify(ok=True,items=osplat.matrix())
+
+
+@api_bp.route("/os-backup/detect",methods=["POST"])
+@permission_required("backup.task.view")
+def os_detect_platform():
+    """识别目标系统与将使用的归档器（不传 host = 平台本机）。
+
+    覆盖 Linux 全发行版（含麒麟/UOS/openEuler/龙蜥）、AIX、Solaris、HP-UX、
+    BSD、Windows：先判 family 与发行版，再按可用性选归档器（GNU tar /
+    bsdtar / busybox / POSIX pax / 系统 tar），页面据此显示"实际会怎么备"。
+    """
+    from core import osplat
+    try:
+        b=request.get_json(silent=True) or {}
+        host=_resolve_host(b)
+        if b.get("host_id") and not host:
+            return jsonify(ok=False,error="SSH 主机不存在"),404
+        fp=os_backup.detect_host(host,refresh=bool(b.get("refresh")))
+        return jsonify(ok=True,platform=fp,support_matrix=osplat.matrix())
+    except (ValueError,TypeError) as e:
+        return jsonify(ok=False,error=str(e)),400

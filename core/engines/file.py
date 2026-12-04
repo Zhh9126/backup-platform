@@ -741,7 +741,27 @@ def _ssh_exec_stream(client, cmd: str, *, out_file=None, timeout: int = 0,
                         pass
                 last_hb = now
                 hb_bytes = written
-            if sess.exit_status_ready() and not sess.recv_ready():
+            if sess.exit_status_ready():
+                # **退出码到达 ≠ 数据读完**：SSH 的 exit-status 请求可能先到，
+                # 而 stdout 里仍有未消费的尾部数据（paramiko 缓冲区/内核缓冲/
+                # 网络在途）。旧实现在这里 `and not sess.recv_ready()` 直接
+                # break，实测把 22MB 归档的最后 4.4MB 静默丢掉且 rc=0 ——
+                # 上层拿到"成功"，产物却是截断的（tar 报 unexpected end of
+                # data / 数据库 dump 缺尾部语句）。必须读到 EOF（recv 返回空）
+                # 才算收完；用 drain 截止时间 + channel settimeout 双重兜底。
+                drain_deadline = _time.time() + max(30, min(int(timeout or 300), 600))
+                while _time.time() < drain_deadline:
+                    chunk = sess.recv(_SSH_CHUNK)
+                    if not chunk:
+                        break
+                    if buf is None:
+                        out_file.write(chunk)
+                    else:
+                        buf += chunk
+                    written += len(chunk)
+                    if digest is not None:
+                        digest.update(chunk)
+                    last_data = _time.time()
                 break
             if timeout and (now - start) > timeout:
                 timed_out = (f"SSH 命令超时（{timeout}s，已收 {db.human_size(written)}）："

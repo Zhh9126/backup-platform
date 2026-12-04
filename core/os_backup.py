@@ -307,6 +307,19 @@ def create_backup(source_root,label="",excludes=None,progress_cb=None,record_id=
               (label.strip() or "os",str(source),"","failed",finished_at,started_at,finished_at,duration,str(exc)[:500],"backup"))
         raise
 
+def _member_rel(name):
+    """归档成员名 → 相对路径。
+
+    兼容三种前缀（2026-12-04 全系统适配）：
+    * ``files/x``：GNU tar 通道用 --transform 统一加的前缀；
+    * ``./x``：远端 tar / POSIX pax / 系统 tar 的原生形态（无 --transform）；
+    * ``x``：本机归档。
+    """
+    n=_norm_member(name)
+    if n.startswith("files/"):
+        n=n[6:]
+    return n
+
 def _load_archive(path,manifest=None):
     path=Path(path).resolve()
     if not path.is_file(): raise ValueError("操作系统备份归档不存在")
@@ -317,9 +330,17 @@ def _load_archive(path,manifest=None):
         has_manifest=any(m.name=="manifest.json" for m in members)
     if manifest is None:
         if not has_manifest:
-            raise ValueError("归档缺少 manifest.json，且记录中无可用清单")
-        with tarfile.open(path,"r:*") as tf:
-            manifest=json.loads(tf.extractfile("manifest.json").read().decode("utf-8"))
+            # 远端 tar/pax 通道的归档里没有 manifest.json（平台侧清单存在备份记录里），
+            # 按归档路径反查记录，避免"从记录点恢复"时被误判为清单缺失。
+            rec=find_by_archive(str(path))
+            if rec:
+                try: manifest=json.loads(rec.get("manifest_json") or "{}")
+                except Exception: manifest=None
+            if not manifest:
+                raise ValueError("归档缺少 manifest.json，且记录中无可用清单")
+        else:
+            with tarfile.open(path,"r:*") as tf:
+                manifest=json.loads(tf.extractfile("manifest.json").read().decode("utf-8"))
     if manifest.get("format") not in ("aidbm-os-v1","aidbm-os-v2"): raise ValueError("不支持的操作系统备份格式")
     return path,manifest
 
@@ -493,10 +514,10 @@ def restore_backup(archive_path,target_root,dry_run=True,confirm=False,progress_
     if not dry_run and not confirm: raise ValueError("实际恢复必须显式 confirm=true")
     checks=[];seen=set()
     with tarfile.open(path,"r:*") as tf:
-        by={m.name:m for m in tf.getmembers()}
+        by={_member_rel(m.name):m for m in tf.getmembers()}
         for item in manifest.get("files",[]):
-            rel=_safe_rel(item["path"]); member="files/"+rel
-            m=by.get(member)
+            rel=_safe_rel(item["path"])
+            m=by.get(rel)
             if not m: checks.append({"path":rel,"status":"failed","detail":"归档成员缺失"});continue
             if m.size!=int(item.get("size_bytes") or 0): checks.append({"path":rel,"status":"failed","detail":"大小不一致"});continue
             checks.append({"path":rel,"status":"passed","size_bytes":int(item.get("size_bytes") or 0)})
@@ -511,8 +532,11 @@ def restore_backup(archive_path,target_root,dry_run=True,confirm=False,progress_
     try:
         with tarfile.open(path,"r:*") as tf:
             for m in tf.getmembers():
-                if not m.name.startswith("files/") or m.name=="files/": continue
-                rel=_safe_rel(m.name[6:]);out=(stage/rel).resolve()
+                rel=_member_rel(m.name).strip("/")
+                # "." 是 tar 的根目录成员本身（./ 形态），不是可还原文件；
+                # 不跳过会让 stage/"." 的 resolve 等于 stage 本身，被越界检查拦下。
+                if not rel or rel in (".", "manifest.json"): continue
+                rel=_safe_rel(rel);out=(stage/rel).resolve()
                 if not str(out).startswith(str(stage)+os.sep): raise ValueError("恢复路径越界")
                 out.parent.mkdir(parents=True,exist_ok=True)
                 if m.isdir():
@@ -606,9 +630,41 @@ def delete_record(record_id, purge=False, force=False):
     return removed
 
 
+_ARCHIVE_SELECT = ("SELECT id,kind,label,source_root,archive_path,status,manifest_json "
+                   "FROM os_backup_records ")
+
+
 def find_by_archive(archive_path):
-    """按归档路径反查记录（远程归档不含 manifest.json，清单保存在记录里）。"""
-    return db.query_one("SELECT id,kind,label,source_root,archive_path,status,manifest_json FROM os_backup_records WHERE archive_path=? ORDER BY id DESC LIMIT 1",(str(archive_path),))
+    """按归档路径反查记录（远程归档不含 manifest.json，清单保存在记录里）。
+
+    2026-12-04：不能只做一次字符串相等——备份根目录常是符号链接或挂载点
+    （本机 backups → /opt/backup-platform/backups），`Path.resolve()` 之后的
+    路径与入库时的路径不同，会导致"从记录点恢复"被误判成清单缺失。
+    这里依次尝试：原样 → resolve 后 → 按文件名（文件名含 uuid，全局唯一）。
+    """
+    p = str(archive_path or "").strip()
+    if not p:
+        return None
+    for cand in (p, _resolved_str(p)):
+        if not cand:
+            continue
+        rec = db.query_one(_ARCHIVE_SELECT + "WHERE archive_path=? ORDER BY id DESC LIMIT 1",
+                           (cand,))
+        if rec:
+            return rec
+    name = os.path.basename(p)
+    if not name:
+        return None
+    return db.query_one(
+        _ARCHIVE_SELECT + "WHERE archive_path LIKE ? ORDER BY id DESC LIMIT 1",
+        ("%/" + name,))
+
+
+def _resolved_str(path):
+    try:
+        return str(Path(path).resolve())
+    except Exception:                       # noqa: BLE001
+        return ""
 
 def record_manifest(archive_path):
     """取归档对应的清单（优先记录中保存的清单，其次归档内 manifest.json）。"""
@@ -641,7 +697,13 @@ def _archive_manifest(path):
             if not rel: continue
             if own_format and rel.lower()=="manifest.json": continue
             members.append((m,rel))
+        # 同一路径可能出现多次（受归档器递归语义影响，或同名成员覆盖写）：
+        # tar 语义是"后者覆盖前者"，清单必须去重，否则恢复阶段会重复 move 同一个
+        # 暂存文件而报 FileNotFoundError。
+        seen={}
         for m,rel in members:
+            seen[rel]=m
+        for rel,m in seen.items():
             rel=_safe_rel(rel);src=tf.extractfile(m);h=hashlib.sha256()
             while src:
                 block=src.read(1024*1024)
@@ -672,8 +734,37 @@ def _remote_metadata(host):
 _OPT_ERR_MARKERS=("unrecognized","unknown option","invalid option",
                   "illegal option","ambiguous option")
 
-def _probe_tar_flavor(host):
-    """探测远端 tar 实现：gnu / bsdtar / busybox / unknown。"""
+# 平台指纹缓存（同一次进程内不重复探测；host_key 变化即重新探测）
+_PLATFORM_CACHE = {}
+
+
+def _probe_platform(host=None, refresh=False):
+    """识别目标系统与可用归档器（一次 SSH 往返，进程内缓存）。
+
+    2026-12-04：此前只探测 `tar --version`，于是 AIX / Solaris / HP-UX 上
+    「tar 存在但不认 GNU 选项」被当成可用的 tar，整趟备份在选项报错处失败。
+    现在统一交给 core.osplat：family / 发行版 / 归档器 / 元数据能力一起判定。
+    """
+    key = str((host or {}).get("host_key") or (host or {}).get("hostname")
+              or (host or {}).get("host") or "local")
+    if not refresh and key in _PLATFORM_CACHE:
+        return _PLATFORM_CACHE[key]
+    from core import osplat
+    if host and _host_is_windows(host):
+        fp = {"family": "windows", "family_label": "Windows", "distro": "windows",
+              "distro_label": "Windows", "version": "", "kernel": "", "arch": "",
+              "archiver": "bsdtar", "archivers_available": ["bsdtar"],
+              "archive_format": "tar", "metadata_supported": True,
+              "notes": ["Windows 走系统自带 tar.exe（bsdtar）"]}
+    else:
+        fp = osplat.detect(host)
+    fp["host_key"] = key
+    _PLATFORM_CACHE[key] = fp
+    return fp
+
+
+def _legacy_tar_flavor(host):
+    """兼容兜底：只问一句 `tar --version`（探测脚本无回显时用）。"""
     from core import remote_dump
     try:
         r=remote_dump.remote_exec_capture(host,"tar --version 2>&1 | head -1",timeout=30)
@@ -685,6 +776,34 @@ def _probe_tar_flavor(host):
         pass
     return "unknown"
 
+
+def _probe_tar_flavor(host):
+    """返回打包用的归档器：gnu / bsdtar / busybox / pax / generic / cpio / none。"""
+    fp = _probe_platform(host)
+    flavor = str(fp.get("archiver") or "")
+    if flavor in ("none", "", "unknown") and str(fp.get("family") or "") == "unknown":
+        # 系统探测脚本没回显（受限 shell / 极简系统）：退回单条 tar --version，
+        # 至少还能区分 GNU / bsdtar / busybox，不至于一律按 unknown 处理。
+        legacy = _legacy_tar_flavor(host)
+        if legacy != "unknown":
+            return legacy
+    return "unknown" if flavor in ("none", "") else flavor
+
+
+def detect_host(host=None, refresh=False):
+    """对外：识别目标系统（页面「检测目标系统」按钮用）。"""
+    fp = dict(_probe_platform(host, refresh=refresh))
+    fp["archiver_label"] = {
+        "gnu": "GNU tar（支持 --exclude / xattrs / 增量心跳）",
+        "bsdtar": "bsdtar / libarchive",
+        "busybox": "BusyBox tar（精简实现）",
+        "pax": "POSIX pax（AIX / Solaris / HP-UX 通用）",
+        "generic": "通用 tar（仅 POSIX 选项，排除由 find/grep 表达）",
+        "cpio": "cpio（newc，平台侧无法生成文件清单，仅兜底）",
+        "none": "无可用归档器",
+    }.get(fp.get("archiver"), str(fp.get("archiver") or ""))
+    return fp
+
 def _build_remote_tar_args(remote,source,source_is_file,excludes,flavor,transform=True):
     """构造远端 tar 参数。
 
@@ -694,7 +813,19 @@ def _build_remote_tar_args(remote,source,source_is_file,excludes,flavor,transfor
       按完整成员名匹配），两种实现都能排除伪文件系统；
     - 心跳：GNU 用 --checkpoint 定期 echo 到 stderr，bsdtar 用 --progress
       ——stderr 输出刷新 SSH 空闲计时，支持"卡死快速判定"而非干等总超时。
+    - 2026-12-04：新增 pax / cpio / generic 三类通道（AIX / Solaris / HP-UX
+      以及裁剪系统）。这三类没有 --exclude / --transform，排除规则改由
+      `find -xdev -print | grep -Ev` 表达（POSIX 语义），归档仍是 tar 家族
+      格式（pax -x ustar / tar -cf），平台侧可正常解析与校验。
     """
+    if str(flavor) in ("pax","cpio","generic"):
+        import shlex as _sh
+        from core import osplat
+        plan=osplat.plan_stream_script(str(flavor),source,source_is_file,excludes)
+        script=plan["script"]
+        if str(remote)!="-":
+            script="( "+script+" ) > "+_sh.quote(str(remote))
+        return ["sh","-c",script]
     args=["tar"]
     if flavor=="gnu":
         args+=["--numeric-owner","--xattrs","--acls","--hard-dereference",
@@ -789,6 +920,18 @@ def create_remote_backup(host,source_root,label="",excludes=None,progress_cb=Non
     source_is_file=(probe.get("returncode")==0 and probe.get("stdout","").strip()=="FILE")
     # 目录模式：成员 "." 配 transform 把 "./xxx" 改写成 "files/xxx"，与清单口径一致。
     flavor=_probe_tar_flavor(host)
+    if flavor=="none":
+        raise ValueError(
+            "目标机没有可用的归档器（tar / pax / cpio 均不可用），无法做文件级备份；"
+            "请安装 tar 或 pax 后重试，或改用块级模式")
+    if flavor=="cpio":
+        # cpio(newc) 不是 tar 格式，平台侧无法解析成员生成清单/校验，故明确拒绝，
+        # 避免产出一个"备份成功但无法校验、恢复方式也不一样"的归档。
+        raise ValueError(
+            "目标机只有 cpio（没有 tar / pax）：特殊恢复要求归档可被平台侧解析与校验，"
+            "cpio 暂不支持；请在目标机安装 pax 或 tar 后重试")
+    if flavor=="unknown":
+        flavor="gnu"   # 探测失败（无回显）：按 GNU tar 尝试，失败会如实报 rc
     args=_build_remote_tar_args("-",source,source_is_file,_merged_excludes(excludes),flavor)
     cmd=" ".join(shlex.quote(a) for a in args)
     task_stub={"id":record_id or 0,"name":(label or source)[:40],"db_type":"os"}
@@ -878,10 +1021,26 @@ def create_remote_backup(host,source_root,label="",excludes=None,progress_cb=Non
             db.execute("UPDATE os_backup_records SET message=?,progress_bytes=? WHERE id=?",
                        ("远程 OS 流式归档完成，正在生成清单",int(local.stat().st_size),record_id))
         manifest=_archive_manifest(local)
+        fp=_probe_platform(host)
         manifest["system_metadata"]=_remote_metadata(host)
         manifest["scope"]="full_system" if source=="/" else "directory"
+        # 2026-12-04：把「这是哪个系统、用哪个归档器打的」随归档一起留存，
+        # 恢复端据此选解包器（cpio/ustar 与 tar 不同），也便于事后核对覆盖矩阵。
+        fam=fp.get("family") or "linux"
+        manifest["platform"]=fam
+        manifest["platform_fingerprint"]={
+            k:fp.get(k) for k in ("family","family_label","distro","distro_label",
+                                  "version","kernel","arch","archiver",
+                                  "archive_format","archivers_available",
+                                  "metadata_supported","notes")}
+        manifest["archiver"]=fp.get("archiver")
+        manifest["archive_format"]=fp.get("archive_format")
+        if not fp.get("metadata_supported"):
+            manifest["metadata_note"]=(
+                "本平台的分区表/引导/LVM 元数据采集尚未适配（当前仅 Linux/Windows 完整），"
+                "整机换盘恢复需人工确认引导方式")
         return _register_archive(local,label or source,source,
-                                 manifest=manifest,record_id=record_id,platform="linux",
+                                 manifest=manifest,record_id=record_id,platform=fam,
                                  host_key=host.get("host_key") or host.get("hostname") or "")
     except BaseException as exc:
         _save_resume()
@@ -924,6 +1083,12 @@ def create_remote_block_backup(host,source_root,label="",excludes=None,record_id
     source_is_file=(probe.get("returncode")==0 and
                     (probe.get("stdout") or "").strip()=="FILE")
     flavor=_probe_tar_flavor(host)
+    if flavor=="none":
+        raise ValueError("目标机没有可用的归档器（tar / pax / cpio 均不可用），无法做块级备份")
+    if flavor=="cpio":
+        raise ValueError("目标机只有 cpio：块级恢复依赖 tar 家族归档，请先安装 tar 或 pax")
+    if flavor=="unknown":
+        flavor="gnu"
     # 不带 --transform：成员保持 "./xxx"，恢复时直接解包到目标目录即可
     args=_build_remote_tar_args("-",source,source_is_file,
                                _merged_excludes(excludes),flavor,transform=False)
@@ -1234,12 +1399,22 @@ def restore_to_linux_remote(archive_path, target_root, host):
             stage, uuid.uuid4().hex[:8])
         remote_dump.sftp_put_resumable(cli, str(path), remote_tar,
                                        label="操作系统恢复包推送")
-        flag = "xzf" if str(path).endswith((".tar.gz", ".tgz")) else "xf"
-        cmd = ("mkdir -p %s && tar %s %s -C %s && "
-               "cd %s && echo FILES=$(find . -type f | wc -l) && "
-               "echo BYTES=$(find . -type f -printf '%%s\n' | awk '{s+=$1} END{print s+0}')"
-               % (shlex.quote(target), flag, shlex.quote(remote_tar), shlex.quote(target),
-                  shlex.quote(target)))
+        # 2026-12-04：按归档格式选解包器（pax/ustar 属 tar 家族；cpio newc 必须 cpio）。
+        # 旧实现一律 tar xzf/xf，在只有 pax/cpio 的目标机（AIX/Solaris/HP-UX）必失败。
+        from core import osplat as _osplat
+        fmt = "tar"
+        try:
+            _man = _archive_manifest(path)
+            fmt = str(_man.get("archive_format") or "tar")
+        except Exception:                      # noqa: BLE001 - 老归档无 manifest 时按 tar
+            fmt = "tar"
+        _plan = _osplat.extract_script(fmt, remote_tar, target)
+        cmd = (_plan["script"] + " && cd %s && echo FILES=$(find . -type f | wc -l) && "
+               "B=$(find . -type f -printf '%%s\\n' 2>/dev/null | "
+               "awk '{s+=$1} END{printf \"%%d\", s+0}'); "
+               "if [ \"$B\" = \"0\" ]; then "
+               "B=$(du -sk . 2>/dev/null | awk '{printf \"%%d\", $1*1024}'); fi; "
+               "echo BYTES=$B" % shlex.quote(target))
         out, err, rc = _ssh_exec_pipe(
             cli, remote_dump._wrap_login(cmd), timeout=7200)
         text = (out.decode("utf-8", "replace") if isinstance(out, bytes)

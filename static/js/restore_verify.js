@@ -7,6 +7,22 @@
   const $ = (id) => document.getElementById(id);
   const { api, esc, toast, fmtTime, fmtDuration, statusBadge } = BKP;
 
+  // 报告结论摘要：把「自动恢复测试」这一步显式呈现出来
+  const RV = {
+    evidenceTitle(r) {
+      const ev = (r && r.evidence) || {};
+      const auto = ev.auto_restore_test || null;
+      if (auto && auto.verified) {
+        return "自动恢复测试" + (auto.cleaned ? "（演练副本已清理）" : "") +
+          (auto.waited_sec ? " · 等待 " + auto.waited_sec + "s" : "");
+      }
+      if (auto && (auto.reason || auto.created)) return "自动恢复测试未通过";
+      if (r && r.verification_level === "runtime") return "隔离副本查询";
+      if (r && r.verification_level === "artifact") return "备份产物检查（未做实启）";
+      return "历史证据待补充";
+    },
+  };
+
   // cron 表达式中文描述（与 app.js 同逻辑，独立文件自带）
   const cronZh = function (expr) {
     const s = (expr || "").trim();
@@ -100,8 +116,7 @@
           '<td><div class="fw-bold">' + esc(inst) + '</div>' +
           '<div class="small text-muted">' + esc(r.policy_name || "-") + '</div></td>' +
           '<td>' + statusBadge(r.status) +
-            '<div class="small text-muted">' + esc(r.verification_level === "runtime" ? "隔离副本查询" :
-              r.verification_level === "artifact" ? "备份产物检查" : "历史证据待补充") + '</div></td>' +
+            '<div class="small text-muted">' + esc(RV.evidenceTitle(r)) + '</div></td>' +
           '<td>' + fmtDuration(r.duration_sec) + '</td>' +
           '<td>' + (r.cleaned ? '<span class="badge badge-ok">已清理</span>' : '<span class="badge bg-warning text-dark">待清理</span>') + '</td>' +
           '<td>' + (r.created_at ? fmtTime(r.created_at) : "-") + '</td>' +
@@ -144,6 +159,8 @@
     $("vp_id").value = "";
     $("verifyPolicyModalTitle").textContent = "新建校验策略";
     $("vp_clone_retention_min").value = 30;
+    $("vp_auto_restore_test").checked = true;
+    $("vp_auto_test_timeout_min").value = 30;
     $("vp_enabled").checked = true;
     toggleScheduleInputs();
 
@@ -162,6 +179,9 @@
           $("vp_cron_expr").value = p.cron_expr || "";
           $("vp_interval_minutes").value = p.interval_minutes || "";
           $("vp_clone_retention_min").value = p.clone_retention_min || 30;
+          // 后端默认开启（老策略存量行读回 1/NULL 都按开启处理）
+          $("vp_auto_restore_test").checked = !(p.auto_restore_test === 0 || p.auto_restore_test === "0" || p.auto_restore_test === false);
+          $("vp_auto_test_timeout_min").value = p.auto_test_timeout_min || 30;
           $("vp_enabled").checked = !!p.enabled;
           toggleScheduleInputs();
         });
@@ -182,6 +202,8 @@
       cron_expr: $("vp_schedule_type").value === "cron" ? $("vp_cron_expr").value.trim() : "",
       interval_minutes: $("vp_schedule_type").value === "interval" ? (parseInt($("vp_interval_minutes").value, 10) || null) : null,
       clone_retention_min: parseInt($("vp_clone_retention_min").value, 10) || 0,
+      auto_restore_test: $("vp_auto_restore_test").checked ? 1 : 0,
+      auto_test_timeout_min: parseInt($("vp_auto_test_timeout_min").value, 10) || 30,
       enabled: $("vp_enabled").checked,
     };
     if (!payload.task_id) { toast("请选择备份任务", "danger"); return; }

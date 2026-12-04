@@ -139,8 +139,20 @@
               <label class="form-label">克隆保留（分钟）</label>
               <input class="form-control" id="vp_clone_retention_min" type="number" value="30" min="0">
             </div>
+            <div class="col-md-6">
+              <label class="form-label">自动演练等待上限（分钟）</label>
+              <input class="form-control" id="vp_auto_test_timeout_min" type="number" value="30" min="5">
+            </div>
             <div class="col-md-6 d-flex align-items-center">
-              <div class="form-check form-switch mt-4">
+              <div class="form-check form-switch mt-2">
+                <input class="form-check-input" type="checkbox" id="vp_auto_restore_test" checked>
+                <label class="form-check-label" for="vp_auto_restore_test">
+                  自动恢复测试（无就绪副本时自动拉起演练副本并实启校验，完成后自动清理）
+                </label>
+              </div>
+            </div>
+            <div class="col-md-6 d-flex align-items-center">
+              <div class="form-check form-switch mt-2">
                 <input class="form-check-input" type="checkbox" id="vp_enabled" checked>
                 <label class="form-check-label" for="vp_enabled">启用策略</label>
               </div>

@@ -15,7 +15,7 @@ Oracle · MySQL · MariaDB · PostgreSQL · Kingbase（金仓） · DM（达梦�
 
 **备份 · 恢复 · PITR · 数据迁移 · 数据同步 · 数据对比 · 容灾切换 · 恢复演练 · 预校验 · 克隆（VDB） · 不可变备份 · 巡检 · 监控 · AI 告警**
 
-[![Version](https://img.shields.io/badge/Version-v4.1.4-0D9488)](#更新日志)
+[![Version](https://img.shields.io/badge/Version-v4.1.5-0D9488)](#更新日志)
 [![License](https://img.shields.io/badge/License-MIT-green)](#许可证)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-blue)](https://www.python.org/)
 [![Docker](https://img.shields.io/badge/Docker-ghcr.io-2496ED)](#docker-部署含离线运行)
@@ -550,10 +550,10 @@ curl -s -X POST -H "Authorization: Bearer $TOKEN" -H "Content-Type: application/
 
 ## Docker 部署（含离线运行）
 
-> **v4.1.3 离线镜像**：`aidbm_4.1.3_offline.tar.gz`（Docker save + gzip 产物，**约 1.3G**，附 `.sha256`）。
-> 包内含 4 个 tag（`aidbm:4.1.3` / `aidbm:latest` / `ghcr.io/zhh9126/backup-platform:v4.1.3` / `ghcr.io/zhh9126/backup-platform:latest`），**工具链最全 + AI 模块**：MySQL 8.0.42 客户端+mysqld、Percona XtraBackup 8.0.35 与 2.4、mariabackup、mongodump/mongorestore 100.9.4、redis-cli、OpenJDK 17 与 JDBC 驱动全套。
-> 导入：`docker load -i aidbm_4.1.3_offline.tar.gz`；
-> 运行：`docker run -d --name aidbm -p 8080:8080 -v /data/backup-platform:/data aidbm:4.1.3`
+> **v4.1.4 离线镜像**：`aidbm_4.1.4_offline.tar.gz`（Docker save + gzip 产物，**约 1.4G**，附 `.sha256`）。
+> 包内含 4 个 tag（`aidbm:4.1.4` / `aidbm:latest` / `ghcr.io/zhh9126/backup-platform:v4.1.4` / `ghcr.io/zhh9126/backup-platform:latest`），**工具链最全 + AI 模块**：MySQL 8.0.42 客户端+mysqld、Percona XtraBackup 8.0.35 与 2.4、mariabackup、mongodump/mongorestore 100.9.4、redis-cli、OpenJDK 17 与 JDBC 驱动全套。
+> 导入：`docker load -i aidbm_4.1.4_offline.tar.gz`；
+> 运行：`docker run -d --name aidbm -p 8080:8080 -v /data/backup-platform:/data aidbm:4.1.4`
 > 镜像自带 `HEALTHCHECK`，`/login` 返回 200 即就绪；**镜像内已烘焙**全部备份/恢复工具
 > （MySQL 一族客户端 + Percona XtraBackup 2.4/8.0 + mariabackup + mongodump/restore +
 > JRE/JDBC 驱动），运行时零联网、零外部安装。
@@ -577,7 +577,7 @@ docker run -d --name aidbm -p 8080:8080 -v backup-data:/data \
 >
 > ```bash
 > docker tag ghcr.io/zhh9126/backup-platform:latest aidbm:latest
-> # 或指定版本：docker tag ghcr.io/zhh9126/backup-platform:v4.1.3 aidbm:4.1.3
+> # 或指定版本：docker tag ghcr.io/zhh9126/backup-platform:v4.1.4 aidbm:4.1.4
 > ```
 >
 > 用 `docker images` 看实际 tag 再决定 run 什么名字；版本号以**容器内
@@ -598,10 +598,10 @@ python tools/check_env.py
 {"registry-mirrors": ["https://docker.m.daocloud.io", "https://dockerproxy.com"]}
 ```
 
-> **离线交付包版本说明**：当前交付包 **`aidbm_4.1.3_offline.tar.gz`**（约 1.3G，gzip 压缩完整镜像，
+> **离线交付包版本说明**：当前交付包 **`aidbm_4.1.4_offline.tar.gz`**（约 1.4G，gzip 压缩完整镜像，
 > 含全部运行依赖与备份工具 + AI 模块；随包 `.sha256` 校验文件，导入前可 `sha256sum -c` 核对）。
-> 包内已带 **4 个 tag**：`aidbm:4.1.3` / `aidbm:latest` /
-> `ghcr.io/zhh9126/backup-platform:v4.1.3` / `ghcr.io/zhh9126/backup-platform:latest`，
+> 包内已带 **4 个 tag**：`aidbm:4.1.4` / `aidbm:latest` /
+> `ghcr.io/zhh9126/backup-platform:v4.1.4` / `ghcr.io/zhh9126/backup-platform:latest`，
 > `docker load` 后**用任意一个名字都能启动**（不必再手动 `docker tag`）。
 > **历史产物保留策略**：每个离线包约 1GB+，发布流程在新包产出后清理历史版本包，
 > **git tag 一律保留**，旧版本仍可用源码回溯，需要旧离线包请在清理前自行归档。
@@ -609,9 +609,9 @@ python tools/check_env.py
 ### 离线导入
 
 ```bash
-# 交付包：aidbm_4.1.3_offline.tar.gz（gzip 压缩的完整镜像，含全部运行依赖与备份工具）
-sha256sum -c aidbm_4.1.3_offline.tar.gz.sha256     # 可选：先核对完整性
-docker load -i aidbm_4.1.3_offline.tar.gz
+# 交付包：aidbm_4.1.4_offline.tar.gz（gzip 压缩的完整镜像，含全部运行依赖与备份工具）
+sha256sum -c aidbm_4.1.4_offline.tar.gz.sha256     # 可选：先核对完整性
+docker load -i aidbm_4.1.4_offline.tar.gz
 
 # 导入后确认镜像名（离线环境不会自动去公网拉取）
 docker images | grep -E 'backup-platform|aidbm'
@@ -621,7 +621,7 @@ docker run -d --name aidbm -p 8080:8080 -v backup-data:/data \
 ```
 
 > 若包内只有一个 tag（自己 `docker save` 时没打齐），才需要手工补：
-> `docker tag aidbm:4.1.3 aidbm:latest`。
+> `docker tag aidbm:4.1.4 aidbm:latest`。
 
 > 若遇到 `Unable to find image 'xxx' locally` 后跟着
 > `Get "https://registry-1.docker.io/v2/": context deadline exceeded`，
@@ -684,7 +684,7 @@ docker run -d --name aidbm -p 8080:8080 \
   --device /dev/sg2:/dev/sg2:rwm \
   -v /opt/backup-platform/data:/data \
   -e BACKUP_ROOT=/data/backups -e TZ=Asia/Shanghai \
-  aidbm:4.1.3
+  aidbm:4.1.4
 ```
 
 离线安装脚本支持 `TAPE_DEVICES="/dev/tape/by-id/scsi-XXXX-nst /dev/sg2" ./install.sh`，
@@ -712,11 +712,11 @@ docker run -d --name backup-platform \
   -v backup-data:/data \
   -e BACKUP_ROOT=/data/backups \
   --restart unless-stopped \
-  aidbm:4.1.3
+  aidbm:4.1.4
 ```
 
 > 离线环境请用**固定版本 tag**（不要用 `:latest` 指代"从公网拉最新"）。
-> 交付包内 `aidbm:4.1.3` 与自行补的 `aidbm:latest` 别名
+> 交付包内 `aidbm:4.1.4` 与自行补的 `aidbm:latest` 别名
 > 均与上面这个镜像名指向同一个镜像 ID，替换使用完全等效。
 
 > **备份文件存在哪？** 镜像默认把备份产物写到容器内 `/data/backups`（布局 `<该路径>/<数据库类型>/<任务ID_任务名>/`）。
@@ -727,14 +727,14 @@ docker run -d --name backup-platform \
 
 ```bash
 # 1. 导入新版本镜像（把交付包拷入离线机器）
-docker load -i aidbm_4.1.3_offline.tar.gz
+docker load -i aidbm_4.1.4_offline.tar.gz
 
 # 2. 停止并删除旧容器（备份数据在 backup-data 卷中，不受影响）
 docker stop backup-platform
 docker rm backup-platform
 
 # 3. 用新版本镜像启动（命令与首次部署完全一致，仅换镜像 tag）
-docker run -d --name backup-platform   -p 8080:8080   -v backup-data:/data   -e BACKUP_ROOT=/data/backups   --restart unless-stopped   aidbm:4.1.3
+docker run -d --name backup-platform   -p 8080:8080   -v backup-data:/data   -e BACKUP_ROOT=/data/backups   --restart unless-stopped   aidbm:4.1.4
 
 # 4.（可选）删除旧版本镜像释放空间
 docker rmi aidbm:3.0.0
@@ -752,7 +752,7 @@ docker stop backup-platform
 docker rm backup-platform
 
 # 2. 删除镜像
-docker rmi aidbm:4.1.3
+docker rmi aidbm:4.1.4
 
 # 3.（谨慎）删除数据卷 —— 会清掉全部备份产物与元数据，操作前务必
 #    先把备份文件拷贝转移！
@@ -888,6 +888,18 @@ docker build -t backup-platform:local .
 - 默认账号请立即修改（首登会标记 `must_change_password`）；生产环境建议限制来源 IP
 
 ## 更新日志
+
+### v4.1.5（2026-12-04）
+
+- **恢复校验新增「自动恢复测试」**：此前校验只查产物、要人工去克隆页建好副本才能做实启
+  验证，报告长期停在"部分通过（没有就绪隔离副本）"。现在策略可开**自动恢复测试**
+  （`auto_restore_test`，默认开启）：没有就绪副本时自动用最新备份拉起演练副本 →
+  等待就绪（上限 `auto_test_timeout_min`，默认 30 分钟）→ 实启查询校验 →
+  **自动销毁**演练副本，报告升级为 `runtime` 级"通过"；起不来/查询失败则如实判
+  `failed` 并给出根因，且副本照样清理不留残留。定时策略与「立即校验」都生效。
+  报告列表会显示"自动恢复测试（演练副本已清理）· 等待 Ns"。
+- 真机验证：真实 MySQL 业务库备份 → 自动拉起演练副本（5s 就绪）→ 实启查询通过 →
+  自动清理，报告 `success/runtime`；关闭开关后回到 `partial`（不擅自拉起克隆）。
 
 ### v4.1.4（2026-12-04）
 

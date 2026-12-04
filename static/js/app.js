@@ -5476,6 +5476,10 @@
     await loadHosts();
   }
   window.initHosts = initHosts;
+  // 页面内联 onclick（如工具栏「刷新」）直接调这些函数：必须挂到 window，
+  // 否则 ReferenceError 静默无响应（历史踩过的 loadPools 同类缺陷）。
+  window.openHostModal = (h) => openHostModal(h);
+  window.saveHost = () => saveHost();
 
   function openHostModal(host) {
     $("hostForm").reset();
@@ -5573,6 +5577,7 @@
       '<tr><td colspan="7" class="text-muted text-center">暂无纳管主机，点击右上角"纳管主机"</td></tr>';
     Pager.attach("hosts", $("hostTable"), pgh.page, pgh.pages, pgh.total, loadHosts);
   }
+  window.loadHosts = () => loadHosts();
 
   window.testHost = async (id) => {
     toast("正在测试连接…");

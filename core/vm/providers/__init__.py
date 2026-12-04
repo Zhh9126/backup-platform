@@ -50,18 +50,38 @@ PROVIDER_META = [
      "platforms": "Citrix Hypervisor 8.x / XenServer 7.x",
      "backup": "仅纳管与资产发现；备份/恢复明确不支持（如实返回）",
      "desc": "XenServer REST 控制面（探活+资产发现）；数据面未真机验证，明确不支持备份。"},
+    {"id": "fusioncompute", "name": "华为 FusionCompute", "module": "fusioncompute",
+     "cls": "FusionComputeProvider",
+     "data_plane": False,
+     "verified": "控制面实现（依据公开接口资料：/service/session + X-Auth-Token），待真机验证",
+     "platforms": "FusionCompute 6.x / 8.x（VRM REST 端口 7443）",
+     "backup": "仅纳管与资产发现；备份/恢复明确不支持（如实返回）",
+     "desc": "华为 FusionCompute VRM REST 控制面：登录换 X-Auth-Token、站点+虚拟机发现；"
+             "数据面未验证，明确不支持备份。"},
+    {"id": "sangfor_hci", "name": "深信服 HCI / aCloud", "module": "sangfor_hci",
+     "cls": "SangforHCIProvider",
+     "data_plane": False,
+     "verified": "控制面实现（依据社区实测响应结构），登录端点待现场核对",
+     "platforms": "深信服超融合 HCI / aCloud（/vapi/extjs 接口）",
+     "backup": "仅纳管与资产发现；备份/恢复明确不支持（如实返回）",
+     "desc": "深信服 HCI /vapi/extjs 控制面（主机分组两层结构自动拍平）；"
+             "数据面未验证，明确不支持备份。"},
+    {"id": "h3c_cas", "name": "新华三 CAS / UIS", "module": "h3c_cas",
+     "cls": "H3CCASProvider",
+     "data_plane": False,
+     "verified": "控制面实现（依据公开资料），登录/列表路径待现场核对",
+     "platforms": "H3C CAS R0786 / E0920 等（/api/v1 REST + JSESSIONID）",
+     "backup": "仅纳管与资产发现；备份/恢复明确不支持（如实返回）",
+     "desc": "新华三 CAS REST 控制面（JSESSIONID 会话 + 候选路径探测，"
+             "适配无 URL 版本路由的版本差异）；数据面未验证，明确不支持备份。"},
 ]
 
 # 尚未接入的平台：只做"如实告知"，不注册成 provider（避免点进去发现不能备）。
 # 接入路线统一是「控制节点 SSH + 平台自带 CLI」或「平台 REST API」，都需要现场
 # 文档与环境联调，不接受"按猜测写死接口"。
+# 注：华为 FusionCompute / 深信服 HCI / 新华三 CAS 已接入为**控制面 provider**
+#     （见 PROVIDER_META，data_plane=False，能力如实标注"仅纳管与资产发现"）。
 PLANNED_PLATFORMS = [
-    {"name": "华为 FusionCompute / FusionSphere",
-     "route": "REST API（需现场接口文档与账号）", "status": "未接入"},
-    {"name": "深信服 HCI / aCloud",
-     "route": "REST API（需现场接口文档）", "status": "未接入"},
-    {"name": "新华三 CAS / UIS",
-     "route": "REST API（需现场接口文档）", "status": "未接入"},
     {"name": "浪潮 InCloud Sphere",
      "route": "REST API（需现场接口文档）", "status": "未接入"},
     {"name": "ZStack",

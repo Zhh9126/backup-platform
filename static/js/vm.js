@@ -91,8 +91,11 @@
         if (!this.value) return;
         const h = await window.BKP.api("GET", "/api/hosts/" + this.value);
         const provider = $("hv_provider").value;
-        $("hv_endpoint").value = provider === "pve"
-          ? "https://" + h.hostname + ":8006" : h.hostname;
+        // 按平台给默认 https 端口（FusionCompute 的 REST 是 7443，不是 Web 的 8443）
+        const httpsPort = { pve: "8006", fusioncompute: "7443",
+                            h3c_cas: "443", sangfor_hci: "443" }[provider];
+        $("hv_endpoint").value = httpsPort
+          ? "https://" + h.hostname + ":" + httpsPort : h.hostname;
         $("hv_username").value = h.username || "";
         $("hv_password").value = "";
       });

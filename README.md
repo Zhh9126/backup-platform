@@ -15,7 +15,7 @@ Oracle · MySQL · MariaDB · PostgreSQL · Kingbase（金仓） · DM（达梦�
 
 **备份 · 恢复 · PITR · 数据迁移 · 数据同步 · 数据对比 · 容灾切换 · 恢复演练 · 预校验 · 克隆（VDB） · 不可变备份 · 巡检 · 监控 · AI 告警**
 
-[![Version](https://img.shields.io/badge/Version-v4.1.5-0D9488)](#更新日志)
+[![Version](https://img.shields.io/badge/Version-v4.2.0-0D9488)](#更新日志)
 [![License](https://img.shields.io/badge/License-MIT-green)](#许可证)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-blue)](https://www.python.org/)
 [![Docker](https://img.shields.io/badge/Docker-ghcr.io-2496ED)](#docker-部署含离线运行)
@@ -25,7 +25,7 @@ Oracle · MySQL · MariaDB · PostgreSQL · Kingbase（金仓） · DM（达梦�
 
 ---
 
-> **v4.0.0（2026-11-29，本次发布）**：一次大版本，新增 9 项能力 + 治理类改造 ——
+> **v4.2.0（2026-11-29，本次发布）**：一次大版本，新增 9 项能力 + 治理类改造 ——
 > **站内通知中心**（备份/恢复终态自动入箱、未读角标、点击跳转、分类筛选）、
 > **对外 Open API**（7 端点 + 单个 Bearer 头，备份/恢复异步 202 + 轮询，恢复能力默认关闭）、
 > **Agent 版本检查与自动升级**（维护窗口 + 每批台数 + 复用幂等部署自动回滚 + 依赖插件一并升级 + 升级历史）、
@@ -37,7 +37,7 @@ Oracle · MySQL · MariaDB · PostgreSQL · Kingbase（金仓） · DM（达梦�
 > 另含 **主机磁盘保护**（大产物走任务暂存目录，tmpfs 自动规避 + 开写前空间预检 + 残留清理）、
 > **ES 原生 `_snapshot` 通道**、**NAS 通用快照目录差量**。
 
-> **当前能力要点（v4.0.0）**：在 v3.0.1 基础上，重点是「可交付性」与「少踩坑」——
+> **当前能力要点（v4.2.0）**：在 v3.0.1 基础上，重点是「可交付性」与「少踩坑」——
 > **传输级 CDC 去重**（对标 zbackup：Gear 滚动哈希内容定义分块 + 内容寻址全局块库，
 > 远端临时推 python3 分块脚本只拉缺失块，实测 20MB 改 512KB 实传 524KB、节省 97.4%，零安装用完即删）；
 > **文件形态保真**（稀疏文件 `tar --sparse` 保洞、uid/gid/inode/硬链接/空目录/软链元数据、目录 mtime）；
@@ -47,7 +47,7 @@ Oracle · MySQL · MariaDB · PostgreSQL · Kingbase（金仓） · DM（达梦�
 > 并修掉一批真机暴露的缺陷（HDFS 并行拉取 0 字节假成功、达梦物理备份假增量、
 > 物理恢复卡死、升级后版本不回填导致无限重启、去重块损坏仍计节省等）。
 >
-> **最新动态**：v4.0.0（2026-11-29，本次发布）—— 通知中心 / 对外 Open API / Agent 自动升级 / NDMP 控制面 / IO 级 CDP / 选择性恢复 / 异机克隆 / SILOG 对接 + 主机磁盘治理，全量回归 2900+ 通过；
+> **最新动态**：v4.2.0（2026-11-29，本次发布）—— 通知中心 / 对外 Open API / Agent 自动升级 / NDMP 控制面 / IO 级 CDP / 选择性恢复 / 异机克隆 / SILOG 对接 + 主机磁盘治理，全量回归 2900+ 通过；
 > v3.0.1（2026-11-26）——zbackup 式 CDC 去重 + 稀疏/元数据保真 + 文件备份多源全量增量修复 + SSH 断连续传，AI 助手模块随私有仓库与镜像一并分发；
 > v3.0.0（2026-11-24）——从零全量离线镜像发布（含 AI 助手模块），关键修复 **SQL Server 2005 JDBC 逻辑备份兼容**（元数据改走 `INFORMATION_SCHEMA`/`sys.*`，不再依赖 2008 才有的 `sp_columns_100`）；
 > v2.4.6（2026-11-23）在私有仓库增量之上补齐**容灾 P0/P1 缺陷修复**（切换后 active_role 翻转使自动监控跟随当前主、failover/failback 双向 fencing、提升失败硬中止、链路锁互斥、候选池判定与探测修复、审计操作人/权限分立）与**达梦 DM7 连接兼容**（旧版 dmPython 位置参数、`SELECT 1 FROM DUAL` 候选、双通道错误摘要）；
@@ -566,10 +566,10 @@ docker run -d --name backup-platform -p 8080:8080 -v backup-data:/data \
 > 想用短名启动就先补别名：`docker tag ghcr.io/zhh9126/backup-platform:latest aidbm:latest`。
 > 一个镜像多名字很正常，`docker images` 看实际 tag 再敲命令，别凭记忆写。
 
-> **v4.1.5 离线镜像**：`aidbm_4.1.5_offline.tar.gz`（Docker save + gzip 产物，**约 1.6G**，附 `.sha256`）。
-> 包内含 4 个 tag（`aidbm:4.1.5` / `aidbm:latest` / `ghcr.io/zhh9126/backup-platform:v4.1.5` / `ghcr.io/zhh9126/backup-platform:latest`），**工具链最全 + AI 模块**：MySQL 8.0.42 客户端+mysqld、Percona XtraBackup 8.0.35 与 2.4、mariabackup、mongodump/mongorestore 100.9.4、redis-cli、OpenJDK 17 与 JDBC 驱动全套。
-> 导入：`docker load -i aidbm_4.1.5_offline.tar.gz`；
-> 运行：`docker run -d --name backup-platform -p 8080:8080 -v /data/backup-platform:/data ghcr.io/zhh9126/backup-platform:v4.1.5`
+> **v4.2.0 离线镜像**：`aidbm_4.2.0_full_offline.tar.gz`（Docker save + gzip 产物，**约 1.8G**，附 `.sha256`）。
+> 包内含 4 个 tag（`aidbm:4.2.0` / `aidbm:latest` / `ghcr.io/zhh9126/backup-platform:v4.2.0` / `ghcr.io/zhh9126/backup-platform:latest`），**工具链最全 + AI 模块**：MySQL 8.0.42 客户端+mysqld、Percona XtraBackup 8.0.35 与 2.4、mariabackup、mongodump/mongorestore 100.9.4、redis-cli、OpenJDK 17 与 JDBC 驱动全套。
+> 导入：`docker load -i aidbm_4.2.0_full_offline.tar.gz`；
+> 运行：`docker run -d --name backup-platform -p 8080:8080 -v /data/backup-platform:/data ghcr.io/zhh9126/backup-platform:v4.2.0`
 > 镜像自带 `HEALTHCHECK`，`/login` 返回 200 即就绪；**镜像内已烘焙**全部备份/恢复工具
 > （MySQL 一族客户端 + Percona XtraBackup 2.4/8.0 + mariabackup + mongodump/restore +
 > JRE/JDBC 驱动），运行时零联网、零外部安装。
@@ -579,21 +579,21 @@ docker run -d --name backup-platform -p 8080:8080 -v backup-data:/data \
 ### 在线拉取（公网环境）
 
 ```bash
-docker pull ghcr.io/zhh9126/backup-platform:latest        # 或指定版本 :v4.1.5
+docker pull ghcr.io/zhh9126/backup-platform:latest        # 或指定版本 :v4.2.0
 docker run -d --name backup-platform -p 8080:8080 -v backup-data:/data \
   -e BACKUP_ROOT=/data/backups --restart unless-stopped \
   ghcr.io/zhh9126/backup-platform:latest
 ```
 
 > **镜像名就是拉取名**：`docker pull` 得到的镜像叫
-> `ghcr.io/zhh9126/backup-platform:latest`（或 `:v4.1.5`），**不会**自动变成
-> `aidbm:4.1.1` 之类的短名——`docker run aidbm:4.1.1` 会报
-> `Unable to find image 'aidbm:4.1.1' locally` 然后去公网拉（离线/被墙就卡住）。
+> `ghcr.io/zhh9126/backup-platform:latest`（或 `:v4.2.0`），**不会**自动变成
+> `aidbm:4.2.0` 之类的短名——`docker run aidbm:4.2.0` 会报
+> `Unable to find image 'aidbm:4.2.0' locally` 然后去公网拉（离线/被墙就卡住）。
 > 想用短名启动，先补一条 tag（同一镜像 ID，不改内容）：
 >
 > ```bash
 > docker tag ghcr.io/zhh9126/backup-platform:latest aidbm:latest
-> # 或指定版本：docker tag ghcr.io/zhh9126/backup-platform:v4.1.4 aidbm:4.1.4
+> # 或指定版本：docker tag ghcr.io/zhh9126/backup-platform:v4.2.0 aidbm:4.2.0
 > ```
 >
 > 用 `docker images` 看实际 tag 再决定 run 什么名字；版本号以**容器内
@@ -614,10 +614,10 @@ python tools/check_env.py
 {"registry-mirrors": ["https://docker.m.daocloud.io", "https://dockerproxy.com"]}
 ```
 
-> **离线交付包版本说明**：当前交付包 **`aidbm_4.1.4_offline.tar.gz`**（约 1.6G，gzip 压缩完整镜像，
+> **离线交付包版本说明**：当前交付包 **`aidbm_4.2.0_full_offline.tar.gz`**（约 1.8G，gzip 压缩完整镜像，
 > 含全部运行依赖与备份工具 + AI 模块；随包 `.sha256` 校验文件，导入前可 `sha256sum -c` 核对）。
-> 包内已带 **4 个 tag**：`aidbm:4.1.4` / `aidbm:latest` /
-> `ghcr.io/zhh9126/backup-platform:v4.1.4` / `ghcr.io/zhh9126/backup-platform:latest`，
+> 包内已带 **4 个 tag**：`aidbm:4.2.0` / `aidbm:latest` /
+> `ghcr.io/zhh9126/backup-platform:v4.2.0` / `ghcr.io/zhh9126/backup-platform:latest`，
 > `docker load` 后**用任意一个名字都能启动**（不必再手动 `docker tag`）。
 > **历史产物保留策略**：每个离线包约 1GB+，发布流程在新包产出后清理历史版本包，
 > **git tag 一律保留**，旧版本仍可用源码回溯，需要旧离线包请在清理前自行归档。
@@ -625,9 +625,9 @@ python tools/check_env.py
 ### 离线导入
 
 ```bash
-# 交付包：aidbm_4.1.5_offline.tar.gz（gzip 压缩的完整镜像，含全部运行依赖与备份工具）
-sha256sum -c aidbm_4.1.5_offline.tar.gz.sha256     # 可选：先核对完整性
-docker load -i aidbm_4.1.5_offline.tar.gz
+# 交付包：aidbm_4.2.0_full_offline.tar.gz（gzip 压缩的完整镜像，含全部运行依赖与备份工具）
+sha256sum -c aidbm_4.2.0_full_offline.tar.gz.sha256     # 可选：先核对完整性
+docker load -i aidbm_4.2.0_full_offline.tar.gz
 
 # 导入后确认镜像名（离线环境不会自动去公网拉取）
 docker images | grep -E 'backup-platform|aidbm'
@@ -637,29 +637,29 @@ docker run -d --name backup-platform -p 8080:8080 -v backup-data:/data \
   ghcr.io/zhh9126/backup-platform:latest
 ```
 
-> 离线包内 `aidbm:4.1.5` 与 `ghcr.io/zhh9126/backup-platform:v4.1.5` 是**同一个镜像 ID**
+> 离线包内 `aidbm:4.2.0` 与 `ghcr.io/zhh9126/backup-platform:v4.2.0` 是**同一个镜像 ID**
 > 的不同名字，用哪个都行；但**在线 pull 只会有 ghcr 名**，请按标准命令走。
 > 若包内只有一个 tag（自己 `docker save` 时没打齐），才需要手工补：
-> `docker tag aidbm:4.1.5 aidbm:latest`。
+> `docker tag aidbm:4.2.0 aidbm:latest`。
 
 > 若遇到 `Unable to find image 'xxx' locally` 后跟着
 > `Get "https://registry-1.docker.io/v2/": context deadline exceeded`，
 > 说明**启动命令用的镜像名不在包内 tag 里**（Docker 找不到本地镜像就会去公网），
 > 不是包损坏。先 `docker images` 查实际 tag，或补一条：
 > ```bash
-> docker tag aidbm:4.0.0 aidbm:latest
+> docker tag aidbm:4.2.0 aidbm:latest
 > ```
 
 自行导出（有网机器上**先打齐 tag 再 save**，否则包内只带单个 tag）：
 
 ```bash
-docker pull ghcr.io/zhh9126/backup-platform:v4.0.0
-docker tag ghcr.io/zhh9126/backup-platform:v4.0.0 ghcr.io/zhh9126/backup-platform:latest
-docker tag ghcr.io/zhh9126/backup-platform:v4.0.0 aidbm:4.0.0
-docker tag ghcr.io/zhh9126/backup-platform:v4.0.0 aidbm:latest
-docker save ghcr.io/zhh9126/backup-platform:v4.0.0 ghcr.io/zhh9126/backup-platform:latest aidbm:4.0.0 aidbm:latest | gzip > aidbm_4.0.0_offline.tar.gz
-gzip -t aidbm_4.0.0_offline.tar.gz    # 必须输出 OK，否则包被截断不可交付
-sha256sum aidbm_4.0.0_offline.tar.gz > aidbm_4.0.0_offline.tar.gz.sha256
+docker pull ghcr.io/zhh9126/backup-platform:v4.2.0
+docker tag ghcr.io/zhh9126/backup-platform:v4.2.0 ghcr.io/zhh9126/backup-platform:latest
+docker tag ghcr.io/zhh9126/backup-platform:v4.2.0 aidbm:4.2.0
+docker tag ghcr.io/zhh9126/backup-platform:v4.2.0 aidbm:latest
+docker save ghcr.io/zhh9126/backup-platform:v4.2.0 ghcr.io/zhh9126/backup-platform:latest aidbm:4.2.0 aidbm:latest | gzip > aidbm_4.2.0_full_offline.tar.gz
+gzip -t aidbm_4.2.0_full_offline.tar.gz    # 必须输出 OK，否则包被截断不可交付
+sha256sum aidbm_4.2.0_full_offline.tar.gz > aidbm_4.2.0_full_offline.tar.gz.sha256
 ```
 
 ### 磁带库 / 可移动介质接入（离线容器部署）
@@ -734,9 +734,9 @@ docker run -d --name backup-platform \
   ghcr.io/zhh9126/backup-platform:latest
 ```
 
-> 离线环境请用**固定版本 tag**（如 `ghcr.io/zhh9126/backup-platform:v4.1.5`，
+> 离线环境请用**固定版本 tag**（如 `ghcr.io/zhh9126/backup-platform:v4.2.0`，
 > 不要用 `:latest` 指代"从公网拉最新"）。
-> 离线包内的 `aidbm:4.1.5` / `aidbm:latest` 与上面这个镜像名指向**同一个镜像 ID**，
+> 离线包内的 `aidbm:4.2.0` / `aidbm:latest` 与上面这个镜像名指向**同一个镜像 ID**，
 > 替换使用完全等效；但在线 `docker pull` 只会产生 ghcr 名。
 
 > **备份文件存在哪？** 镜像默认把备份产物写到容器内 `/data/backups`（布局 `<该路径>/<数据库类型>/<任务ID_任务名>/`）。
@@ -747,17 +747,17 @@ docker run -d --name backup-platform \
 
 ```bash
 # 1. 导入新版本镜像（把交付包拷入离线机器）
-docker load -i aidbm_4.1.5_offline.tar.gz
+docker load -i aidbm_4.2.0_full_offline.tar.gz
 
 # 2. 停止并删除旧容器（备份数据在 backup-data 卷中，不受影响）
 docker stop backup-platform
 docker rm backup-platform
 
 # 3. 用新版本镜像启动（命令与首次部署完全一致，仅换镜像 tag）
-docker run -d --name backup-platform   -p 8080:8080   -v backup-data:/data   -e BACKUP_ROOT=/data/backups   --restart unless-stopped   ghcr.io/zhh9126/backup-platform:v4.1.5
+docker run -d --name backup-platform   -p 8080:8080   -v backup-data:/data   -e BACKUP_ROOT=/data/backups   --restart unless-stopped   ghcr.io/zhh9126/backup-platform:v4.2.0
 
 # 4.（可选）删除旧版本镜像释放空间
-docker rmi ghcr.io/zhh9126/backup-platform:v4.1.4
+docker rmi ghcr.io/zhh9126/backup-platform:v4.2.0
 ```
 
 > 升级不丢数据：元数据库、备份产物、日志都在 `backup-data` 卷（`/data`），
@@ -772,7 +772,7 @@ docker stop backup-platform
 docker rm backup-platform
 
 # 2. 删除镜像
-docker rmi aidbm:4.1.4
+docker rmi aidbm:4.2.0
 
 # 3.（谨慎）删除数据卷 —— 会清掉全部备份产物与元数据，操作前务必
 #    先把备份文件拷贝转移！
@@ -909,6 +909,36 @@ docker build -t backup-platform:local .
 
 ## 更新日志
 
+### v4.2.0（2026-12-04）
+
+> 本版主线：**国产私有云虚拟化平台接入**（华为 / 深信服 / 新华三），以及一个影响
+> 所有 REST 型 Provider 的地址解析缺陷修复。
+
+- **新增三家国产私有云 Provider（控制面）**：华为 FusionCompute、深信服 HCI / aCloud、
+  新华三 CAS / UIS。三者都是「登录换 token 或 cookie，再调业务接口」的会话式 API，
+  与 PVE / ESXi 的凭据式调用形态不同，因此抽出通用基类 `SessionAuthRestProvider`
+  统一处理登录握手、会话透传与候选路径探测。
+  - 华为：`POST /service/session`（密码 **sha256** 后提交）→ `X-Auth-Token` →
+    `/service/sites` → `{site}/vms`，REST 端口 **7443**（不是 Web 的 8443）。
+  - 深信服 `/vapi/extjs`：主机分组的两层结构自动拍平，Session Cookie 透传。
+  - 新华三 `/api/v1` + JSESSIONID：该平台**没有 URL 版本路由**、跨版本存在隐性断裂，
+    因此按候选路径逐个探测并锁定命中项。
+- **端点现场可覆盖**：三家接口路径都存在版本差异，失败时不再只说一句「连接失败」，
+  而是列出**每个候选路径的 HTTP 状态**（401=账号密码、403=权限、404=版本路径差异），
+  并提示用 `extra_config` 的 `api_base` / `session_path` / `list_path` / `auth_mode`
+  就地覆盖，**不需要改代码**。
+- **修复 REST 型 Provider 取不到连接地址的缺陷**：`vm_hypervisors` 表只有 `endpoint`
+  列，而 Provider 取的是 `host`/`port` 字段，导致界面填的地址根本读不到。现在支持
+  `10.0.0.1` / `https://10.0.0.1` / `https://10.0.0.1:8443` / `admin@ip:443` /
+  `https://host/path` 五种形态，缺端口时按平台补默认值。
+- **能力边界如实呈现**：三家均为 `data_plane=False`，能力矩阵显示「仅纳管」，
+  备份/恢复调用直接拒绝并说明原因——快照/导出/克隆参数尚无真机环境，不写假支持。
+- 验证：12 条 Provider 契约单测（mock 严格按公开资料构造响应）+ 13 项端到端
+  （真实走平台 HTTP 接口：纳管探活 → 资产发现返回中文名/CPU/内存/电源状态 →
+  能力矩阵标注 → 清理）+ VM 域 53 项回归全绿。
+- 诚实边界：华为依据公开接口资料、深信服依据社区实测结构、新华三依据公开资料，
+  **三家均未真机验证**；深信服与新华三的登录端点需现场核对（失败信息会直接指出
+  该覆盖哪个配置项）。浪潮 InCloud Sphere / ZStack 仍未接入。
 ### v4.1.5（2026-12-04）
 
 > **本次标准启动命令（与历史版本完全一致，只换 tag）**：

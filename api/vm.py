@@ -70,9 +70,10 @@ def api_vm_providers():
 def api_vm_capabilities():
     """虚拟化平台能力矩阵：哪些能真备、哪些只能纳管、哪些还没接入。
 
-    2026-12-04：用户要求"虚拟化备份支持常见所有平台"。当前 8 个 provider 中
-    5 个有真实数据面，3 个只有控制面；国内私有云（华为/深信服/新华三/浪潮/
-    ZStack）尚未接入。这里把真实状态一次说清，前端照着显示，不靠猜。
+    2026-12-04：用户要求"虚拟化备份支持常见所有平台"。当前 11 个 provider 中
+    5 个有真实数据面，6 个只有控制面；国内私有云已接入华为 FusionCompute /
+    深信服 HCI / 新华三 CAS 的控制面（登录换 token + 资产发现），浪潮 / ZStack
+    仍未接入。这里把真实状态一次说清，前端照着显示，不靠猜。
     """
     from core.vm.providers import PLANNED_PLATFORMS, PROVIDER_META
     providers = [dict(p) for p in PROVIDER_META]

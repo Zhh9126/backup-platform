@@ -2325,6 +2325,16 @@ class OracleEngine(BackupEngine):
                     _first_tbl = str(_tbls).split(",")[0].strip()
                     if "." in _first_tbl:
                         src_schema = _first_tbl.split(".")[0].strip().upper()
+                if not src_schema:
+                    # 整库备份：Oracle 里 schema≈登录用户，业务用户备份时直接用
+                    # 用户名当源 schema（系统用户不猜），避免"整库一改名就失败"
+                    # （2026-12-04 克隆现场）。
+                    _u = str((extra or {}).get("username")
+                             or (self.task or {}).get("username") or "").strip().upper()
+                    _u = _u.split("@")[0]
+                    if _u and _u not in ("SYS", "SYSTEM", "SYSDBA", "SYSOPER",
+                                         "DBSNMP", "SYSMAN", "OUTLN", "DIP"):
+                        src_schema = _u
                 remap_args = ""
                 target_schema = str(kwargs.get("target_schema") or "").strip()
                 if target_schema:

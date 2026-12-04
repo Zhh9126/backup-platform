@@ -11,6 +11,7 @@
 - POST /api/clone/<id>/destroy        手动销毁
 - POST /api/clone/<id>/expire         到期自动销毁（scheduler 调用）
 """
+import time
 import threading
 
 from flask import request, jsonify
@@ -27,6 +28,13 @@ _service = clone_mod.clone_service
 @login_required
 def api_list_clones():
     return jsonify(_service.list_clones())
+
+
+def _preflight_token(rid, host, mode, port, bucket) -> str:
+    """预检票据（无状态）：同一份参数在 ~10 分钟内可复用，提交时不再复检。"""
+    import hashlib
+    raw = "|".join([str(rid), str(host or ""), str(mode or ""), str(port or ""), str(bucket)])
+    return hashlib.sha1(raw.encode("utf-8")).hexdigest()[:16]
 
 
 @api_bp.route("/clone/preflight", methods=["POST"])
@@ -49,12 +57,31 @@ def api_clone_preflight():
         return jsonify({"ok": False, "error": "source_record_id 非法"}), 400
     if not rec:
         return jsonify({"ok": False, "error": "源备份记录不存在"}), 404
-    return jsonify(preflight(
-        rec, target_host=data.get("target_host") or "127.0.0.1",
-        target_port=data.get("target_port") or None,
-        target_password=data.get("target_password") or "",
-        note=data.get("note") or "",
-        clone_mode=data.get("clone_mode") or "logical"))
+    host = data.get("target_host") or "127.0.0.1"
+    mode = data.get("clone_mode") or "logical"
+    port = data.get("target_port") or None
+    out = preflight(rec, target_host=host, target_port=port,
+                    target_password=data.get("target_password") or "",
+                    note=data.get("note") or "", clone_mode=mode)
+    # 回一个短票据：前端提交克隆时带上，后端据此跳过重复预检（省几十秒等待）
+    bucket = int(time.time() // 300)
+    out["preflight_token"] = _preflight_token(rid, host, mode, port, bucket)
+    return jsonify(out)
+
+
+def _token_fresh(data: dict, rid) -> bool:
+    """前端带来的预检票据是否仍然有效（当前或上一个 5 分钟窗口）。"""
+    token = str(data.get("preflight_token") or "").strip()
+    if not token or not rid:
+        return False
+    host = data.get("target_host") or "127.0.0.1"
+    mode = data.get("clone_mode") or "logical"
+    port = data.get("target_port") or None
+    now = int(time.time() // 300)
+    for b in (now, now - 1):
+        if _preflight_token(rid, host, mode, port, b) == token:
+            return True
+    return False
 
 
 @api_bp.route("/clone", methods=["POST"])
@@ -84,7 +111,12 @@ def api_request_clone():
             # 整实例克隆的库白名单（留空=归档内全部库；库多时强烈建议指定）
             databases=data.get("databases") or None,
             # 直连克隆：源=数据库任务，平台先做即时快照再拉起 VDB
-            task_id=(int(task_id) if task_id else None))
+            task_id=(int(task_id) if task_id else None),
+            # 纳管主机直选：主机名/密码都由平台解析，前端不用手打也不用填密码
+            target_host_id=(int(data["target_host_id"])
+                            if data.get("target_host_id") else None),
+            # 页面刚做过预检 → 提交时跳过复检（否则按钮要干等几十秒）
+            skip_preflight=_token_fresh(data, source_record_id))
     except ValueError as e:
         return jsonify({"error": str(e)}), 400
     return jsonify({"ok": True, "id": req["id"], "request": req}), 201

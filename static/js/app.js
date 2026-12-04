@@ -10041,6 +10041,24 @@
     }
 
     // ---- 目标主机候选：从任务实例 host 聚合 ----
+    let CLONE_HOSTS = [];
+    let CLONE_PREFLIGHT = null;      // 最近一次预检票据（提交时复用以省掉二次预检）
+
+    function syncCloneHostCred() {
+      // 选中纳管主机时：密码框禁用并提示"用平台已保存的凭据"，用户不用再填
+      const inp = $("c_target_host"), pw = $("c_target_password");
+      if (!inp || !pw) return;
+      const v = inp.value.trim();
+      const hit = (CLONE_HOSTS || []).find(function (h) { return (h.hostname || "") === v; });
+      if (hit) {
+        pw.value = "";
+        pw.disabled = true;
+        pw.placeholder = "使用纳管主机「" + (hit.name || hit.hostname) + "」已保存的凭据（无需填写）";
+      } else {
+        pw.disabled = false;
+        pw.placeholder = "可空：沿用源任务密码";
+      }
+    }
     async function loadHostOptions() {
       const dl = $("c_target_host_options");
       if (!dl) return;
@@ -10052,12 +10070,19 @@
         hosts.push({ value: v, label: label || v });
       };
       // 纳管主机优先（走 SSH/Agent 通道解析工具，零安装）：这是异机克隆的推荐落点
+      CLONE_HOSTS = [];
       try {
         const hs = await api("GET", "/api/hosts");
         (hs || []).forEach(function (h) {
-          if (h.hostname) add(h.hostname, (h.name || h.hostname) + "（纳管主机）");
+          if (!h.hostname) return;
+          CLONE_HOSTS.push(h);
+          add(h.hostname, (h.name || h.hostname) + "（纳管主机）");
         });
       } catch (e) { /* 无纳管主机列表也不阻塞 */ }
+      // 默认落在第一台纳管主机：不用手打 IP，凭据也用平台里保存的
+      if (!document.getElementById("c_target_host").value && CLONE_HOSTS.length) {
+        document.getElementById("c_target_host").value = CLONE_HOSTS[0].hostname || "";
+      }
       try {
         const tasks = await api("GET", "/api/tasks");
         (tasks || []).forEach(function (t) { add(t.host, t.host); });
@@ -10066,6 +10091,13 @@
       dl.innerHTML = hosts.map(function (h) {
         return '<option value="' + esc(h.value) + '">' + esc(h.label) + '</option>';
       }).join("");
+      const th = document.getElementById("c_target_host");
+      if (th && !th.__boundCred) {
+        th.__boundCred = true;
+        th.addEventListener("change", syncCloneHostCred);
+        th.addEventListener("blur", syncCloneHostCred);
+      }
+      syncCloneHostCred();
     }
 
     // ---- 克隆来源切换：备份记录 / 数据库任务（直连克隆）----
@@ -10620,6 +10652,7 @@
       // 必须让用户明确选择目标主机（纳管主机或对方机器 IP）。
       $("c_target_host").value = "";
       $("c_target_password").value = "";
+      CLONE_PREFLIGHT = null;
       $("c_requested_by").value = "";
       $("c_note").value = "";
       const _rb = $("c_sk_record");
@@ -10671,12 +10704,28 @@
           + "并确保本机有对应实例", "warning");
         return;
       }
+      // 命中纳管主机 → 带上主机 id：后端直接用平台保存的主机名与密码
+      const _hitHost = (CLONE_HOSTS || []).find(function (h) {
+        return (h.hostname || "") === payload.target_host;
+      });
+      if (_hitHost) { payload.target_host_id = _hitHost.id; payload.target_password = ""; }
+      // 刚做过预检 → 带票据跳过复检（最多 10 分钟内有效）
+      if (CLONE_PREFLIGHT && CLONE_PREFLIGHT.token
+          && (!payload.source_record_id || Number(CLONE_PREFLIGHT.rid) === Number(payload.source_record_id))) {
+        payload.preflight_token = CLONE_PREFLIGHT.token;
+      }
+      const _btn = $("cloneSaveBtn");
+      const _oldTxt = _btn ? _btn.innerHTML : "";
+      if (_btn) { _btn.disabled = true; _btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>提交中…'; }
       try {
         await api("POST", "/api/clone", payload);
         toast("克隆已提交，正在后台拉起；点列表「日志」可看逐步执行过程", "success");
         if (cloneModalInst) cloneModalInst.hide();
         await loadClones();
       } catch (e) { toast(e.message, "danger"); }
+      finally {
+        if (_btn) { _btn.disabled = false; _btn.innerHTML = _oldTxt; }
+      }
     };
 
     // ---- 克隆执行日志（落盘持久化，任何状态可查）----
@@ -10738,6 +10787,8 @@
       };
       try {
         const r = await api("POST", "/api/clone/preflight", payload);
+        // 票据：提交克隆时带上，后端跳过一次重复预检（否则点「立即克隆」要干等）
+        CLONE_PREFLIGHT = { token: r.preflight_token || "", rid: rid };
         const LV = { pass: "success", warn: "warning", fail: "danger" };
         box.innerHTML = '<div class="mb-2"><b>预检结论：</b>' +
           (r.ok ? '<span class="badge bg-success">通过，可提交克隆</span>'

@@ -197,7 +197,9 @@ class CloneService:
                       live_source_db: str = "",
                       purpose: str = "test",
                       databases: list = None,
-                      task_id: int = None) -> dict:
+                      task_id: int = None,
+                      target_host_id: int = None,
+                      skip_preflight: bool = False) -> dict:
         """提交克隆申请。
 
         克隆来源（二选一，2026-12-02 起支持直连数据库）：
@@ -245,7 +247,22 @@ class CloneService:
         if not target_env:
             raise ValueError("目标环境 target_env 必填")
         requested_by = (requested_by or "anonymous").strip() or "anonymous"
-        target_host = (target_host or "127.0.0.1").strip() or "127.0.0.1"
+        target_host = (target_host or "").strip()
+        # 目标主机支持直接给「纳管主机 id」：主机名与密码都从平台取，
+        # 前端不必手打 IP、更不必再填一遍密码（2026-12-04 现场诉求）。
+        if target_host_id:
+            try:
+                from core import ssh_hosts as _ssh_hosts
+                _th = _ssh_hosts.get_host(int(target_host_id), include_secret=True) or {}
+            except (TypeError, ValueError):
+                _th = {}
+            if _th:
+                target_host = str(_th.get("hostname") or target_host or "").strip()
+                if not target_password:
+                    target_password = _th.get("password") or ""
+                if _th.get("host_key"):
+                    self.logger.info("[clone] 目标主机取自纳管主机: %s", _th.get("host_key"))
+        target_host = target_host or "127.0.0.1"
         clone_mode = (clone_mode or "logical").strip() or "logical"
         live_source_db = (live_source_db or "").strip()
         if clone_mode in ("template", "schema") and not live_source_db:
@@ -254,7 +271,11 @@ class CloneService:
         # VDB 克隆预检（只读，对标 zBackup clonePreflight）：在创建申请之前
         # 拦住产物缺失 / 目标端口不可达 / 安全隔离态，避免拉起半成品 VDB。
         from core.clone_preflight import preflight as _clone_preflight
-        if rec:
+        if rec and skip_preflight:
+            # 页面刚点过「克隆预检」（5 分钟内有效）：提交时不再重复跑一遍，
+            # 否则用户会盯着按钮干等几十秒（2026-12-04 现场反馈"点了很慢"）。
+            self.logger.info("[clone] 复用最近一次预检结论，跳过提交时复检")
+        elif rec:
             pf = _clone_preflight(rec, target_host=target_host,
                                   target_password=target_password,
                                   note=note, clone_mode=clone_mode)

@@ -2966,28 +2966,82 @@ def resolve_stage_dir(client, task: dict, db_type: str = "") -> str:
             for cand in ("/var/tmp", "/data", "/opt", "/data/backup"):
                 if cand in (stage,):
                     continue
-                c2 = ("stat -f -c %%T %s 2>/dev/null; df -P -B1 %s 2>/dev/null | tail -1 | "
-                      "awk '{print $4}'" % (shlex.quote(cand), shlex.quote(cand)))
+                # 必须先 `test -w`：Agent 通道/低权 OS 用户下 /var/tmp 常不可写，
+                # 直接 mkdir 会失败并把恢复卡死（实测达梦恢复报
+                # "mkdir: 无法创建目录 /var/tmp/aidbm_stage: 权限不够"）。
+                c2 = ("test -w %s && echo WRITABLE; stat -f -c %%T %s 2>/dev/null; "
+                      "df -P -B1 %s 2>/dev/null | tail -1 | awk '{print $4}'"
+                      % (shlex.quote(cand), shlex.quote(cand), shlex.quote(cand)))
                 o2, _e2, _rc2 = _ssh_exec_pipe(client, _wrap_login(c2), timeout=15)
                 t2 = o2.decode("utf-8", "replace") if isinstance(o2, bytes) else (o2 or "")
                 ls2 = [x.strip() for x in t2.splitlines() if x.strip()]
-                ft2 = ls2[0].lower() if ls2 else ""
-                fr2 = int(ls2[1]) if len(ls2) > 1 and ls2[1].isdigit() else 0
+                if not ls2 or ls2[0].upper() != "WRITABLE":
+                    continue
+                ft2 = ls2[1].lower() if len(ls2) > 1 else ""
+                fr2 = int(ls2[2]) if len(ls2) > 2 and ls2[2].isdigit() else 0
                 if "tmpfs" in ft2:
                     continue
                 if fr2 > best_free:
                     best, best_free = cand, fr2
             if best and best_free > 0:
                 newdir = best.rstrip("/") + "/aidbm_stage"
-                _ssh_exec_pipe(client, _wrap_login("mkdir -p %s" % shlex.quote(newdir)),
-                               timeout=20)
-                chosen = newdir
-                log.warning("[remote_dump] 远端 %s 是 tmpfs（可用 %.1fGB），"
-                            "已自动改用非 tmpfs 暂存目录 %s（可用 %.1fGB）——"
-                            "否则大库备份会把数据库服务器内存吃光",
-                            stage, free / 1024 ** 3, chosen, best_free / 1024 ** 3)
+                _o3, _e3, rc3 = _ssh_exec_pipe(
+                    client, _wrap_login("mkdir -p %s" % shlex.quote(newdir)), timeout=20)
+                if rc3 == 0:
+                    chosen = newdir
+                    log.warning("[remote_dump] 远端 %s 是 tmpfs（可用 %.1fGB），"
+                                "已自动改用非 tmpfs 暂存目录 %s（可用 %.1fGB）——"
+                                "否则大库备份会把数据库服务器内存吃光",
+                                stage, free / 1024 ** 3, chosen, best_free / 1024 ** 3)
+                else:
+                    # 建不出来就退回当前用户家目录，绝不把"建不出来的路径"
+                    # 交给后续步骤（那会在恢复时才炸，且错误现场已难追）
+                    home_stage = "$HOME/.aidbm_stage"
+                    _o4, _e4, rc4 = _ssh_exec_pipe(
+                        client,
+                        _wrap_login('mkdir -p %s && echo $HOME/.aidbm_stage'
+                                    % shlex.quote(home_stage)),
+                        timeout=20)
+                    resolved = (_o4.decode("utf-8", "replace") if isinstance(_o4, bytes)
+                                else (_o4 or "")).strip().splitlines()
+                    if rc4 == 0 and resolved:
+                        chosen = resolved[-1]
+                        log.warning("[remote_dump] 暂存目录 %s 创建失败（rc=%s，"
+                                    "当前用户无写权限），已回退家目录 %s",
+                                    newdir, rc3, chosen)
+                    else:
+                        log.warning("[remote_dump] 暂存目录 %s 与家目录回退均失败，"
+                                    "沿用 %s（大库备份请配置 extra_options."
+                                    "backup_stage_dir 指向可写数据盘）",
+                                    newdir, stage)
     except Exception as e:  # noqa: BLE001 - 探测失败沿用默认，不阻断备份
         logging.getLogger(__name__).debug("[remote_dump] tmpfs 探测失败: %s", str(e)[:120])
+
+    # 最后一道保险：选定目录必须**真能建出来**。
+    # 默认暂存目录就是 /var/tmp/aidbm_stage（非 tmpfs，因此躲过上面的规避逻辑），
+    # 但 Agent 通道以低权 OS 用户执行时无权在 /var/tmp 建目录——实测达梦恢复
+    # 报 "mkdir: 无法创建目录 /var/tmp/aidbm_stage: 权限不够"，而且要等到恢复
+    # 阶段才炸。这里提前验证可建性，失败即回退到当前用户家目录。
+    try:
+        from core.engines.file import _ssh_exec_pipe as _sep2
+        _o5, _e5, rc5 = _sep2(client, _wrap_login(
+            "mkdir -p %s" % shlex.quote(chosen)), timeout=20)
+        if rc5 != 0:
+            _o6, _e6, rc6 = _sep2(client, _wrap_login(
+                'mkdir -p "$HOME/.aidbm_stage" && echo "$HOME/.aidbm_stage"'),
+                timeout=20)
+            txt6 = (_o6.decode("utf-8", "replace") if isinstance(_o6, bytes)
+                    else (_o6 or "")).strip().splitlines()
+            if rc6 == 0 and txt6:
+                logging.getLogger(__name__).warning(
+                    "[remote_dump] 暂存目录 %s 不可创建（rc=%s，当前执行用户无写权限），"
+                    "已回退家目录 %s", chosen, rc5, txt6[-1])
+                chosen = txt6[-1]
+                detected = True
+    except Exception as e:  # noqa: BLE001
+        logging.getLogger(__name__).debug("[remote_dump] 暂存目录可建性检查失败: %s",
+                                          str(e)[:120])
+
     # 只缓存"确认过"的结果：探测失败（老客户端/权限/超时）不能被固化 30 分钟，
     # 否则一条坏缓存会把 tmpfs 规避长期封杀。
     if detected:

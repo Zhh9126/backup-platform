@@ -19,10 +19,13 @@ MySQL / MariaDB binlog 流式捕获守护。
 from __future__ import annotations
 
 import glob as _glob
+import hashlib
 import os
 import re
 import shutil
+import signal
 import subprocess
+import time
 from typing import Dict, List, Optional, Tuple
 
 import config
@@ -32,6 +35,12 @@ from .base import CDCDaemon
 
 # 形如 mysql-bin.000007 的 binlog 文件名
 _BINLOG_NAME_RE = re.compile(r"^(?P<stem>.+)\.(?P<num>\d{6,})$")
+
+# mysqlbinlog --raw 在「从未封口文件的中间位点续传」时，无法确定完整文件身份，
+# 会把段落成 ``<stem>.<unix 时间戳>.<序号>``（实测 mysql-bin.1796383366.000096）。
+# 这种名字若直接入账，恢复链会因「binlog 文件序号不连续」整体不可用，
+# 因此封存前必须归一为标准名 ``<stem>.<序号>``。
+_TS_SEG_RE = re.compile(r"^(?P<stem>.+?)\.(?P<ts>\d{10,})\.(?P<seq>\d{6,})$")
 
 # mysql 客户端候选目录（离线环境不依赖 PATH；与 base._COMMON_TOOL_DIR_GLOBS 同源思路）
 _MYSQL_CLIENT_CANDIDATES = (
@@ -269,6 +278,12 @@ class MySQLBinlogDaemon(CDCDaemon):
             state = self.repo.load_state() or {}
         except Exception:
             state = {}
+        # 先清孤儿，否则源库会以「same server_id」拒绝新连接（服务重启后必现）
+        try:
+            self._kill_orphan_streams()
+        except Exception as exc:        # noqa: BLE001
+            self.logger.debug("[rt.cdc] task=%s 孤儿清理跳过: %s",
+                              self.task_id, exc)
         self.resume_from(state)
 
         start_file = str(self.position.get("binlog_file") or "")
@@ -307,6 +322,26 @@ class MySQLBinlogDaemon(CDCDaemon):
             self.logger.warning("[rt.cdc] task=%s %s", self.task_id, self.last_error)
             return False
         self.position["binlog_file"] = start_file
+
+        # 续传位点若落在源库「当前正在写入、尚未封口」的文件中间（pos>4），
+        # mysqlbinlog --raw 会以 <stem>.<时间戳>.<seq> 命名落盘（无法确定完整
+        # 文件身份），段名污染会直接让恢复链失效。处理：先 FLUSH 让该文件封口，
+        # 再从该文件头（pos=4）重拉整段——只有完整文件才能拿到标准文件名；
+        # 重复内容由 _normalize_live_segment_names 去重（同 size+sha256 丢弃）。
+        try:
+            src_now2 = self.source_position() or {}
+            cur_file2 = str(src_now2.get("binlog_file") or "")
+            cur_pos = int(self.position.get("binlog_pos") or 0)
+            if cur_file2 and start_file == cur_file2 and cur_pos > 4:
+                self._flush_logs()
+                self.position["binlog_pos"] = 4
+                self.logger.info(
+                    "[rt.cdc] task=%s 续传位点位于未封口文件 %s 中间（pos=%s），"
+                    "已 FLUSH 使其封口并从文件头重拉，避免段名被时间戳污染",
+                    self.task_id, start_file, cur_pos)
+        except Exception as exc:        # noqa: BLE001
+            self.logger.debug("[rt.cdc] task=%s 续传封口检查跳过: %s",
+                              self.task_id, exc)
 
         cmd = [
             (self._resolve_bin() or "mysqlbinlog"),
@@ -356,6 +391,49 @@ class MySQLBinlogDaemon(CDCDaemon):
         if self.password:
             env["MYSQL_PWD"] = str(self.password)
         return env
+
+    def _kill_orphan_streams(self) -> None:
+        """清理平台机上**同 server_id 的孤儿 mysqlbinlog 进程**。
+
+        2026-12-04 真机定位：mysqlbinlog 以 ``setsid`` 启动、脱离服务会话，
+        ``systemctl restart`` 不会带走它。旧进程继续以同一
+        ``--stop-never-slave-server-id`` 连着源库，新守护拉起时源库直接拒绝：
+
+            ERROR: A replica with the same server_uuid/server_id as this replica
+            has connected to the source
+
+        结果是「服务重启后实时备份再也起不来」，而失败原因只落在子进程
+        stderr 里，用户侧只看到「日志流未启动」。这里在 start() 前做一次
+        定向清理（只按本任务的 server_id 精确匹配，不影响其它任务）。
+        """
+        marker = "--stop-never-slave-server-id={}".format(self.server_id)
+        me = os.getpid()
+        killed = []
+        try:
+            pids = [p for p in os.listdir("/proc") if p.isdigit()]
+        except OSError:
+            return
+        for pid in pids:
+            if int(pid) == me:
+                continue
+            try:
+                with open("/proc/{}/cmdline".format(pid), "rb") as fh:
+                    cmd = fh.read().replace(b"\x00", b" ").decode("utf-8", "replace")
+            except OSError:
+                continue
+            if "mysqlbinlog" not in cmd or marker not in cmd:
+                continue
+            try:
+                os.kill(int(pid), signal.SIGKILL)
+                killed.append(int(pid))
+            except OSError:
+                continue
+        if killed:
+            self.logger.warning(
+                "[rt.cdc] task=%s 清理同 server_id 的孤儿 mysqlbinlog 进程 %s"
+                "（否则源库会以「same server_uuid/server_id」拒绝新连接）",
+                self.task_id, killed)
+            time.sleep(1.0)     # 给源库回收 Binlog Dump 线程留一点时间
 
     # ------------------------------------------------------------------
     # 位点
@@ -432,6 +510,71 @@ class MySQLBinlogDaemon(CDCDaemon):
             return name or ""
         num = match.group("num")
         return f"{match.group('stem')}.{int(num) + 1:0{len(num)}d}"
+
+    # ------------------------------------------------------------------
+    # 段名归一（时间戳命名 → 标准 binlog 名）
+    # ------------------------------------------------------------------
+    @staticmethod
+    def _file_digest(path: str) -> str:
+        h = hashlib.sha256()
+        with open(path, "rb") as fh:
+            for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+                h.update(chunk)
+        return h.hexdigest()
+
+    def _normalize_live_segment_names(self) -> None:
+        """把 live/ 下 ``<stem>.<时间戳>.<序号>`` 的段归一名。
+
+        成因（2026-12-04 真机实测）：守护从「源库当前正在写入、尚未封口」的
+        文件中间位点续传时，mysqlbinlog ``--raw`` 无法确定完整文件身份，
+        输出名变成 ``<stem>.<unix_ts>.<seq>``（真实身份仍是 ``<stem>.<seq>``）。
+        若以此名入账，恢复链连续性校验会判「binlog 文件序号不连续」而整体中止
+        ——实测会让该任务的 PITR 完全不可用。
+
+        归一策略：
+          * 目标名不存在 → 直接改名；
+          * 目标名已存在且内容一致（size + sha256）→ 删除重复副本；
+          * 目标名已存在但内容不同 → 保留原名并告警（宁可让链校验拦下，
+            也不静默覆盖已入账数据）。
+        """
+        live = self.repo.live_dir()
+        try:
+            names = sorted(os.listdir(live))
+        except OSError:
+            return
+        for name in names:
+            m = _TS_SEG_RE.match(name)
+            if not m:
+                continue
+            src = os.path.join(live, name)
+            dst_name = "{}.{}".format(m.group("stem"), m.group("seq"))
+            dst = os.path.join(live, dst_name)
+            try:
+                if os.path.exists(dst):
+                    same = (os.path.getsize(src) == os.path.getsize(dst)
+                            and self._file_digest(src) == self._file_digest(dst))
+                    if same:
+                        os.unlink(src)
+                        self.logger.info(
+                            "[rt.cdc] task=%s 丢弃重复段副本 %s（与 %s 内容一致）",
+                            self.task_id, name, dst_name)
+                    else:
+                        self.logger.warning(
+                            "[rt.cdc] task=%s 段名冲突：%s 与 %s 内容不同，"
+                            "保留原名待人工确认（避免覆盖已入账数据）",
+                            self.task_id, name, dst_name)
+                    continue
+                os.rename(src, dst)
+                self.logger.info("[rt.cdc] task=%s 段名归一 %s → %s",
+                                 self.task_id, name, dst_name)
+            except OSError as exc:      # noqa: BLE001
+                self.logger.warning("[rt.cdc] task=%s 段名归一失败 %s: %s",
+                                    self.task_id, name, exc)
+
+    def seal_ready_segments(self, force: bool = False) -> List[dict]:
+        """封存前先归一被时间戳污染的段名（见 _normalize_live_segment_names）。"""
+        self._normalize_live_segment_names()
+        return super().seal_ready_segments(force=force)
 
     def lag_seconds(self) -> int:
         """用「源端最新文件 vs 已捕获文件」的差值近似落后程度。

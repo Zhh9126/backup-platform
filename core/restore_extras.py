@@ -250,6 +250,31 @@ def mysql_pitr_restore(backup_path: str, target_time: str, target: dict) -> Dict
     db_name = str(target.get("db") or "")
     if db_name and not re.match(r"^[A-Za-z0-9_$]{1,64}$", db_name):
         return {"ok": False, "message": "目标库名不合法（仅允许字母/数字/下划线/$，最长 64）"}
+
+    segments = target.get("segments") or []
+
+    # ★ 异名库 PITR 安全门（必须在**任何写操作之前**判定）
+    #   2026-12-04 实测缺陷：该判定原本位于全量导入之后，异名请求会先执行
+    #   `CREATE DATABASE` + 导入 dump；而单库 dump 内含 `CREATE DATABASE 源库`
+    #   与 `USE 源库`，导入时 USE 生效，DROP/CREATE/INSERT 全部落回**源库**，
+    #   等安全门返回"不支持"时源库已被覆盖（实测 7 行被改写成 3 行）。
+    #   现在先解析产物源库名并提前拒绝；无日志段（纯全量）场景则先改写好库名
+    #   再导入，保证任何落盘动作之前口径已确定。
+    src_db_in_dump = _dump_source_db(actual)
+    if db_name and src_db_in_dump and db_name != src_db_in_dump:
+        if segments:
+            return {
+                "ok": False,
+                "message": (
+                    f"MySQL PITR 异名恢复不受支持：产物源库为 `{src_db_in_dump}`，"
+                    f"请求目标库 `{db_name}`。ROW 格式 binlog 回放固定写回源库，"
+                    f"继续执行会覆盖源库数据（本次已拒绝，源库未做任何改动）。"
+                    f"请改用「同名库 + 另一实例（host/port）」作为目标，"
+                    f"或先把 binlog_format 改为 STATEMENT 再重做全量。"),
+            }
+        # 无日志段（只做全量恢复）：把 dump 里的库名改写成目标库后再导入
+        actual = _rewrite_dump_db(actual, src_db_in_dump, db_name)
+
     # 2) 全量导入
     env = os.environ.copy()
     if target.get("password"):
@@ -279,7 +304,6 @@ def mysql_pitr_restore(backup_path: str, target_time: str, target: dict) -> Dict
         return {"ok": False, "message": f"全量恢复失败: {r.stderr[:200]}"}
 
     stop_dt = _norm_stop_datetime(target_time)
-    segments = target.get("segments") or []
 
     # 2) GTID 模式 PITR：目标 gtid_mode=ON 且 gtid_executed 为空（干净目标）
     #    → binlog 回放保留 GTID（恢复后可作 GTID 复制源）；否则剥离兼容。
@@ -294,24 +318,6 @@ def mysql_pitr_restore(backup_path: str, target_time: str, target: dict) -> Dict
     logger.info("[pitr] gtid probe: mode=%s preserve=%s",
                 gtid_probe.get("gtid_mode"), gtid_preserve)
 
-    # 1.6) 异名库 PITR 安全门（2026-11-13 MySQL170 真机暴露的严重缺陷）
-    #      单库逻辑备份产物带 `CREATE DATABASE 源库` + `USE 源库`，而 ROW 格式
-    #      binlog 的 mysqlbinlog 输出是「按源库.表」的行事件——两者都会把数据写回
-    #      **源库**。目标库名与产物里的源库不同时，看似恢复到新库，实际把源库
-    #      覆盖掉了（实测源库 9 行被改写成 7 行）。这里必须硬拒绝，避免误删生产数据。
-    src_db_in_dump = _dump_source_db(actual)
-    if db_name and src_db_in_dump and db_name != src_db_in_dump:
-        if segments:
-            return {
-                "ok": False,
-                "message": (
-                    f"MySQL PITR 异名恢复不受支持：产物源库为 `{src_db_in_dump}`，"
-                    f"请求目标库 `{db_name}`。ROW 格式 binlog 回放固定写回源库，"
-                    f"继续执行会覆盖源库数据。请改用「同名库 + 另一实例（host/port）」"
-                    f"作为目标，或先把 binlog_format 改为 STATEMENT 再重做全量。"),
-            }
-        # 无日志段（只做全量恢复）：把 dump 里的库名改写成目标库后再导入
-        actual = _rewrite_dump_db(actual, src_db_in_dump, db_name)
     if segments:
         # ---- 多段逐文件回放（v3：按目标时间点精确截断） ----
         # v2 的缺陷：段是可整份回放的 binlog 文件，若不按 target_time 截断，

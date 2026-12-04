@@ -139,6 +139,20 @@ def is_agent_ref(ref) -> bool:
     return str(ref or "").strip().lower().startswith("agent:")
 
 
+def channel_label(host_ref) -> str:
+    """执行通道人话：Agent 通道 / SSH 通道 / 本地。
+
+    记录消息里必须能看出这次备份走的是哪条通道——用户明明选了 Agent，
+    消息只写「全量备份完成」，事后追查根本分不清是 SSH 还是 Agent（真机测出来）。
+    """
+    h = str(host_ref or "").strip()
+    if not h or h.lower() in ("local", "本机"):
+        return "本地"
+    if h.lower().startswith("agent:"):
+        return "Agent 通道"
+    return "SSH 通道"
+
+
 def _agent_channel_client(ref: str):
     """``agent:<id>`` → Agent 通道的 paramiko 兼容客户端（被备份主机零 SSH）。
 
@@ -2571,7 +2585,8 @@ class FileBackupEngine(BackupEngine):
             self._save_snapshot(sf, full_path=final, hashes=_win_hashes,
                                 layout=_snapshot_layout(entries))
 
-        message = f"全量备份完成 | {len(paths)} 个源 | {db.human_size(size)}"
+        message = ("全量备份完成 | %s | %d 个源 | %s"
+                   % (channel_label(src.get("host")), len(paths), db.human_size(size)))
         if multi:
             # 明确告知归档布局：多源按「去掉首个 / 的绝对路径」作前缀，
             # 恢复后得到同样层级的目录树（不再是两个源混在根目录）。
@@ -2897,7 +2912,8 @@ class FileBackupEngine(BackupEngine):
             backup_path=final, size_bytes=size,
             original_size_bytes=original, compress_algo=algo, compress_ratio=ratio,
             checksum=checksum,
-            message=("增量备份完成 | 变化=%d 删除=%d | %s%s" % (
+            message=("增量备份完成 | %s | 变化=%d 删除=%d | %s%s" % (
+                channel_label(src.get("host")),
                 len(changed), len(deleted), db.human_size(size),
                 (" | 多源前缀: " + ", ".join("%s/" % (e["prefix"] or "")
                                             for e in entries)) if multi else "")),

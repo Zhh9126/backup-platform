@@ -201,6 +201,10 @@ def api_vcdp_capture(vid):
             return jsonify({"ok": True, **volume_cdp.capture_once(vid)})
         res = volume_cdp.capture_async(vid)
         return jsonify({"ok": True, **res}), (202 if res.get("accepted") else 200)
+    except volume_cdp.CaptureBusy as e:
+        # 同卷串行：不排队白等，直接告诉前端"本轮跳过"，并给出上一轮已跑多久
+        return jsonify({"error": str(e), "skipped": True,
+                        "hint": e.hint, "detail": str(e)}), 409
     except ValueError as e:
         return jsonify({"error": str(e), "detail": str(e)}), 404
     except Exception as e:                      # noqa: BLE001

@@ -608,6 +608,16 @@ class AIPredictor:
         host = (parsed.hostname or "").lower()
         if not host:
             return False
+        ip = None
+        try:
+            ip = ipaddress.ip_address(host)
+        except ValueError:
+            pass
+        # 本机回环（127.0.0.1/localhost）交回默认 urlopen 路径：
+        # 系统 no_proxy 通常已包含它们，没必要改变调用方式（也保证既有
+        # "请求体 max_tokens 无回归"之类的守卫测试仍能拦到真实请求）。
+        if (ip is not None and ip.is_loopback) or host == "localhost":
+            return False
         if parsed.scheme.lower() == "http":
             return True
         if "." not in host:                              # 单标签主机名（内网短名）
@@ -616,11 +626,9 @@ class AIPredictor:
                            ".hq.cmcc", ".cmcc", ".localdomain")
         if host.endswith(internal_suffix):
             return True
-        try:
-            ip = ipaddress.ip_address(host)
-            return ip.is_private or ip.is_loopback or ip.is_link_local
-        except ValueError:
-            return False
+        if ip is not None:
+            return ip.is_private or ip.is_link_local
+        return False
 
     def _compose_prompt(self, metric: str, data: dict, cfg: dict) -> str:
         """构造发送给模型的提示词。受 max_input_chars 截断约束。"""

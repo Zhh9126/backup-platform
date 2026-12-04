@@ -713,8 +713,18 @@ def _restore_stream_member(m: dict, target_root: str, store_root: str,
                     raise RuntimeError("归档成员越界（已拒绝解包）: %s" % x.name)
                 if x.isfile():
                     files += 1
-            if hasattr(tarfile, "data_filter"):
-                tf.extractall(base, filter="data")
+            # 只拦"成员路径穿越"，**不拦符号链接目标**：
+            # 整机备份里绝对软链极常见（如 /usr/share/doc/x -> /usr/share/vim/...），
+            # 用 Python 3.12 的 filter="data" 会把它们全部拒掉，整批恢复 restored=0
+            # （2026-12-04 真机验证发现）。恢复到新系统时软链本就应保持绝对路径。
+            def _member_filter(m, dest_path=None):   # tarfile 回调签名是 (member, dest)
+                n = str(m.name or "").replace("\\", "/")
+                if os.path.isabs(n) or ".." in n.split("/"):
+                    raise RuntimeError("归档成员越界（已拒绝解包）: %s" % m.name)
+                return m
+
+            if hasattr(tarfile, "data_filter"):          # Py3.11.4+/3.12 支持 filter
+                tf.extractall(base, filter=_member_filter)
             else:
                 tf.extractall(base)
         return {"ok": True, "files": files, "target": base}

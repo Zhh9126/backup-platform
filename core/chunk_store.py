@@ -149,20 +149,51 @@ def _blob_path(root: str, fp: str) -> str:
     return os.path.join(root, "blobs", fp[:2], fp)
 
 
-def _atomic_write(path: str, data: bytes):
+#: 每写多少个块做一次落盘刷盘（0/负数 = 每个块都 fsync，旧行为）。
+#: 现场（2026-12-03）：整机 7.9GB ≈ 12 万块，每块两次 fsync（文件+目录）→ 24 万次
+#: 刷盘，把吞吐死死压在 1.1MB/s。批量刷盘后同样安全（manifest 落库前统一 sync，
+#: 恢复时逐块校验 sha256，宁可报错也不静默损坏）。
+CHUNK_FSYNC_EVERY = int(os.environ.get("CHUNK_FSYNC_EVERY", "256"))
+
+_SYNC_STATE = {"written": 0}
+
+
+def _sync_store():
+    """把已写的块真正落盘（批量刷盘用）。"""
+    try:
+        os.sync()
+    except Exception:                                 # noqa: BLE001
+        pass
+
+
+def _atomic_write(path: str, data: bytes, durable: bool = None):
+    """写一个块文件。
+
+    durable=True  → 本块立即 fsync（小数据/关键路径用）
+    durable=False → 交给批量刷盘（大备份默认，避免每块两次 fsync）
+    durable=None  → 按 CHUNK_FSYNC_EVERY 策略
+    """
     os.makedirs(os.path.dirname(path), exist_ok=True)
     tmp = path + ".tmp.%s" % uuid.uuid4().hex
+    if durable is None:
+        durable = CHUNK_FSYNC_EVERY <= 0
     try:
         with open(tmp, "xb") as stream:
             stream.write(data)
             stream.flush()
-            os.fsync(stream.fileno())
+            if durable:
+                os.fsync(stream.fileno())
         os.replace(tmp, path)
-        descriptor = os.open(os.path.dirname(path), os.O_RDONLY | os.O_DIRECTORY)
-        try:
-            os.fsync(descriptor)
-        finally:
-            os.close(descriptor)
+        if durable:
+            descriptor = os.open(os.path.dirname(path), os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                os.fsync(descriptor)
+            finally:
+                os.close(descriptor)
+        else:
+            _SYNC_STATE["written"] += 1
+            if CHUNK_FSYNC_EVERY > 0 and _SYNC_STATE["written"] % CHUNK_FSYNC_EVERY == 0:
+                _sync_store()
     finally:
         if os.path.exists(tmp):
             os.unlink(tmp)
@@ -252,8 +283,17 @@ def store_stream(stream, source_name: str = "stream", store_root: str = "",
     opts = dict(auto_chunk_opts(hint))
     if chunk_opts:
         opts.update(chunk_opts)
-    out = _ingest_blocks(fastcdc.iter_file_chunks(stream, **opts), root,
-                         source_name or "stream", None, opts, progress_cb)
+    # 分块算法：cdc（默认，去重最优但纯 Python 约 5MB/s）/ fixed（固定块，
+    # 吞吐高一个量级）。整机几十上百 GB 的整卷流式备份用 fixed 才跑得完。
+    algo = str(opts.pop("chunk_algo", "") or os.environ.get("BLOCK_CHUNK_ALGO", "cdc")).lower()
+    if algo == "fixed":
+        block_size = int(opts.pop("block_size", 0) or os.environ.get("BLOCK_FIXED_SIZE", 1024 * 1024))
+        opts["block_size"] = block_size
+        blocks = fastcdc.iter_fixed_chunks(stream, block_size)
+    else:
+        opts.pop("block_size", None)
+        blocks = fastcdc.iter_file_chunks(stream, **opts)
+    out = _ingest_blocks(blocks, root, source_name or "stream", None, opts, progress_cb)
     return out
 
 
@@ -314,8 +354,12 @@ def _ingest_blocks(blocks, root: str, source_name: str, size,
         "created_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
         "elapsed_sec": round(time.time() - t0, 2),
     }
+    # 清单落库前把本批块统一刷盘：批量刷盘 ≠ 不落盘，
+    # 保证"清单可见的块一定已在盘上"，恢复时逐块 sha256 校验兜底。
+    if CHUNK_FSYNC_EVERY > 0:
+        _sync_store()
     mp = os.path.join(root, "manifests", mid + ".json")
-    _atomic_write(mp, json.dumps(manifest, ensure_ascii=False).encode("utf-8"))
+    _atomic_write(mp, json.dumps(manifest, ensure_ascii=False).encode("utf-8"), durable=True)
     return {
         "ok": True, "manifest_id": mid, "chunks": len(chunks),
         "new_blocks": new_blocks, "reused_blocks": reused,

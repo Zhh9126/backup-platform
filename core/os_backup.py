@@ -934,8 +934,12 @@ def create_remote_block_backup(host,source_root,label="",excludes=None,record_id
     box={}
     def _consume():
         try:
+            # 整机/大目录是"一次大流"，用固定块跑得完：纯 Python CDC 约 5MB/s
+            # （几十 GB 要十几小时），固定块实测可达百 MB/s。需要极致去重率
+            # （内容频繁平移）时设 OS_BLOCK_CHUNK_ALGO=cdc。
             box["res"]=block_backup.run_stream(
                 "os",bridge,name=member_name,source=source,host_key=hk,
+                chunk_opts={"chunk_algo": getattr(config,"OS_BLOCK_CHUNK_ALGO","fixed")},
                 progress_cb=progress_cb)
         except BaseException as exc:       # noqa: BLE001
             box["exc"]=exc
@@ -1147,9 +1151,12 @@ def create_windows_backup(host,source_root,label="",excludes=None,progress_cb=No
     task_stub={"id":record_id or 0,"name":(label or src)[:40],"db_type":"os"}
     tee,_pname=_sp.pool_tee_for_task(task_stub,{"stream_to_pool":1},local.name)
     client=remote_dump._connect(host)
+    # Windows 整机同样不能被固定 2 小时砍掉（与 Linux/块级口径保持一致）
+    _tmo=int(getattr(config,"OS_BACKUP_TIMEOUT_SEC",0) or 0)
+    _idle=int(getattr(config,"OS_BACKUP_IDLE_TIMEOUT_SEC",900) or 0)
     try:
-        r=_ssh_exec_pipe_to_file(client,cmd,str(local),timeout=7200,resume=False,
-                                 tee_writer=tee,label=label or src)
+        r=_ssh_exec_pipe_to_file(client,cmd,str(local),timeout=_tmo,resume=False,
+                                 idle_timeout=_idle,tee_writer=tee,label=label or src)
         rc=int(r.get("rc") or 0)
         err="\n".join(l for l in str(r.get("err") or "").splitlines() if "os-hb" not in l)
         if rc!=0:

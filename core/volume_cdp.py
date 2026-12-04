@@ -33,8 +33,26 @@ MIN_INTERVAL = 5
 DEFAULT_INTERVAL = 60
 MIN_KEEP = 2
 DEFAULT_KEEP = 48
-# 同卷捕获互斥的等待上限（秒）：大卷一次捕获可能几十秒，手动抓点先等一等
-CAP_LOCK_TIMEOUT = 600
+# 同卷捕获互斥：**默认不等待**。
+# 现场（2026-12-03）：周期线程正在跑整卷捕获（大卷几十分钟），用户点「立即抓点」
+# 走异步线程去抢同一把锁，白等 600s 后抛「该卷正在捕获中」判失败——纯属自找失败。
+# 现在撞锁立即返回「跳过」，由调用方按跳过处理（不记失败、不把状态刷成 error）。
+CAP_LOCK_TIMEOUT = 600          # 历史常量，保留兼容
+DEFAULT_LOCK_WAIT = 0.0         # 默认不等待
+
+
+class CaptureBusy(RuntimeError):
+    """同一卷已有捕获在跑（周期任务或手动抓点）。"""
+
+    def __init__(self, vid, info: dict = None):
+        self.vid = int(vid)
+        self.info = dict(info or {})
+        self.hint = self.info.get("hint") or "上一轮尚未结束"
+        super().__init__("该卷正在捕获中（同卷串行）：%s" % self.hint)
+
+
+#: 当前持有捕获锁的卷 → {started_at, at(最后进度时间), where}
+_CAP_STATE: Dict[int, dict] = {}
 #: IO 级模式的兜底 chunk（正常取 thin 池实测值）
 DEFAULT_CHUNK_IO = 65536
 
@@ -281,7 +299,8 @@ def delete_volume(vid: int) -> dict:
 
 
 # --------------------------------------------------------------------------- 捕获
-def capture_once(vid: int, progress_cb=None) -> dict:
+def capture_once(vid: int, progress_cb=None, wait: float = None,
+                 where: str = "") -> dict:
     """捕获一个恢复点：按 CDC 分块入库，并与上一恢复点比对出变化块。
 
     同一卷的捕获串行执行（后台周期线程与「立即抓一个恢复点」并发时，
@@ -294,11 +313,34 @@ def capture_once(vid: int, progress_cb=None) -> dict:
         # IO 级：thin 快照本身保证一致性，无需 CDC 的整卷读取与并发锁
         return _capture_io_thin(vol)
     lock = _cap_lock(int(vid))
-    if not lock.acquire(timeout=CAP_LOCK_TIMEOUT):
-        raise RuntimeError("该卷正在捕获中，请稍后再试（同一卷的捕获串行执行）")
+    if wait is None:
+        wait = float(getattr(config, "VCDP_LOCK_WAIT_SEC", DEFAULT_LOCK_WAIT) or 0)
+    if not lock.acquire(timeout=max(0.0, float(wait))):
+        with _LOCK:
+            st = dict(_CAP_STATE.get(int(vid)) or {})
+        hint = "上一轮尚未结束"
+        if st.get("started_at"):
+            hint = "上一轮已运行 %d 分钟（%s），本轮直接跳过，等它跑完下一轮自然会补上" % (
+                max(1, int((time.time() - st["started_at"]) / 60)),
+                st.get("where") or "周期/手动捕获")
+        raise CaptureBusy(vid, {"hint": hint, "started_at": st.get("started_at")})
+
+    def _track(n):
+        with _LOCK:
+            s = _CAP_STATE.get(int(vid))
+            if s is not None:
+                s["at"] = time.time()
+        if progress_cb:
+            progress_cb(n)
+
     try:
-        return _capture_locked(vol, progress_cb=progress_cb)
+        with _LOCK:
+            _CAP_STATE[int(vid)] = {"started_at": time.time(), "at": time.time(),
+                                    "where": where or "捕获"}
+        return _capture_locked(vol, progress_cb=_track)
     finally:
+        with _LOCK:
+            _CAP_STATE.pop(int(vid), None)
         lock.release()
 
 
@@ -376,7 +418,7 @@ def capture_async(vid: int) -> dict:
                         "保留恢复点": vol.get("keep_points")})
             op.info("开始捕获：整卷读取 + 内容分块去重入库（大卷耗时较长，进度见卷列表）")
             with op.step("抓取恢复点"):
-                res = capture_once(vid, progress_cb=_progress)
+                res = capture_once(vid, progress_cb=_progress, where="手动抓点")
             db.execute("UPDATE volume_cdp_volumes SET last_error='' WHERE id=?",
                        (int(vid),))
             logger.info("[vcdp] 卷 %s 捕获成功：序号 %s，变化块 %s，耗时 %.1fs",
@@ -391,6 +433,20 @@ def capture_async(vid: int) -> dict:
                        % (name, res.get("seq"), res.get("changed_blocks"),
                           time.time() - t0),
                        detail="详细日志: %s" % log_path, log_path=log_path)
+        except CaptureBusy as exc:
+            # 上一轮（周期捕获/另一次抓点）还没跑完：本轮**跳过**，不算失败，
+            # 更不能把卷状态刷成 error（现场就是这样看到"异常"的）。
+            logger.info("[vcdp] 卷 %s 手动抓点跳过：%s", name, exc)
+            try:
+                op.info("本轮已跳过：%s", exc)
+                op.close(status="skipped", message=str(exc)[:300])
+            except Exception:               # noqa: BLE001
+                pass
+            try:
+                db.execute("UPDATE volume_cdp_volumes SET last_message=? WHERE id=?",
+                           ("本轮已跳过：上一轮仍在捕获（%s）" % exc.hint, int(vid)))
+            except Exception:               # noqa: BLE001
+                pass
         except Exception as exc:            # noqa: BLE001
             msg = (str(exc) or type(exc).__name__)
             logger.error("[vcdp] 卷 %s 手动捕获失败：%s", name, msg, exc_info=True)
@@ -1218,12 +1274,27 @@ def _loop(vid: int, stop_evt: threading.Event) -> None:
     try:
         while not stop_evt.is_set():
             try:
-                capture_once(vid)
+                # 登记"周期任务正在捕获"：让「立即抓点」立刻知道有活，不要起线程撞锁。
+                with _LOCK:
+                    _CAPTURING.setdefault(int(vid), int(time.time()))
+                try:
+                    capture_once(vid, where="周期捕获")
+                finally:
+                    with _LOCK:
+                        _CAPTURING.pop(int(vid), None)
                 if fails:
                     # 自愈：恢复成功后状态与计数一起复位，界面不能再显示「异常」
                     fails = 0
                     db.execute("UPDATE volume_cdp_volumes SET status='running' WHERE id=?",
                                (int(vid),))
+            except CaptureBusy as exc:
+                # 上一轮（手动抓点）还没跑完：本轮跳过，不计失败、不刷 error
+                logger.info("[vcdp] 卷 %s 周期捕获跳过：%s", vol.get("name"), exc)
+                try:
+                    db.execute("UPDATE volume_cdp_volumes SET last_message=? WHERE id=?",
+                               ("本轮已跳过：%s" % exc.hint, int(vid)))
+                except Exception:               # noqa: BLE001
+                    pass
             except Exception as exc:            # noqa: BLE001
                 fails += 1
                 msg = (str(exc) or type(exc).__name__)[:200]

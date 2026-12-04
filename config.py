@@ -210,6 +210,15 @@ OS_BACKUP_TIMEOUT_SEC = int(os.environ.get("OS_BACKUP_TIMEOUT_SEC", "0"))
 # 停滞上限（秒）：连续这么久没有任何数据/心跳才判失败（远端 tar 有 os-hb 心跳）
 OS_BACKUP_IDLE_TIMEOUT_SEC = int(os.environ.get("OS_BACKUP_IDLE_TIMEOUT_SEC", "900"))
 
+# 卷级持续保护：同一卷撞锁时的等待秒数。默认 0 = 立刻跳过本轮（周期任务几十分钟，
+# 白等只会把"跳过"变成"失败"——2026-12-03 现场就是这个坑）。
+VCDP_LOCK_WAIT_SEC = float(os.environ.get("VCDP_LOCK_WAIT_SEC", "0"))
+
+# 整机块级备份的分块算法：fixed（默认，约 100MB/s）/ cdc（去重更优，纯 Python 约 5MB/s）
+OS_BLOCK_CHUNK_ALGO = os.environ.get("OS_BLOCK_CHUNK_ALGO", "fixed").strip().lower()
+# 固定块大小（字节），默认 1MB
+OS_BLOCK_FIXED_SIZE = int(os.environ.get("OS_BLOCK_FIXED_SIZE", str(1024 * 1024)))
+
 # 断点续传（远端落盘 + 平台按 offset 增量拉取，中断后不重跑 dump）
 BACKUP_RESUME_ENABLED = os.environ.get("BACKUP_RESUME_ENABLED", "true").lower() == "true"
 BACKUP_RESUME_TTL = int(os.environ.get("BACKUP_RESUME_TTL", "43200"))    # 断点保留 12h

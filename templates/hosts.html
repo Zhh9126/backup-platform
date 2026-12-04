@@ -5,15 +5,15 @@
     <div class="page-title">主机纳管</div>
     <div class="page-sub">无需在被管主机安装任何组件：登记 SSH 凭据后，数据库备份 / 文件备份 / 操作系统备份共用同一执行通道（已装 Agent 的主机可免 SSH）</div>
   </div>
-  <button class="btn btn-primary" id="newHostBtn"><i class="bi bi-hdd-network"></i> 纳管主机</button>
-  <button class="btn btn-outline-secondary btn-sm" onclick="loadHosts()" title="刷新"><i class="bi bi-arrow-clockwise"></i> 刷新</button>
-  <a class="btn btn-outline-info btn-sm" href="/agentless" title="Agent 管理：在目标机安装执行器后可不走 SSH"><i class="bi bi-robot"></i> Agent 管理</a>
+  <button class="stx-btn" id="newHostBtn"><i class="bi bi-hdd-network"></i> 纳管主机</button>
+  <button class="stx-btn stx-btn--outline stx-btn--sm" onclick="loadHosts()" title="刷新"><i class="bi bi-arrow-clockwise"></i> 刷新</button>
+  <a class="stx-btn stx-btn--outline stx-btn--sm" href="/agentless" title="Agent 管理：在目标机安装执行器后可不走 SSH"><i class="bi bi-robot"></i> Agent 管理</a>
 </div>
 
 <div class="page-card" id="hostsCard">
   <div class="card-section-title"><i class="bi bi-server"></i> 已纳管主机</div>
   <div class="table-responsive" style="flex:1">
-    <table class="table table-hover align-middle mb-0">
+    <table class="stx-table align-middle mb-0">
       <thead><tr>
         <th>#</th><th>名称</th><th>连接标识</th><th>地址</th><th>认证</th>
         <th>状态</th><th class="text-end">操作</th>
@@ -24,44 +24,44 @@
 </div>
 
 <!-- ============ 主机纳管 模态框 ============ -->
-<div class="modal fade" id="hostModal" tabindex="-1">
-  <div class="modal-dialog modal-dialog-scrollable">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h5 class="modal-title" id="hostModalTitle">纳管主机</h5>
-        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+<dialog class="stx-modal" id="hostModal">
+  
+    
+      <div class="stx-modal-head">
+        <h5 class="stx-modal-title" id="hostModalTitle">纳管主机</h5>
+        <button type="button" class="stx-modal-x" data-close aria-label="关闭"><i class="bi bi-x-lg"></i></button>
       </div>
-      <div class="modal-body">
+      <div class="stx-modal-body">
         <form id="hostForm">
           <input type="hidden" id="h_id">
           <div class="row g-3">
             <div class="col-md-6">
-              <label class="form-label">主机名称 *</label>
-              <input class="form-control" id="h_name" required>
+              <label class="stx-label">主机名称 *</label>
+              <input class="stx-input" id="h_name" required>
             </div>
             <div class="col-md-6">
-              <label class="form-label">系统类型</label>
-              <select class="form-select" id="h_os_type">
+              <label class="stx-label">系统类型</label>
+              <select class="stx-select" id="h_os_type">
                 <option value="linux">Linux</option>
                 <option value="windows">Windows</option>
                 <option value="synology">群晖 NAS (DSM/Linux)</option>
               </select>
             </div>
             <div class="col-md-8">
-              <label class="form-label">主机地址 *</label>
-              <input class="form-control" id="h_hostname" placeholder="192.168.1.100">
+              <label class="stx-label">主机地址 *</label>
+              <input class="stx-input" id="h_hostname" placeholder="192.168.1.100">
             </div>
             <div class="col-md-4">
-              <label class="form-label">端口</label>
-              <input class="form-control" id="h_port" type="number" value="22">
+              <label class="stx-label">端口</label>
+              <input class="stx-input" id="h_port" type="number" value="22">
             </div>
             <div class="col-md-6">
-              <label class="form-label">用户名</label>
-              <input class="form-control" id="h_username" value="root">
+              <label class="stx-label">用户名</label>
+              <input class="stx-input" id="h_username" value="root">
             </div>
             <div class="col-md-6">
-              <label class="form-label" title="该纳管记录服务的数据库类型；同一台服务器上的 Oracle 与达梦等多套数据库实例可各自纳管（重复判定 = 连接 + 数据库类型）">数据库类型</label>
-              <select class="form-select" id="h_db_type">
+              <label class="stx-label" title="该纳管记录服务的数据库类型；同一台服务器上的 Oracle 与达梦等多套数据库实例可各自纳管（重复判定 = 连接 + 数据库类型）">数据库类型</label>
+              <select class="stx-select" id="h_db_type">
                 <option value="">通用（SSH 备份机）</option>
                 <option value="oracle">Oracle</option>
                 <option value="dameng">达梦</option>
@@ -77,36 +77,36 @@
               </select>
             </div>
             <div class="col-md-6">
-              <label class="form-label">认证方式</label>
-              <select class="form-select" id="h_auth_type">
+              <label class="stx-label">认证方式</label>
+              <select class="stx-select" id="h_auth_type">
                 <option value="password">密码</option>
                 <option value="key">私钥</option>
               </select>
             </div>
             <div class="col-md-6">
-              <label class="form-label" title="数据库软件的安装属主用户（如 oracle / dmdba / omm / kingbase / postgres）；留空则按数据库类型用默认用户。Oracle、达梦、openGauss、金仓等工具链仅在该用户 profile 中可见，若安装用户与默认不同必须在此填写">数据库 OS 用户</label>
-              <input class="form-control" id="h_db_os_user" placeholder="留空 = 按数据库类型默认（oracle/dmdba/omm…）">
+              <label class="stx-label" title="数据库软件的安装属主用户（如 oracle / dmdba / omm / kingbase / postgres）；留空则按数据库类型用默认用户。Oracle、达梦、openGauss、金仓等工具链仅在该用户 profile 中可见，若安装用户与默认不同必须在此填写">数据库 OS 用户</label>
+              <input class="stx-input" id="h_db_os_user" placeholder="留空 = 按数据库类型默认（oracle/dmdba/omm…）">
             </div>
             <div class="col-md-6 h-pwd-only">
-              <label class="form-label">密码</label>
-              <input class="form-control" id="h_password" type="password" placeholder="留空表示不修改">
+              <label class="stx-label">密码</label>
+              <input class="stx-input" id="h_password" type="password" placeholder="留空表示不修改">
             </div>
             <div class="col-12 h-key-only d-none">
-              <label class="form-label">私钥（PEM）</label>
-              <textarea class="form-control" id="h_private_key" rows="4" placeholder="-----BEGIN RSA PRIVATE KEY-----"></textarea>
+              <label class="stx-label">私钥（PEM）</label>
+              <textarea class="stx-textarea" id="h_private_key" rows="4" placeholder="-----BEGIN RSA PRIVATE KEY-----"></textarea>
             </div>
             <div class="col-12">
-              <label class="form-label">备注</label>
-              <input class="form-control" id="h_remark" placeholder="可选">
+              <label class="stx-label">备注</label>
+              <input class="stx-input" id="h_remark" placeholder="可选">
             </div>
           </div>
         </form>
       </div>
-      <div class="modal-footer">
-        <button class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
-        <button class="btn btn-primary" id="hostSaveBtn">保存</button>
-      </div>
-    </div>
-  </div>
-</div>
+      <footer class="stx-modal-foot">
+        <button class="stx-btn stx-btn--outline" data-close>取消</button>
+        <button class="stx-btn" id="hostSaveBtn">保存</button>
+      </footer>
+    
+  
+</dialog>
 {% endblock %}

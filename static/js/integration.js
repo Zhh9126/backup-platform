@@ -50,8 +50,8 @@
     const tb = $("oaEndpointRows");
     if (tb) {
       tb.innerHTML = (r.endpoints || []).map(function (e) {
-        return '<tr><td><span class="badge bg-' +
-          (e.method === "GET" ? "secondary" : "primary") + '">' + e.method +
+        return '<tr><td><span class="stx-badge stx-badge--' +
+          (e.method === "GET" ? "neutral" : "primary") + '">' + e.method +
           '</span></td><td class="font-monospace small">' + oaEsc(e.path) +
           '</td><td class="small">' + oaEsc(e.desc) + "</td></tr>";
       }).join("") || '<tr><td colspan="3" class="text-muted small">—</td></tr>';
@@ -179,14 +179,14 @@
     var pg = Pager.slice("itTasks", state.tasks, 10);
     box.innerHTML = pg.list.map(function (t, i) {
       var dirBadge = t.direction === "push"
-        ? '<span class="badge text-bg-warning">推送</span>'
-        : '<span class="badge text-bg-info">拉取</span>';
+        ? '<span class="stx-badge stx-badge--warning">推送</span>'
+        : '<span class="stx-badge stx-badge--info">拉取</span>';
       var statusBadge = t.last_status === "success"
-        ? '<span class="badge text-bg-success">正常</span>'
+        ? '<span class="stx-badge stx-badge--success">正常</span>'
         : (t.last_status === "failed"
-          ? '<span class="badge text-bg-danger" title="' + esc(t.last_error) + '">失败</span>'
-          : '<span class="badge text-bg-secondary">未运行</span>');
-      if (!t.enabled) statusBadge += ' <span class="badge text-bg-secondary">停用</span>';
+          ? '<span class="stx-badge stx-badge--danger" title="' + esc(t.last_error) + '">失败</span>'
+          : '<span class="stx-badge stx-badge--neutral">未运行</span>');
+      if (!t.enabled) statusBadge += ' <span class="stx-badge stx-badge--neutral">停用</span>';
       return "<tr>" +
         "<td>" + (pg.startNo + i) + "</td>" +
         "<td><div class=\"fw-semibold\">" + esc(t.name) + "</div>" +
@@ -203,11 +203,11 @@
         '<td class="small"><span class="text-success">' + (t.success_count || 0) +
         '</span> / <span class="text-danger">' + (t.fail_count || 0) + "</span></td>" +
         '<td class="text-end"><div class="btn-row">' +
-        '<button class="btn btn-sm btn-outline-primary" onclick="IT.openTaskModal(' + t.id + ')">编辑</button>' +
-        '<button class="btn btn-sm btn-outline-secondary" onclick="IT.testSaved(' + t.id + ')">测试</button>' +
-        '<button class="btn btn-sm btn-outline-success" onclick="IT.runTask(' + t.id + ')">立即执行</button>' +
-        '<button class="btn btn-sm btn-outline-info" onclick="IT.openLogs(' + t.id + ')">日志</button>' +
-        '<button class="btn btn-sm btn-outline-danger" onclick="IT.delTask(' + t.id + ')">删除</button>' +
+        '<button class="stx-btn stx-btn--sm stx-btn--outline" onclick="IT.openTaskModal(' + t.id + ')">编辑</button>' +
+        '<button class="stx-btn stx-btn--sm stx-btn--outline" onclick="IT.testSaved(' + t.id + ')">测试</button>' +
+        '<button class="stx-btn stx-btn--sm stx-btn--outline" onclick="IT.runTask(' + t.id + ')">立即执行</button>' +
+        '<button class="stx-btn stx-btn--sm stx-btn--outline" onclick="IT.openLogs(' + t.id + ')">日志</button>' +
+        '<button class="stx-btn stx-btn--sm stx-btn--danger-outline" onclick="IT.delTask(' + t.id + ')">删除</button>' +
         "</div></td></tr>";
     }).join("");
     Pager.attach("itTasks", $("itTaskPager"), pg.page, pg.pages, pg.total, renderTasks);
@@ -240,8 +240,8 @@
           '<td class="small">' + fmt(x.started_at) + "</td>" +
           "<td>" + esc(x.task_name || ("任务 " + x.task_id)) + "</td>" +
           '<td class="small">' + (x.direction === "push" ? "推送" : "拉取") + "</td>" +
-          "<td>" + (ok ? '<span class="badge text-bg-success">成功</span>'
-            : '<span class="badge text-bg-danger">失败</span>') + "</td>" +
+          "<td>" + (ok ? '<span class="stx-badge stx-badge--success">成功</span>'
+            : '<span class="stx-badge stx-badge--danger">失败</span>') + "</td>" +
           '<td class="small">' + (x.http_status || "-") + "</td>" +
           '<td class="small">' + (x.fetched || 0) + " / " + (x.accepted || 0) + " / " + (x.pushed || 0) + "</td>" +
           '<td class="small">' + (x.duration_ms || 0) + " ms</td>" +
@@ -332,7 +332,7 @@
     IT.onAuthChange();
     IT.onDirectionChange();
     IT.onScheduleChange();
-    var modal = new bootstrap.Modal($("itTaskModal"));
+    var modal = STX.modal($("itTaskModal"));
     modal.show();
   };
 
@@ -378,7 +378,7 @@
       var r = await api("POST", "/api/v1/integration-tasks/test", payload);
       box.innerHTML = renderTestResult(r);
     } catch (e) {
-      box.innerHTML = '<div class="alert alert-danger py-2 px-3 small mb-0">测试失败：' + esc(e.message) + "</div>";
+      box.innerHTML = '<div class="stx-alert stx-alert--danger py-2 px-3 small mb-0">测试失败：' + esc(e.message) + "</div>";
     } finally {
       btn.disabled = false;
     }
@@ -386,8 +386,8 @@
 
   function renderTestResult(r) {
     var head = r.ok
-      ? '<span class="badge text-bg-success">测试通过</span>'
-      : '<span class="badge text-bg-danger">测试失败</span>';
+      ? '<span class="stx-badge stx-badge--success">测试通过</span>'
+      : '<span class="stx-badge stx-badge--danger">测试失败</span>';
     var meta = [];
     if (r.http_status) meta.push("HTTP " + r.http_status);
     if (r.duration_ms != null) meta.push(r.duration_ms + " ms");
@@ -404,7 +404,7 @@
     if (r.hint) html += '<div class="small text-muted mt-1">' + esc(r.hint) + "</div>";
     if (r.samples && r.samples.length) {
       html += '<div class="small mt-2 fw-semibold">解析样例（前 ' + r.samples.length + " 条）</div>" +
-        '<div class="table-responsive"><table class="table table-sm mb-0"><thead class="table-light"><tr>' +
+        '<div class="table-responsive"><table class="stx-table stx-table--compact mb-0"><thead class=""><tr>' +
         "<th style=\"width:150px\">时间</th><th style=\"width:80px\">级别</th>" +
         "<th style=\"width:120px\">来源</th><th>内容</th></tr></thead><tbody>" +
         r.samples.map(function (s) {
@@ -431,8 +431,8 @@
         await api("POST", "/api/v1/integration-tasks", payload);
         toast("已创建");
       }
-      var modal = bootstrap.Modal.getInstance($("itTaskModal"));
-      if (modal) modal.hide();
+      var modal = STX.modal($("itTaskModal"));
+      if (modal) modal.close();
       await IT.loadTasks();
     } catch (e) {
       toast("保存失败：" + e.message, "danger");
@@ -473,7 +473,7 @@
     var body = $("itLogBody");
     $("itLogTitle").textContent = "接口测试结果";
     body.innerHTML = renderTestResult(r);
-    new bootstrap.Modal($("itLogModal")).show();
+    STX.modal($("itLogModal")).show();
   };
 
   IT.delTask = async function (id) {
@@ -512,13 +512,13 @@
         var startNo = (state.logPage - 1) * state.logSize + 1;
         box.innerHTML = rows.map(function (x, i) {
           var lv = (x.level || "").toUpperCase();
-          var badge = lv === "ERROR" ? "text-bg-danger"
-            : (lv === "WARN" ? "text-bg-warning" : "text-bg-secondary");
+          var badgeCls = lv === "ERROR" ? "stx-badge--danger"
+            : (lv === "WARN" ? "stx-badge--warning" : "stx-badge--neutral");
           return "<tr>" +
             "<td>" + (startNo + i) + "</td>" +
             '<td class="small">' + fmt(x.ts) + "</td>" +
-            '<td><span class="badge ' + badge + '">' + esc(lv || "-") + "</span>" +
-            (x.alerted ? ' <span class="badge text-bg-danger">告警</span>' : "") + "</td>" +
+            '<td><span class="stx-badge ' + badgeCls + '">' + esc(lv || "-") + "</span>" +
+            (x.alerted ? ' <span class="stx-badge stx-badge--danger">告警</span>' : "") + "</td>" +
             '<td class="small">' + esc(x.task_name || "") + "</td>" +
             '<td class="small">' + esc(x.source || "") + "</td>" +
             '<td class="small text-break" title="' + esc(x.raw || "") + '">' + esc(x.message) + "</td>" +
@@ -541,11 +541,11 @@
       return;
     }
     var html = '<div class="d-flex align-items-center gap-2 mt-2">' +
-      '<button class="btn btn-sm btn-outline-secondary" ' +
+      '<button class="stx-btn stx-btn--sm stx-btn--outline" ' +
       (state.logPage <= 1 ? "disabled" : "") +
       ' onclick="IT.loadLogs(' + (state.logPage - 1) + ')">上一页</button>' +
       '<span class="small">第 ' + state.logPage + " / " + pages + " 页 · 共 " + total + " 条</span>" +
-      '<button class="btn btn-sm btn-outline-secondary" ' +
+      '<button class="stx-btn stx-btn--sm stx-btn--outline" ' +
       (state.logPage >= pages ? "disabled" : "") +
       ' onclick="IT.loadLogs(' + (state.logPage + 1) + ')">下一页</button></div>';
     box.innerHTML = html;
@@ -558,13 +558,13 @@
     $("itLogTitle").textContent = "采集日志";
     $("itLogBody").innerHTML =
       '<div class="d-flex gap-2 mb-2">' +
-      '<button class="btn btn-sm btn-outline-secondary" onclick="IT.reloadModalLogs()">' +
+      '<button class="stx-btn stx-btn--sm stx-btn--outline" onclick="IT.reloadModalLogs()">' +
       '<i class="bi bi-arrow-clockwise"></i> 刷新</button></div>' +
-      '<div class="table-responsive"><table class="table table-sm"><thead class="table-light"><tr>' +
+      '<div class="table-responsive"><table class="stx-table stx-table--compact"><thead class=""><tr>' +
       '<th style="width:52px">#</th><th style="width:160px">时间</th><th style="width:86px">级别</th>' +
       '<th style="width:120px">来源</th><th>内容</th></tr></thead><tbody id="itLogModalRows">' +
       '<tr><td colspan="5" class="text-muted small">加载中…</td></tr></tbody></table></div>';
-    new bootstrap.Modal($("itLogModal")).show();
+    STX.modal($("itLogModal")).show();
     IT.reloadModalLogs();
   };
 
@@ -609,7 +609,7 @@
       "    " + TT("可选参数：?since=水位&limit=条数&level=ERROR&q=关键词") + "\n\n" +
       TT("【推送】") + "POST " + origin + "/api/v1/logs\n" +
       '    {"logs": [{"ts": "2026-11-26 10:00:00", "level": "ERROR", "source": "my-app", "message": "..."}]}';
-    new bootstrap.Modal($("itHelpModal")).show();
+    STX.modal($("itHelpModal")).show();
   };
 
   // 标签页切换到日志/运行记录时按需加载

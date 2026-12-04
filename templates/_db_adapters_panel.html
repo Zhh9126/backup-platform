@@ -1,27 +1,27 @@
 <div class="container-fluid py-3" id="dbAdaptersPanel">
   <div class="d-flex align-items-center mb-3">
     <h4 class="mb-0"><i class="bi bi-stack me-2"></i>数据库类型（可插拔适配器）</h4>
-    <span class="badge bg-secondary ms-2" id="badgeCount">0</span>
+    <span class="stx-badge stx-badge--outline ms-2" id="badgeCount">0</span>
     <div class="ms-auto">
-      <button class="btn btn-outline-secondary me-2" id="btnTemplates"><i class="bi bi-file-earmark-code me-1"></i>从模板复制</button>
-      <button class="btn btn-primary" id="btnNew"><i class="bi bi-plus-lg me-1"></i>新增适配器</button>
+      <button class="stx-btn stx-btn--outline me-2" id="btnTemplates"><i class="bi bi-file-earmark-code me-1"></i>从模板复制</button>
+      <button class="stx-btn" id="btnNew"><i class="bi bi-plus-lg me-1"></i>新增适配器</button>
     </div>
   </div>
 
-  <div class="alert alert-info py-2 small">
+  <div class="stx-alert stx-alert--info py-2 small">
     内置引擎（MySQL / Oracle / PG / …）由代码静态注册；本页面让你通过一段 bash
     脚本模板在界面新增任意数据库类型。脚本在数据库服务器（SSH 主机）以 root
     执行，平台注入 <code>PLATFORM_DB_HOST/PORT/USER/PASSWORD/NAME/BACKUP_TYPE/BACKUP_DIR</code>
     等环境变量；<code>{% raw %}{{KEY}}{% endraw %}</code> 占位渲染为 <code>${PLATFORM_KEY}</code>（不写明文）。
   </div>
-  <div class="alert alert-light border py-2 small">
+  <div class="stx-alert border py-2 small">
     点击「从模板复制」可打开模板目录（协议族 / 时序 / 图 / 国产信创等），支持勾选批量导入。
   </div>
 
-  <div class="card">
+  <div class="stx-card">
     <div class="table-responsive">
-      <table class="table table-sm table-hover mb-0 align-middle">
-        <thead class="table-light">
+      <table class="stx-table stx-table--compact mb-0 align-middle">
+        <thead class="">
           <tr>
             <th style="width:140px">db_type</th>
             <th>显示名称</th>
@@ -41,14 +41,14 @@
 </div>
 
 <!-- 编辑/新增 模态框 -->
-<div class="modal fade" id="editModal" tabindex="-1">
-  <div class="modal-dialog modal-xl modal-dialog-scrollable">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h5 class="modal-title" id="editTitle">新增适配器</h5>
-        <button class="btn-close" data-bs-dismiss="modal"></button>
+<dialog class="stx-modal stx-modal--xl" id="editModal">
+  
+    
+      <div class="stx-modal-head">
+        <h5 class="stx-modal-title" id="editTitle">新增适配器</h5>
+        <button class="stx-modal-x" data-close aria-label="关闭"><i class="bi bi-x-lg"></i></button>
       </div>
-      <div class="modal-body">
+      <div class="stx-modal-body">
         <ul class="nav nav-tabs mb-3" role="tablist">
           <li class="nav-item"><a class="nav-link active" data-bs-toggle="tab" href="#tabBasic">基础</a></li>
           <li class="nav-item"><a class="nav-link" data-bs-toggle="tab" href="#tabScript">脚本模板</a></li>
@@ -57,129 +57,129 @@
         <div class="tab-content">
           <div class="tab-pane fade show active" id="tabBasic">
             <div class="row g-3">
-              <div class="col-md-3"><label class="form-label">db_type <span class="text-danger">*</span></label>
-                <input class="form-control" id="f_db_type" placeholder="例如 dmdb / tdengine"></div>
-              <div class="col-md-4"><label class="form-label">显示名称 <span class="text-danger">*</span></label>
-                <input class="form-control" id="f_display_name"></div>
-              <div class="col-md-2"><label class="form-label">默认端口</label>
-                <input class="form-control" id="f_default_port" type="number"></div>
-              <div class="col-md-3"><label class="form-label">分类</label>
-                <select class="form-select" id="f_category">
+              <div class="col-md-3"><label class="stx-label">db_type <span class="text-danger">*</span></label>
+                <input class="stx-input" id="f_db_type" placeholder="例如 dmdb / tdengine"></div>
+              <div class="col-md-4"><label class="stx-label">显示名称 <span class="text-danger">*</span></label>
+                <input class="stx-input" id="f_display_name"></div>
+              <div class="col-md-2"><label class="stx-label">默认端口</label>
+                <input class="stx-input" id="f_default_port" type="number"></div>
+              <div class="col-md-3"><label class="stx-label">分类</label>
+                <select class="stx-select" id="f_category">
                   <option value="custom">custom</option><option value="relational">relational</option>
                   <option value="nosql">nosql</option><option value="timeseries">timeseries</option>
                   <option value="file">file</option>
                 </select></div>
-              <div class="col-md-3"><label class="form-label">图标 (bi-* )</label>
-                <input class="form-control" id="f_icon" value="bi-box-seam"></div>
-              <div class="col-md-9"><label class="form-label">描述</label>
-                <input class="form-control" id="f_description"></div>
-              <div class="col-md-3"><label class="form-check-label mt-4">
-                <input type="checkbox" class="form-check-input" id="f_enabled" checked> 启用</label></div>
-              <div class="col-md-3"><label class="form-check-label mt-4">
-                <input type="checkbox" class="form-check-input" id="f_skip_client_check"> 跳过客户端检查</label></div>
-              <div class="col-md-12"><label class="form-label">客户端工具（逗号分隔，可空）</label>
-                <input class="form-control" id="f_client_tools" placeholder="例如 dexp,dmrman"></div>
-              <div class="col-md-3"><label class="form-check-label mt-4">
-                <input type="checkbox" class="form-check-input" id="f_supports_incremental"> 支持增量</label></div>
-              <div class="col-md-3"><label class="form-check-label mt-4">
-                <input type="checkbox" class="form-check-input" id="f_supports_full_instance"> 支持全实例</label></div>
-              <div class="col-md-3"><label class="form-check-label mt-4">
-                <input type="checkbox" class="form-check-input" id="f_supports_sync"> 支持数据同步</label></div>
-              <div class="col-md-3"><label class="form-label">备份模式 (logical/physical,逗号分隔)</label>
-                <input class="form-control" id="f_backup_modes" value="logical"></div>
+              <div class="col-md-3"><label class="stx-label">图标 (bi-* )</label>
+                <input class="stx-input" id="f_icon" value="bi-box-seam"></div>
+              <div class="col-md-9"><label class="stx-label">描述</label>
+                <input class="stx-input" id="f_description"></div>
+              <div class="col-md-3"><label class="stx-check mt-4">
+                <input type="checkbox"  id="f_enabled" checked> 启用</label></div>
+              <div class="col-md-3"><label class="stx-check mt-4">
+                <input type="checkbox"  id="f_skip_client_check"> 跳过客户端检查</label></div>
+              <div class="col-md-12"><label class="stx-label">客户端工具（逗号分隔，可空）</label>
+                <input class="stx-input" id="f_client_tools" placeholder="例如 dexp,dmrman"></div>
+              <div class="col-md-3"><label class="stx-check mt-4">
+                <input type="checkbox"  id="f_supports_incremental"> 支持增量</label></div>
+              <div class="col-md-3"><label class="stx-check mt-4">
+                <input type="checkbox"  id="f_supports_full_instance"> 支持全实例</label></div>
+              <div class="col-md-3"><label class="stx-check mt-4">
+                <input type="checkbox"  id="f_supports_sync"> 支持数据同步</label></div>
+              <div class="col-md-3"><label class="stx-label">备份模式 (logical/physical,逗号分隔)</label>
+                <input class="stx-input" id="f_backup_modes" value="logical"></div>
             </div>
           </div>
           <div class="tab-pane fade" id="tabScript">
             <div class="row g-3">
-              <div class="col-md-6"><label class="form-label">script_backup_full <span class="text-danger">*</span></label>
-                <textarea class="form-control font-monospace small" id="f_script_backup_full" rows="10"></textarea></div>
-              <div class="col-md-6"><label class="form-label">script_backup_incremental</label>
-                <textarea class="form-control font-monospace small" id="f_script_backup_incremental" rows="10"></textarea></div>
-              <div class="col-md-6"><label class="form-label">script_backup_full_instance</label>
-                <textarea class="form-control font-monospace small" id="f_script_backup_full_instance" rows="8"></textarea></div>
-              <div class="col-md-6"><label class="form-label">script_restore</label>
-                <textarea class="form-control font-monospace small" id="f_script_restore" rows="8"></textarea></div>
-              <div class="col-md-6"><label class="form-label">script_verify <span class="text-muted small">（可选，留空走基类文件校验）</span></label>
-                <textarea class="form-control font-monospace small" id="f_script_verify" rows="6"></textarea></div>
-              <div class="col-md-6"><label class="form-label">script_list_dbs <span class="text-muted small">（每行一个库名，可空）</span></label>
-                <textarea class="form-control font-monospace small" id="f_script_list_dbs" rows="6"></textarea></div>
-              <div class="col-md-6"><label class="form-label">script_test_conn <span class="text-muted small">（测试连接/连通性）</span></label>
-                <textarea class="form-control font-monospace small" id="f_script_test_conn" rows="6"></textarea></div>
+              <div class="col-md-6"><label class="stx-label">script_backup_full <span class="text-danger">*</span></label>
+                <textarea class="stx-textarea font-monospace small" id="f_script_backup_full" rows="10"></textarea></div>
+              <div class="col-md-6"><label class="stx-label">script_backup_incremental</label>
+                <textarea class="stx-textarea font-monospace small" id="f_script_backup_incremental" rows="10"></textarea></div>
+              <div class="col-md-6"><label class="stx-label">script_backup_full_instance</label>
+                <textarea class="stx-textarea font-monospace small" id="f_script_backup_full_instance" rows="8"></textarea></div>
+              <div class="col-md-6"><label class="stx-label">script_restore</label>
+                <textarea class="stx-textarea font-monospace small" id="f_script_restore" rows="8"></textarea></div>
+              <div class="col-md-6"><label class="stx-label">script_verify <span class="text-muted small">（可选，留空走基类文件校验）</span></label>
+                <textarea class="stx-textarea font-monospace small" id="f_script_verify" rows="6"></textarea></div>
+              <div class="col-md-6"><label class="stx-label">script_list_dbs <span class="text-muted small">（每行一个库名，可空）</span></label>
+                <textarea class="stx-textarea font-monospace small" id="f_script_list_dbs" rows="6"></textarea></div>
+              <div class="col-md-6"><label class="stx-label">script_test_conn <span class="text-muted small">（测试连接/连通性）</span></label>
+                <textarea class="stx-textarea font-monospace small" id="f_script_test_conn" rows="6"></textarea></div>
             </div>
             <div class="mt-2">
-              <button class="btn btn-sm btn-outline-secondary" id="btnPreview"><i class="bi bi-eye me-1"></i>渲染预览（当前 backup_full）</button>
+              <button class="stx-btn stx-btn--sm stx-btn--outline" id="btnPreview"><i class="bi bi-eye me-1"></i>渲染预览（当前 backup_full）</button>
               <pre class="mt-2 small bg-light p-2 d-none" id="previewBox"></pre>
             </div>
           </div>
           <div class="tab-pane fade" id="tabAdvanced">
             <div class="row g-3">
-              <div class="col-md-6"><label class="form-label">artifact_dir <span class="text-muted small">（远端产物目录，空=平台默认）</span></label>
-                <input class="form-control" id="f_artifact_dir"></div>
-              <div class="col-md-3"><label class="form-label">timeout_sec</label>
-                <input class="form-control" id="f_timeout_sec" type="number" value="7200"></div>
-              <div class="col-md-12"><label class="form-label">params（JSON）— 注入 PLATFORM_PARAM_<KEY></label>
-                <textarea class="form-control font-monospace small" id="f_params" rows="4">{}</textarea></div>
+              <div class="col-md-6"><label class="stx-label">artifact_dir <span class="text-muted small">（远端产物目录，空=平台默认）</span></label>
+                <input class="stx-input" id="f_artifact_dir"></div>
+              <div class="col-md-3"><label class="stx-label">timeout_sec</label>
+                <input class="stx-input" id="f_timeout_sec" type="number" value="7200"></div>
+              <div class="col-md-12"><label class="stx-label">params（JSON）— 注入 PLATFORM_PARAM_<KEY></label>
+                <textarea class="stx-textarea font-monospace small" id="f_params" rows="4">{}</textarea></div>
             </div>
           </div>
         </div>
       </div>
-      <div class="modal-footer">
-        <button class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
-        <button class="btn btn-primary" id="btnSave"><i class="bi bi-check2 me-1"></i>保存</button>
-      </div>
-    </div>
-  </div>
-</div>
+      <footer class="stx-modal-foot">
+        <button class="stx-btn stx-btn--outline" data-close>取消</button>
+        <button class="stx-btn" id="btnSave"><i class="bi bi-check2 me-1"></i>保存</button>
+      </footer>
+    
+  
+</dialog>
 
 <!-- 测试 模态框 -->
-<div class="modal fade" id="testModal" tabindex="-1">
-  <div class="modal-dialog modal-lg">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h5 class="modal-title">测试连接</h5>
-        <button class="btn-close" data-bs-dismiss="modal"></button>
+<dialog class="stx-modal stx-modal--lg" id="testModal">
+  
+    
+      <div class="stx-modal-head">
+        <h5 class="stx-modal-title">测试连接</h5>
+        <button class="stx-modal-x" data-close aria-label="关闭"><i class="bi bi-x-lg"></i></button>
       </div>
-      <div class="modal-body">
+      <div class="stx-modal-body">
         <div class="row g-2 mb-3">
-          <div class="col-md-8"><label class="form-label">SSH 主机（host_id，留空用任务解析或本机）</label>
-            <input class="form-control" id="t_host_id" type="number" placeholder="例如 1"></div>
-          <div class="col-md-4 d-flex align-items-end"><button class="btn btn-primary w-100" id="btnDoTest"><i class="bi bi-play me-1"></i>执行</button></div>
+          <div class="col-md-8"><label class="stx-label">SSH 主机（host_id，留空用任务解析或本机）</label>
+            <input class="stx-input" id="t_host_id" type="number" placeholder="例如 1"></div>
+          <div class="col-md-4 d-flex align-items-end"><button class="stx-btn stx-btn--block" id="btnDoTest"><i class="bi bi-play me-1"></i>执行</button></div>
         </div>
         <div id="tResult"></div>
       </div>
-    </div>
-  </div>
-</div>
+    
+  
+</dialog>
 
 <!-- 模板 模态框（模板目录：按协议族分组 + 批量导入） -->
-<div class="modal fade" id="tplModal" tabindex="-1">
-  <div class="modal-dialog modal-xl modal-dialog-scrollable">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h5 class="modal-title">数据库类型模板目录 <span class="badge bg-secondary ms-2" id="tplCount">0</span></h5>
-        <button class="btn-close" data-bs-dismiss="modal"></button>
+<dialog class="stx-modal stx-modal--xl" id="tplModal">
+  
+    
+      <div class="stx-modal-head">
+        <h5 class="stx-modal-title">数据库类型模板目录 <span class="stx-badge stx-badge--outline ms-2" id="tplCount">0</span></h5>
+        <button class="stx-modal-x" data-close aria-label="关闭"><i class="bi bi-x-lg"></i></button>
       </div>
-      <div class="modal-body">
+      <div class="stx-modal-body">
         <div class="d-flex gap-2 mb-2">
-          <input class="form-control form-control-sm" id="tplSearch" placeholder="搜索数据库名称 / db_type（如 db2、时序、国产）">
-          <button class="btn btn-sm btn-outline-secondary text-nowrap" id="tplSelAll">全选</button>
-          <button class="btn btn-sm btn-outline-secondary text-nowrap" id="tplSelNone">清空</button>
+          <input class="stx-input stx-input--sm" id="tplSearch" placeholder="搜索数据库名称 / db_type（如 db2、时序、国产）">
+          <button class="stx-btn stx-btn--sm stx-btn--outline text-nowrap" id="tplSelAll">全选</button>
+          <button class="stx-btn stx-btn--sm stx-btn--outline text-nowrap" id="tplSelNone">清空</button>
         </div>
-        <div class="alert alert-light border py-2 small mb-2">
+        <div class="stx-alert border py-2 small mb-2">
           <div>协议兼容：与已验证引擎同族工具（pg_dump / mysqldump / exp-imp），参数基本一致。</div>
           <div>需现场核对：厂商专有工具或 API 导出，命令骨架按官方文档给出，首次使用请先点「测试」核对工具路径。</div>
           <div>勾选后点右下「批量导入」即可一次性创建这些库型。</div>
         </div>
         <div id="tplList" class="list-group"></div>
       </div>
-      <div class="modal-footer">
+      <footer class="stx-modal-foot">
         <span class="text-muted small me-auto" id="tplSelInfo">未选择</span>
-        <button class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
-        <button class="btn btn-primary" id="btnImportSel"><i class="bi bi-box-arrow-in-down me-1"></i>批量导入选中</button>
-      </div>
-    </div>
-  </div>
-</div>
+        <button class="stx-btn stx-btn--outline" data-close>取消</button>
+        <button class="stx-btn" id="btnImportSel"><i class="bi bi-box-arrow-in-down me-1"></i>批量导入选中</button>
+      </footer>
+    
+  
+</dialog>
 
 <script>
 /* 数据库类型（可插拔适配器）面板脚本。
@@ -202,26 +202,26 @@ function __initDbAdaptersPanel(){
     list.forEach(a=>{
       const tr=document.createElement("tr");
       const caps=[];
-      (a.backup_modes||[]).forEach(m=>caps.push(`<span class="badge bg-light text-dark border me-1">${m}</span>`));
-      if(a.supports_incremental) caps.push('<span class="badge bg-info-subtle text-dark border me-1">增量</span>');
-      if(a.supports_full_instance) caps.push('<span class="badge bg-info-subtle text-dark border me-1">全实例</span>');
-      if(a.supports_sync) caps.push('<span class="badge bg-info-subtle text-dark border me-1">同步</span>');
+      (a.backup_modes||[]).forEach(m=>caps.push(`<span class="stx-badge stx-badge--outline me-1">${m}</span>`));
+      if(a.supports_incremental) caps.push('<span class="stx-badge stx-badge--info me-1">增量</span>');
+      if(a.supports_full_instance) caps.push('<span class="stx-badge stx-badge--info me-1">全实例</span>');
+      if(a.supports_sync) caps.push('<span class="stx-badge stx-badge--info me-1">同步</span>');
       const src=a.source==="builtin"
-        ?'<span class="badge bg-secondary">内置</span>'
-        :'<span class="badge bg-primary-subtle text-dark border">自定义</span>';
-      const status=a.enabled? '<span class="badge bg-success">启用</span>':'<span class="badge bg-warning text-dark">停用</span>';
+        ?'<span class="stx-badge stx-badge--outline">内置</span>'
+        :'<span class="stx-badge stx-badge--primary">自定义</span>';
+      const status=a.enabled? '<span class="stx-badge stx-badge--success-outline">启用</span>':'<span class="stx-badge stx-badge--outline">停用</span>';
       const using=a.using_tasks||0;
       const builtin=a.source==="builtin";
       const ops=builtin
         ?'<span class="text-muted small">只读</span>'
-        :`<button class="btn btn-sm btn-outline-primary me-1" data-act="edit" data-id="${a.id}">编辑</button>
-           <button class="btn btn-sm btn-outline-info me-1" data-act="test" data-id="${a.id}">测试</button>
-           <button class="btn btn-sm btn-outline-${a.enabled?'warning':'success'} me-1" data-act="toggle" data-id="${a.id}" data-en="${a.enabled?0:1}">${a.enabled?'停用':'启用'}</button>
-           <button class="btn btn-sm btn-outline-danger" data-act="del" data-id="${a.id}">删除</button>`;
+        :`<button class="stx-btn stx-btn--sm stx-btn--outline me-1" data-act="edit" data-id="${a.id}">编辑</button>
+           <button class="stx-btn stx-btn--sm stx-btn--outline me-1" data-act="test" data-id="${a.id}">测试</button>
+           <button class="stx-btn stx-btn--sm btn-outline-${a.enabled?'warning':'success'} me-1" data-act="toggle" data-id="${a.id}" data-en="${a.enabled?0:1}">${a.enabled?'停用':'启用'}</button>
+           <button class="stx-btn stx-btn--sm stx-btn--danger-outline" data-act="del" data-id="${a.id}">删除</button>`;
       tr.innerHTML=`
         <td><code>${a.db_type}</code></td>
         <td><i class="bi ${a.icon||'bi-box-seam'} me-1 text-secondary"></i>${a.display_name||""}</td>
-        <td><span class="badge bg-light text-dark border">${a.category||""}</span></td>
+        <td><span class="stx-badge stx-badge--outline">${a.category||""}</span></td>
         <td>${a.default_port||""}</td>
         <td>${caps.join("")}</td>
         <td>${src}</td>
@@ -273,7 +273,7 @@ function __initDbAdaptersPanel(){
     f("f_timeout_sec").value=get("timeout_sec")||7200;
     f("f_params").value=JSON.stringify((a&&a.params)||{},null,2);
     $("#previewBox").classList.add("d-none");
-    bootstrap.Modal.getOrCreateInstance(document.getElementById("editModal")).show();
+    STX.modal(document.getElementById("editModal")).show();
   }
 
   function collect(){
@@ -326,24 +326,24 @@ function __initDbAdaptersPanel(){
         ((t.label||"")+(t.key||"")+(t.description||"")+(t.db_type_hint||"")).toLowerCase().includes(kw));
       if(!items.length) return;
       const head=document.createElement("div");
-      head.className="list-group-item bg-light d-flex align-items-center";
-      head.innerHTML=`<b>${g.label}</b><span class="badge bg-secondary ms-2">${items.length}</span>
-        <button class="btn btn-sm btn-link ms-auto py-0" data-grp="${g.group}">全选本组</button>`;
+      head.className = "list-group-item bg-light d-flex align-items-center";
+      head.innerHTML=`<b>${g.label}</b><span class="stx-badge stx-badge--outline ms-2">${items.length}</span>
+        <button class="stx-btn stx-btn--sm stx-btn--link ms-auto py-0" data-grp="${g.group}">全选本组</button>`;
       box.appendChild(head);
       items.forEach(t=>{
         shown++;
         const row=document.createElement("div");
-        row.className="list-group-item d-flex align-items-start gap-2";
+        row.className = "list-group-item d-flex align-items-start gap-2";
         const vb = t.verification==="protocol"
-          ? '<span class="badge bg-info-subtle text-dark border">协议兼容</span>'
-          : '<span class="badge bg-warning-subtle text-dark border">需现场核对</span>';
-        row.innerHTML=`<input class="form-check-input mt-1 tpl-chk" type="checkbox" value="${t.key}">
+          ? '<span class="stx-badge stx-badge--info">协议兼容</span>'
+          : '<span class="stx-badge stx-badge--warning">需现场核对</span>';
+        row.innerHTML=`<input class="stx-checkbox mt-1 tpl-chk" type="checkbox" value="${t.key}">
           <div class="flex-grow-1">
             <div><b>${t.label||t.key}</b> ${vb}</div>
             <div class="text-muted small">${t.description||""}</div>
             <div class="text-muted small">db_type=<code>${t.db_type_hint||t.key}</code>${t.default_port?" · 端口 "+t.default_port:""}</div>
           </div>
-          <button class="btn btn-sm btn-outline-primary text-nowrap" data-use="${t.key}">套用</button>`;
+          <button class="stx-btn stx-btn--sm stx-btn--outline text-nowrap" data-use="${t.key}">套用</button>`;
         box.appendChild(row);
       });
     });
@@ -373,7 +373,7 @@ function __initDbAdaptersPanel(){
         script_list_dbs:t.script_list_dbs||"",
         params:t.params_hint||{},
       });
-      bootstrap.Modal.getInstance(document.getElementById("tplModal")).hide();
+      STX.modal(document.getElementById("tplModal")).close();
       return;
     }
     const grpBtn=e.target.closest("button[data-grp]");
@@ -401,7 +401,7 @@ function __initDbAdaptersPanel(){
       tplGroups = d.groups || (d.templates||[]).map(t=>({group:"all",label:"全部模板",templates:[t]}));
       document.getElementById("tplSearch").value="";
       renderTplList();
-      bootstrap.Modal.getOrCreateInstance(document.getElementById("tplModal")).show();
+      STX.modal(document.getElementById("tplModal")).show();
     }).catch(e=>BKP.toast("模板加载失败: "+(e.message||e),"danger"));
   };
   document.getElementById("btnImportSel").onclick=()=>{
@@ -415,7 +415,7 @@ function __initDbAdaptersPanel(){
       if(f){
         console.warn("导入失败明细", d.failed);
       }
-      bootstrap.Modal.getInstance(document.getElementById("tplModal")).hide();
+      STX.modal(document.getElementById("tplModal")).close();
       reload();
     }).catch(e=>BKP.toast("批量导入失败: "+(e.message||e),"danger"))
       .finally(()=>{ btn.disabled=false; btn.innerHTML='<i class="bi bi-box-arrow-in-down me-1"></i>批量导入选中'; });
@@ -435,7 +435,7 @@ function __initDbAdaptersPanel(){
     const url=editing?`/api/db-adapters/${editing.id}`:"/api/db-adapters";
     const method=editing?"PUT":"POST";
     BKP.api(method, url, data)
-      .then(()=>{BKP.toast("保存成功","success"); bootstrap.Modal.getInstance(document.getElementById("editModal")).hide(); reload();})
+      .then(()=>{BKP.toast("保存成功","success"); STX.modal(document.getElementById("editModal")).close(); reload();})
       .catch(e=>BKP.toast(e.message||"保存失败","danger"));
   };
   document.getElementById("tbody").addEventListener("click",(e)=>{
@@ -452,7 +452,7 @@ function __initDbAdaptersPanel(){
     }
     else if(act==="test"){
       testingId=id; document.getElementById("t_host_id").value=""; document.getElementById("tResult").innerHTML="";
-      bootstrap.Modal.getOrCreateInstance(document.getElementById("testModal")).show();
+      STX.modal(document.getElementById("testModal")).show();
     }
   });
   document.getElementById("btnDoTest").onclick=()=>{
@@ -465,12 +465,12 @@ function __initDbAdaptersPanel(){
           <div class="alert alert-${ok?"success":"danger"} py-2">
             <b>${ok?"✓ 成功":"✗ 失败"}</b> &nbsp; rc=${d.rc} &nbsp; ${d.duration_sec}s &nbsp; ssh=${d.ssh_host||""}
           </div>
-          ${d.error?`<div class="alert alert-warning py-2">${d.error}</div>`:""}
+          ${d.error?`<div class="stx-alert stx-alert--warning py-2">${d.error}</div>`:""}
           <label class="small text-muted">stdout</label>
           <pre class="bg-light p-2 small" style="max-height:240px;overflow:auto">${(d.stdout||"").replace(/</g,"&lt;")}</pre>
           <label class="small text-muted">stderr</label>
           <pre class="bg-light p-2 small" style="max-height:180px;overflow:auto">${(d.stderr||"").replace(/</g,"&lt;")}</pre>`;
-      }).catch(e=>document.getElementById("tResult").innerHTML=`<div class="alert alert-danger">${e.message}</div>`);
+      }).catch(e=>document.getElementById("tResult").innerHTML=`<div class="stx-alert stx-alert--danger">${e.message}</div>`);
   };
 
   // ---- 加载时机：由「数据库备份」页的「数据库类型」标签页首次显示时触发 ----

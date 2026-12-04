@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block content %}
-<link rel="stylesheet" href="/static/css/restore-center.css?v=2026112915">
+<link rel="stylesheet" href="/static/css/restore-center.css?v=2026120451">
 <div class="rc-shell">
   <header class="rc-header">
     <div><div class="rc-eyebrow">业务连续性 · 数据恢复</div><h1>恢复工作台</h1>
@@ -8,15 +8,15 @@
         <span class="rc-current-type" id="rcCurrentType">数据库恢复</span>
       </p>
     </div>
-    <div class="rc-header-actions"><a class="btn btn-outline-secondary btn-sm" href="/restore-verify"><i class="bi bi-shield-check"></i> 恢复校验</a><button class="btn btn-outline-secondary btn-sm" id="rcRefresh"><i class="bi bi-arrow-clockwise"></i> 刷新</button></div>
+    <div class="rc-header-actions"><a class="stx-btn stx-btn--outline stx-btn--sm" href="/restore-verify"><i class="bi bi-shield-check"></i> 恢复校验</a><button class="stx-btn stx-btn--outline stx-btn--sm" id="rcRefresh"><i class="bi bi-arrow-clockwise"></i> 刷新</button></div>
   </header>
   <div class="rc-warning d-none" id="rcLoadWarning" role="alert"></div>
   <div class="rc-workspace">
     <section class="rc-card rc-source">
       <div class="rc-section-head"><div><span class="rc-step">01</span><h2>选择恢复点</h2></div><span class="rc-muted" id="rcRecordTotal">正在加载…</span></div>
-      <div class="rc-search"><i class="bi bi-search"></i><input id="rcSearch" class="form-control" aria-label="搜索恢复点" placeholder="搜索任务、主机、数据库或记录编号"><button class="btn btn-sm btn-light" id="rcSearchClear" title="清空搜索"><i class="bi bi-x-lg"></i></button></div>
+      <div class="rc-search"><i class="bi bi-search"></i><input id="rcSearch" class="stx-input" aria-label="搜索恢复点" placeholder="搜索任务、主机、数据库或记录编号"><button class="stx-btn stx-btn--sm stx-btn--secondary" id="rcSearchClear" title="清空搜索"><i class="bi bi-x-lg"></i></button></div>
       <div id="rcRecords" class="rc-records" aria-live="polite"></div>
-      <div class="rc-pager"><span id="rcPageText">—</span><div><button id="rcPrev" class="btn btn-outline-secondary btn-sm" aria-label="上一页"><i class="bi bi-chevron-left"></i></button><button id="rcNext" class="btn btn-outline-secondary btn-sm" aria-label="下一页"><i class="bi bi-chevron-right"></i></button></div></div>
+      <div class="rc-pager"><span id="rcPageText">—</span><div><button id="rcPrev" class="stx-btn stx-btn--outline stx-btn--sm" aria-label="上一页"><i class="bi bi-chevron-left"></i></button><button id="rcNext" class="stx-btn stx-btn--outline stx-btn--sm" aria-label="下一页"><i class="bi bi-chevron-right"></i></button></div></div>
       <div class="rc-evidence-note"><i class="bi bi-info-circle"></i><span>产物校验表示文件完整性检查，不等同于数据库或虚拟机已完成恢复验证。</span></div>
     </section>
     <section class="rc-card rc-target">
@@ -25,64 +25,64 @@
       <form id="rcForm" class="d-none">
         <div class="rc-selected-summary" id="rcSelectedSummary"></div>
         <div id="rcDbFields" class="rc-field-group d-none">
-          <label class="form-label" for="rcDbMode">恢复位置</label><select class="form-select" id="rcDbMode"><option value="same">源数据库实例</option><option value="remote">其他主机</option></select>
-          <label class="form-label" for="rcDatabase">目标数据库 / 实例</label><input id="rcDatabase" class="form-control" placeholder="留空表示恢复到源库"><div class="form-text">请核对目标库名，原位恢复可能覆盖现有数据。</div>
-          <div id="rcPitrFields" class="d-none"><label class="form-label" for="rcTargetTime">目标时间（PITR）</label><input id="rcTargetTime" class="form-control" placeholder="YYYY-MM-DD HH:MM:SS"><div class="form-text">留空恢复到最新；时间点须在备份日志覆盖范围内。</div></div>
+          <label class="stx-label" for="rcDbMode">恢复位置</label><select class="stx-select" id="rcDbMode"><option value="same">源数据库实例</option><option value="remote">其他主机</option></select>
+          <label class="stx-label" for="rcDatabase">目标数据库 / 实例</label><input id="rcDatabase" class="stx-input" placeholder="留空表示恢复到源库"><div class="stx-hint">请核对目标库名，原位恢复可能覆盖现有数据。</div>
+          <div id="rcPitrFields" class="d-none"><label class="stx-label" for="rcTargetTime">目标时间（PITR）</label><input id="rcTargetTime" class="stx-input" placeholder="YYYY-MM-DD HH:MM:SS"><div class="stx-hint">留空恢复到最新；时间点须在备份日志覆盖范围内。</div></div>
           <div id="rcWalFields" class="d-none">
-            <label class="form-check mt-2"><input id="rcLogsOnly" type="checkbox" class="form-check-input"><span class="form-check-label">仅还原日志文件（只下载 WAL/归档，不应用）</span></label>
-            <input id="rcWalTargetDir" class="form-control font-monospace mt-2" placeholder="目标机日志目录（留空放暂存目录）">
-            <div class="form-text">不启动实例、不做 recovery，交给 DBA 手工接续。</div>
+            <label class="stx-check mt-2"><input id="rcLogsOnly" type="checkbox">仅还原日志文件（只下载 WAL/归档，不应用）</label>
+            <input id="rcWalTargetDir" class="stx-input font-monospace mt-2" placeholder="目标机日志目录（留空放暂存目录）">
+            <div class="stx-hint">不启动实例、不做 recovery，交给 DBA 手工接续。</div>
           </div>
         </div>
         <div id="rcFileFields" class="rc-field-group d-none">
-          <label class="form-label" for="rcFileMode">恢复位置</label><select class="form-select" id="rcFileMode"><option value="local">平台本机</option><option value="remote">其他主机</option></select>
-          <label class="form-label" for="rcDirectory">目标恢复目录</label><input id="rcDirectory" class="form-control font-monospace" placeholder="/data/restore"><div class="form-text">建议使用独立目录，避免与现有文件混用。</div>
-          <label class="form-label mt-2" for="rcOnlyPaths" data-i18n="仅恢复指定路径（可选）">仅恢复指定路径（可选）</label>
-          <textarea id="rcOnlyPaths" class="form-control font-monospace" rows="2"
+          <label class="stx-label" for="rcFileMode">恢复位置</label><select class="stx-select" id="rcFileMode"><option value="local">平台本机</option><option value="remote">其他主机</option></select>
+          <label class="stx-label" for="rcDirectory">目标恢复目录</label><input id="rcDirectory" class="stx-input font-monospace" placeholder="/data/restore"><div class="stx-hint">建议使用独立目录，避免与现有文件混用。</div>
+          <label class="stx-label mt-2" for="rcOnlyPaths" data-i18n="仅恢复指定路径（可选）">仅恢复指定路径（可选）</label>
+          <textarea id="rcOnlyPaths" class="stx-textarea font-monospace" rows="2"
                     placeholder="dir/subdir&#10;dir/*/subdir&#10;dir/a/b/file.txt"></textarea>
-          <div class="form-text" data-i18n="留空表示整份恢复；填写后只恢复命中的条目，并保留原多级目录层级（不会拍平到目标根）。">留空表示整份恢复；填写后只恢复命中的条目，并保留原多级目录层级（不会拍平到目标根）。</div>
+          <div class="stx-hint" data-i18n="留空表示整份恢复；填写后只恢复命中的条目，并保留原多级目录层级（不会拍平到目标根）。">留空表示整份恢复；填写后只恢复命中的条目，并保留原多级目录层级（不会拍平到目标根）。</div>
         </div>
         <div id="rcHostFields" class="rc-field-group d-none">
-          <label class="form-label" for="rcHost">目标主机</label><select id="rcHost" class="form-select"><option value="">直接输入主机信息</option></select>
+          <label class="stx-label" for="rcHost">目标主机</label><select id="rcHost" class="stx-select"><option value="">直接输入主机信息</option></select>
           <div id="rcDirectHost" class="rc-host-grid">
-            <input id="rcHostAddress" class="form-control" aria-label="主机地址" placeholder="IP / 主机名">
-            <input id="rcHostPort" type="number" min="1" max="65535" value="22" class="form-control" aria-label="SSH 端口">
-            <input id="rcHostUser" class="form-control" aria-label="SSH 用户" placeholder="SSH 用户">
-            <input id="rcHostPassword" type="password" class="form-control" aria-label="SSH 密码" placeholder="SSH 密码" autocomplete="off">
+            <input id="rcHostAddress" class="stx-input" aria-label="主机地址" placeholder="IP / 主机名">
+            <input id="rcHostPort" type="number" min="1" max="65535" value="22" class="stx-input" aria-label="SSH 端口">
+            <input id="rcHostUser" class="stx-input" aria-label="SSH 用户" placeholder="SSH 用户">
+            <input id="rcHostPassword" type="password" class="stx-input" aria-label="SSH 密码" placeholder="SSH 密码" autocomplete="off">
           </div>
         </div>
         <div id="rcObjectFields" class="rc-field-group d-none">
-          <label class="form-label" for="rcObjectConnection">目标存储连接</label><select id="rcObjectConnection" class="form-select"><option value="">使用备份任务的连接</option></select>
-          <label class="form-label" for="rcBucket">目标桶</label><input id="rcBucket" class="form-control font-monospace" placeholder="输入目标桶名称">
-          <label class="form-label" for="rcPrefix">目标前缀</label><input id="rcPrefix" class="form-control font-monospace" placeholder="例如 restored/"><div class="form-text">留空保留原始对象路径；可用独立前缀进行恢复演练。</div>
-          <label class="form-label" for="rcOverwrite">已有对象处理</label><select id="rcOverwrite" class="form-select"><option value="never">保留目标已存在的对象</option><option value="if_newer">按对象时间与内容判断</option><option value="always">覆盖目标已存在的对象</option></select>
+          <label class="stx-label" for="rcObjectConnection">目标存储连接</label><select id="rcObjectConnection" class="stx-select"><option value="">使用备份任务的连接</option></select>
+          <label class="stx-label" for="rcBucket">目标桶</label><input id="rcBucket" class="stx-input font-monospace" placeholder="输入目标桶名称">
+          <label class="stx-label" for="rcPrefix">目标前缀</label><input id="rcPrefix" class="stx-input font-monospace" placeholder="例如 restored/"><div class="stx-hint">留空保留原始对象路径；可用独立前缀进行恢复演练。</div>
+          <label class="stx-label" for="rcOverwrite">已有对象处理</label><select id="rcOverwrite" class="stx-select"><option value="never">保留目标已存在的对象</option><option value="if_newer">按对象时间与内容判断</option><option value="always">覆盖目标已存在的对象</option></select>
           <details class="rc-advanced"><summary>对象范围与高级选项</summary>
-            <label class="form-label" for="rcKeys">仅恢复指定对象</label><textarea id="rcKeys" class="form-control font-monospace" rows="3" placeholder="留空恢复全部对象；每行一个对象 key"></textarea>
-            <label class="form-check mt-3"><input id="rcCreateBucket" type="checkbox" class="form-check-input"><span class="form-check-label">目标桶不存在时尝试创建</span></label>
-            <label class="form-check mt-2"><input id="rcApplyDeleted" type="checkbox" class="form-check-input"><span class="form-check-label">同时回放备份中的删除标记</span></label>
+            <label class="stx-label" for="rcKeys">仅恢复指定对象</label><textarea id="rcKeys" class="stx-textarea font-monospace" rows="3" placeholder="留空恢复全部对象；每行一个对象 key"></textarea>
+            <label class="stx-check mt-3"><input id="rcCreateBucket" type="checkbox">目标桶不存在时尝试创建</label>
+            <label class="stx-check mt-2"><input id="rcApplyDeleted" type="checkbox">同时回放备份中的删除标记</label>
           </details>
         </div>
         <div id="rcVmFields" class="rc-field-group d-none">
-          <label class="form-label" for="rcVmMode">恢复方式</label><select id="rcVmMode" class="form-select"><option value="clone">恢复为新虚拟机</option><option value="restore">还原原虚拟机</option></select>
-          <div id="rcVmCloneFields"><label class="form-label" for="rcVmName">新虚拟机名称</label><input id="rcVmName" class="form-control" placeholder="例如 recovery-app-01">
-            <label class="form-label" for="rcVmNode">目标节点</label><input id="rcVmNode" class="form-control" placeholder="留空使用原节点">
-            <label class="form-label" for="rcVmNetwork">网络名称 / 端口组</label><input id="rcVmNetwork" class="form-control" placeholder="按虚拟化平台填写">
-            <label class="form-check mt-3"><input id="rcVmIsolate" type="checkbox" checked class="form-check-input"><span class="form-check-label">隔离网络，避免影响生产虚拟机</span></label>
-            <label class="form-check mt-2"><input id="rcVmStart" type="checkbox" class="form-check-input"><span class="form-check-label">恢复完成后启动</span></label>
-          </div><div class="form-text" id="rcVmCapability">正在读取平台能力…</div>
+          <label class="stx-label" for="rcVmMode">恢复方式</label><select id="rcVmMode" class="stx-select"><option value="clone">恢复为新虚拟机</option><option value="restore">还原原虚拟机</option></select>
+          <div id="rcVmCloneFields"><label class="stx-label" for="rcVmName">新虚拟机名称</label><input id="rcVmName" class="stx-input" placeholder="例如 recovery-app-01">
+            <label class="stx-label" for="rcVmNode">目标节点</label><input id="rcVmNode" class="stx-input" placeholder="留空使用原节点">
+            <label class="stx-label" for="rcVmNetwork">网络名称 / 端口组</label><input id="rcVmNetwork" class="stx-input" placeholder="按虚拟化平台填写">
+            <label class="stx-check mt-3"><input id="rcVmIsolate" type="checkbox" checked>隔离网络，避免影响生产虚拟机</label>
+            <label class="stx-check mt-2"><input id="rcVmStart" type="checkbox">恢复完成后启动</label>
+          </div><div class="stx-hint" id="rcVmCapability">正在读取平台能力…</div>
         </div>
-        <div class="rc-execute"><button id="rcPrecheck" type="button" class="btn btn-outline-secondary">恢复预检</button><button id="rcSubmit" type="submit" class="btn btn-primary"><i class="bi bi-arrow-counterclockwise"></i> 确认恢复方案</button></div>
+        <div class="rc-execute"><button id="rcPrecheck" type="button" class="stx-btn stx-btn--outline">恢复预检</button><button id="rcSubmit" type="submit" class="stx-btn"><i class="bi bi-arrow-counterclockwise"></i> 确认恢复方案</button></div>
         <p class="rc-muted rc-execute-note">执行前将展示恢复点、目标和覆盖范围，请核对后确认。</p>
       </form>
     </section>
   </div>
   <div id="rcResult" class="rc-result d-none" role="status"></div>
-  <section class="rc-card rc-history"><div class="rc-section-head"><div><i class="bi bi-clock-history"></i><h2>最近恢复作业</h2></div><button id="rcHistoryRefresh" class="btn btn-sm btn-light" title="刷新"><i class="bi bi-arrow-clockwise"></i></button></div>
-    <div class="table-responsive"><table class="table align-middle mb-0"><thead><tr><th>恢复对象</th><th>类型</th><th>目标位置</th><th>开始时间</th><th>状态</th><th>执行结果</th></tr></thead><tbody id="rcHistoryRows"></tbody></table></div>
+  <section class="rc-card rc-history"><div class="rc-section-head"><div><i class="bi bi-clock-history"></i><h2>最近恢复作业</h2></div><button id="rcHistoryRefresh" class="stx-btn stx-btn--sm stx-btn--secondary" title="刷新"><i class="bi bi-arrow-clockwise"></i></button></div>
+    <div class="table-responsive"><table class="stx-table align-middle mb-0"><thead><tr><th>恢复对象</th><th>类型</th><th>目标位置</th><th>开始时间</th><th>状态</th><th>执行结果</th></tr></thead><tbody id="rcHistoryRows"></tbody></table></div>
   </section>
 </div>
-<div class="modal fade" id="rcConfirm" tabindex="-1" aria-labelledby="rcConfirmTitle">
-  <div class="modal-dialog modal-dialog-centered"><div class="modal-content"><div class="modal-header"><h5 class="modal-title" id="rcConfirmTitle">核对恢复方案</h5><button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button></div><div class="modal-body" id="rcConfirmBody"></div><div class="modal-footer"><button class="btn btn-outline-secondary" data-bs-dismiss="modal">返回修改</button><button class="btn btn-primary" id="rcConfirmGo">开始恢复</button></div></div></div>
-</div>
+<dialog class="stx-modal" id="rcConfirm" aria-labelledby="rcConfirmTitle">
+  <div class="stx-modal-head"><h5 class="stx-modal-title" id="rcConfirmTitle">核对恢复方案</h5><button type="button" class="stx-modal-x" aria-label="关闭" data-close><i class="bi bi-x-lg"></i></button></div><div class="stx-modal-body" id="rcConfirmBody"></div><footer class="stx-modal-foot"><button class="stx-btn stx-btn--outline" data-close>返回修改</button><button class="stx-btn" id="rcConfirmGo">开始恢复</button></footer>
+</dialog>
 {% endblock %}
-{% block scripts %}<script src="/static/js/restore-center.js?v=2026112915"></script>{% endblock %}
+{% block scripts %}<script src="/static/js/restore-center.js?v=2026120451"></script>{% endblock %}

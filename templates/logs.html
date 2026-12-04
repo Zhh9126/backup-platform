@@ -49,14 +49,14 @@
     <div class="page-sub">失败可定位：系统日志 + 每次操作的独立详细日志 + 平台运行日志，一键导出诊断包</div>
   </div>
   <div class="toolbar-actions">
-    <button class="btn btn-outline-primary" id="btn-export"
+    <button class="stx-btn stx-btn--outline" id="btn-export"
             title="打包环境+日志+失败记录为 zip，离线可外发">
       <i class="bi bi-download"></i> 导出诊断包
     </button>
-    <button class="btn btn-light" id="btn-refresh" title="手动刷新">
+    <button class="stx-btn stx-btn--secondary" id="btn-refresh" title="手动刷新">
       <i class="bi bi-arrow-clockwise"></i> 刷新
     </button>
-    <label class="btn btn-light mb-0" title="自动刷新（系统日志）">
+    <label class="stx-btn stx-btn--secondary mb-0" title="自动刷新（系统日志）">
       <input type="checkbox" id="auto-refresh" checked
              style="margin-right:6px;vertical-align:middle;"> 自动刷新
     </label>
@@ -93,8 +93,8 @@
     <div class="page-card">
       <div class="d-flex align-items-center flex-wrap" style="gap:12px;">
         <div class="d-flex align-items-center" style="gap:6px;">
-          <label class="form-label mb-0">级别</label>
-          <select id="filter-level" class="form-select form-select-sm" style="width:120px;">
+          <label class="stx-label mb-0">级别</label>
+          <select id="filter-level" class="stx-select stx-select--sm" style="width:120px;">
             <option value="">全部</option>
             <option value="INFO">INFO</option>
             <option value="WARN">WARN</option>
@@ -103,36 +103,36 @@
           </select>
         </div>
         <div class="d-flex align-items-center" style="gap:6px;">
-          <label class="form-label mb-0">来源</label>
-          <select id="filter-source" class="form-select form-select-sm" style="width:160px;">
+          <label class="stx-label mb-0">来源</label>
+          <select id="filter-source" class="stx-select stx-select--sm" style="width:160px;">
             <option value="">全部</option>
           </select>
         </div>
         <div class="d-flex align-items-center" style="gap:6px;">
-          <label class="form-label mb-0">关键字</label>
-          <input id="filter-q" class="form-control form-control-sm" placeholder="消息/详情/日志路径"
+          <label class="stx-label mb-0">关键字</label>
+          <input id="filter-q" class="stx-input stx-input--sm" placeholder="消息/详情/日志路径"
                  style="width:220px;">
         </div>
         <div class="d-flex align-items-center" style="gap:6px;">
-          <label class="form-label mb-0">任务ID</label>
-          <input id="filter-task-id" class="form-control form-control-sm" placeholder="可空"
+          <label class="stx-label mb-0">任务ID</label>
+          <input id="filter-task-id" class="stx-input stx-input--sm" placeholder="可空"
                  style="width:90px;">
         </div>
         <div class="d-flex align-items-center" style="gap:6px;">
-          <label class="form-label mb-0">记录ID</label>
-          <input id="filter-record-id" class="form-control form-control-sm" placeholder="可空"
+          <label class="stx-label mb-0">记录ID</label>
+          <input id="filter-record-id" class="stx-input stx-input--sm" placeholder="可空"
                  style="width:90px;">
         </div>
         <div class="d-flex align-items-center" style="gap:6px;">
-          <label class="form-label mb-0">条数</label>
-          <select id="filter-limit" class="form-select form-select-sm" style="width:100px;">
+          <label class="stx-label mb-0">条数</label>
+          <select id="filter-limit" class="stx-select stx-select--sm" style="width:100px;">
             <option value="100">100</option>
             <option value="200" selected>200</option>
             <option value="500">500</option>
             <option value="1000">1000</option>
           </select>
         </div>
-        <button class="btn btn-sm btn-light" id="btn-reset">重置</button>
+        <button class="stx-btn stx-btn--sm stx-btn--secondary" id="btn-reset">重置</button>
         <div class="ms-auto text-muted small">
           共 <span id="log-count">0</span> 条
           <span class="mx-2">|</span>
@@ -142,7 +142,7 @@
     </div>
     <div class="page-card">
       <div class="table-responsive">
-        <table class="table table-hover align-middle">
+        <table class="stx-table align-middle">
           <thead>
             <tr>
               <th style="width:170px;">时间</th>
@@ -165,8 +165,8 @@
     <div class="page-card">
       <div class="d-flex align-items-center flex-wrap" style="gap:12px;">
         <div class="d-flex align-items-center" style="gap:6px;">
-          <label class="form-label mb-0">类型</label>
-          <select id="op-kind" class="form-select form-select-sm" style="width:140px;">
+          <label class="stx-label mb-0">类型</label>
+          <select id="op-kind" class="stx-select stx-select--sm" style="width:140px;">
             <option value="">全部</option>
             <option value="backup">备份</option>
             <option value="restore">恢复</option>
@@ -174,23 +174,23 @@
           </select>
         </div>
         <div class="d-flex align-items-center" style="gap:6px;">
-          <label class="form-label mb-0">关键字</label>
-          <input id="op-q" class="form-control form-control-sm" placeholder="文件名包含"
+          <label class="stx-label mb-0">关键字</label>
+          <input id="op-q" class="stx-input stx-input--sm" placeholder="文件名包含"
                  style="width:220px;">
         </div>
         <div class="d-flex align-items-center" style="gap:6px;">
-          <label class="form-label mb-0">条数</label>
-          <select id="op-limit" class="form-select form-select-sm" style="width:100px;">
+          <label class="stx-label mb-0">条数</label>
+          <select id="op-limit" class="stx-select stx-select--sm" style="width:100px;">
             <option value="50">50</option>
             <option value="100" selected>100</option>
             <option value="200">200</option>
             <option value="500">500</option>
           </select>
         </div>
-        <button class="btn btn-sm btn-light" id="op-btn-refresh">
+        <button class="stx-btn stx-btn--sm stx-btn--secondary" id="op-btn-refresh">
           <i class="bi bi-arrow-clockwise"></i> 刷新
         </button>
-        <button class="btn btn-sm btn-outline-danger" id="op-btn-purge" title="清理过期操作日志">
+        <button class="stx-btn stx-btn--sm stx-btn--danger-outline" id="op-btn-purge" title="清理过期操作日志">
           <i class="bi bi-trash3"></i> 清理过期
         </button>
         <div class="ms-auto text-muted small">
@@ -202,7 +202,7 @@
     </div>
     <div class="page-card">
       <div class="table-responsive">
-        <table class="table table-hover align-middle">
+        <table class="stx-table align-middle">
           <thead>
             <tr>
               <th style="width:170px;">时间</th>
@@ -224,7 +224,7 @@
   <div class="tab-pane fade" id="tab-files">
     <div class="page-card">
       <div class="d-flex align-items-center flex-wrap" style="gap:12px;">
-        <button class="btn btn-sm btn-light" id="files-btn-refresh">
+        <button class="stx-btn stx-btn--sm stx-btn--secondary" id="files-btn-refresh">
           <i class="bi bi-arrow-clockwise"></i> 刷新
         </button>
         <span class="text-muted small">目录 <code id="files-dir">—</code></span>
@@ -233,7 +233,7 @@
     </div>
     <div class="page-card">
       <div class="table-responsive">
-        <table class="table table-hover align-middle">
+        <table class="stx-table align-middle">
           <thead>
             <tr>
               <th>文件</th>
@@ -252,31 +252,31 @@
 </div>
 
 <!-- 日志查看器（Bootstrap modal） -->
-<div class="modal fade" id="logViewer" tabindex="-1">
-  <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h5 class="modal-title" id="logViewerTitle">日志</h5>
-        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+<dialog class="stx-modal stx-modal--xl" id="logViewer">
+  
+    
+      <div class="stx-modal-head">
+        <h5 class="stx-modal-title" id="logViewerTitle">日志</h5>
+        <button type="button" class="stx-modal-x" data-close aria-label="关闭"><i class="bi bi-x-lg"></i></button>
       </div>
-      <div class="modal-body p-0">
+      <div class="stx-modal-body p-0">
         <div class="d-flex justify-content-between align-items-center px-3 py-2 small text-muted"
              style="border-bottom:1px solid #e9ecef;">
           <span id="logViewerMeta">—</span>
           <span>
-            <button type="button" class="btn btn-sm btn-outline-secondary" id="logViewerCopy">
+            <button type="button" class="stx-btn stx-btn--sm stx-btn--outline" id="logViewerCopy">
               <i class="bi bi-clipboard"></i> 复制
             </button>
-            <button type="button" class="btn btn-sm btn-outline-secondary" id="logViewerDownload">
+            <button type="button" class="stx-btn stx-btn--sm stx-btn--outline" id="logViewerDownload">
               <i class="bi bi-download"></i> 下载
             </button>
           </span>
         </div>
         <pre class="viewer-body m-0" id="logViewerBody">加载中…</pre>
       </div>
-    </div>
-  </div>
-</div>
+    
+  
+</dialog>
 {% endblock %}
 
 {% block scripts %}
@@ -297,8 +297,8 @@
       $("loc-dir").textContent = r.log_dir || "—";
       $("loc-source").textContent = r.log_dir_source || "—";
       $("loc-writable").innerHTML = r.writable
-        ? '<span class="badge bg-success">可写</span>'
-        : '<span class="badge bg-danger">不可写（已降级）</span>';
+        ? '<span class="stx-badge stx-badge--success-outline">可写</span>'
+        : '<span class="stx-badge stx-badge--outline">不可写（已降级）</span>';
       $("loc-platform").textContent = r.platform_log || "—";
       $("loc-error").textContent = r.error_log || "—";
       $("loc-crash").textContent = r.crash_log || "—";
@@ -339,13 +339,13 @@
       }
       const ops = [];
       if (r.detail) {
-        ops.push(`<button class="btn btn-sm btn-link p-0 me-2" data-act="detail" data-detail="${encodeURIComponent(r.detail)}">详情</button>`);
+        ops.push(`<button class="stx-btn stx-btn--sm stx-btn--link p-0 me-2" data-act="detail" data-detail="${encodeURIComponent(r.detail)}">详情</button>`);
       }
       if (r.record_id) {
-        ops.push(`<button class="btn btn-sm btn-link p-0 me-2" data-act="record" data-rec="${r.record_id}">关联记录</button>`);
+        ops.push(`<button class="stx-btn stx-btn--sm stx-btn--link p-0 me-2" data-act="record" data-rec="${r.record_id}">关联记录</button>`);
       }
       if (r.log_path) {
-        ops.push(`<button class="btn btn-sm btn-link p-0 me-2" data-act="logpath" data-path="${escape(r.log_path)}">详细日志</button>`);
+        ops.push(`<button class="stx-btn stx-btn--sm stx-btn--link p-0 me-2" data-act="logpath" data-path="${escape(r.log_path)}">详细日志</button>`);
       }
       return `<tr class="log-row">
         <td class="log-time">${ts}</td>
@@ -452,11 +452,11 @@
         <td><span style="font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:12px;">${name}</span></td>
         <td>${size}</td>
         <td>
-          <button class="btn btn-sm btn-outline-primary" data-op-view
+          <button class="stx-btn stx-btn--sm stx-btn--outline" data-op-view
                   data-name="${escape(r.name)}" data-day="${escape(r.day)}">
             <i class="bi bi-eye"></i> 查看
           </button>
-          <button class="btn btn-sm btn-outline-secondary" data-op-dl
+          <button class="stx-btn stx-btn--sm stx-btn--outline" data-op-dl
                   data-name="${escape(r.name)}" data-day="${escape(r.day)}">
             <i class="bi bi-download"></i> 下载
           </button>
@@ -579,20 +579,20 @@
         return;
       }
       filesTbody.innerHTML = files.map((f) => {
-        const tag = f.is_error ? '<span class="badge bg-danger ms-2">ERROR</span>'
-                    : f.is_crash ? '<span class="badge bg-warning ms-2">CRASH</span>' : "";
+        const tag = f.is_error ? '<span class="stx-badge stx-badge--outline ms-2">ERROR</span>'
+                    : f.is_crash ? '<span class="stx-badge stx-badge--outline ms-2">CRASH</span>' : "";
         return `<tr>
           <td><code>${escape(f.name)}</code>${tag}</td>
           <td>${escape(f.size_human)}</td>
           <td class="log-time">${escape(f.mtime)}</td>
           <td>
-            <button class="btn btn-sm btn-outline-primary" data-file-view data-name="${escape(f.name)}" data-tail="500">
+            <button class="stx-btn stx-btn--sm stx-btn--outline" data-file-view data-name="${escape(f.name)}" data-tail="500">
               <i class="bi bi-eye"></i> 最近 500 行
             </button>
-            <button class="btn btn-sm btn-outline-secondary" data-file-view data-name="${escape(f.name)}" data-tail="2000">
+            <button class="stx-btn stx-btn--sm stx-btn--outline" data-file-view data-name="${escape(f.name)}" data-tail="2000">
               最近 2000 行
             </button>
-            <button class="btn btn-sm btn-outline-secondary" data-file-dl data-name="${escape(f.name)}">
+            <button class="stx-btn stx-btn--sm stx-btn--outline" data-file-dl data-name="${escape(f.name)}">
               <i class="bi bi-download"></i> 下载
             </button>
           </td>
@@ -644,10 +644,8 @@
     $("logViewerMeta").textContent = meta || "";
     $("logViewerBody").textContent = viewerContent;
     const el = document.getElementById("logViewer");
-    const m = window.bootstrap && window.bootstrap.Modal
-      ? window.bootstrap.Modal.getOrCreateInstance(el)
-      : null;
-    if (m) m.show(); else el.classList.add("show");
+    const m = window.STX ? window.STX.modal(el) : null;
+    if (m) m.show(); else el.setAttribute("open", "");
   }
   $("logViewerCopy").addEventListener("click", async () => {
     try {

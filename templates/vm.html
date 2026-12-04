@@ -5,16 +5,15 @@
     <div class="page-title">虚拟机备份</div>
     <div class="page-sub">整机级CEP：恢复点（PITR）· 永久增量 · 合成全量 · 原位还原 · 克隆为新 VM · 自动恢复验证</div>
   </div>
-  <button class="btn btn-primary" id="newHvBtn"><i class="bi bi-hdd-rack"></i> 纳管虚拟化平台</button>
-  <button class="btn btn-outline-secondary btn-sm" onclick="vmLoadAll()" title="刷新"><i class="bi bi-arrow-clockwise"></i> 刷新</button>
+  <button class="stx-btn" id="newHvBtn"><i class="bi bi-hdd-rack"></i> 纳管虚拟化平台</button>
+  <button class="stx-btn stx-btn--outline stx-btn--sm" onclick="vmLoadAll()" title="刷新"><i class="bi bi-arrow-clockwise"></i> 刷新</button>
 </div>
 
 <ul class="nav nav-tabs mb-3" id="vmTabs">
   <li class="nav-item"><a class="nav-link {% if not evidence_default %}active{% endif %}" href="#tab-hv" data-bs-toggle="tab">虚拟化平台</a></li>
   <li class="nav-item"><a class="nav-link" href="#tab-protected" data-bs-toggle="tab">受保护虚拟机</a></li>
-  <li class="nav-item"><a class="nav-link" href="#tab-rp" data-bs-toggle="tab">恢复点</a></li>
   <li class="nav-item"><a class="nav-link" href="#tab-jobs" data-bs-toggle="tab">作业 / 验证</a></li>
-  <li class="nav-item"><a class="nav-link {% if evidence_default %}active{% endif %}" href="#tab-tests" data-bs-toggle="tab">测试记录 <span class="badge bg-secondary">{{ test_count }}</span></a></li>
+  <li class="nav-item"><a class="nav-link {% if evidence_default %}active{% endif %}" href="#tab-tests" data-bs-toggle="tab">测试记录 <span class="stx-badge stx-badge--outline">{{ test_count }}</span></a></li>
 </ul>
 
 <div class="tab-content">
@@ -25,7 +24,7 @@
   <div class="tab-pane fade {% if not evidence_default %}show active{% endif %}" id="tab-hv">
     <div class="page-card">
       <div class="table-responsive">
-        <table class="table table-hover align-middle mb-0">
+        <table class="stx-table align-middle mb-0">
           <thead><tr>
             <th>#</th><th>名称</th><th>类型</th><th>连接地址</th><th>版本</th>
             <th>状态</th><th>最近检查</th><th class="text-end">操作</th>
@@ -40,7 +39,7 @@
   <div class="tab-pane fade" id="tab-protected">
     <div class="page-card">
       <div class="table-responsive">
-        <table class="table table-hover align-middle mb-0">
+        <table class="stx-table align-middle mb-0">
           <thead><tr>
             <th>#</th><th>虚拟机</th><th>平台</th><th>电源</th><th>磁盘/容量</th>
             <th>频率</th><th>一致性</th><th>恢复点</th><th>最近恢复点</th><th>状态</th>
@@ -52,39 +51,29 @@
     </div>
   </div>
 
-  <!-- ③ 恢复点（时间轴） -->
+  <!-- ③ 恢复点（时间轴）已统一到「备份记录」一级菜单（2026-12-04 用户要求） -->
   <div class="tab-pane fade" id="tab-rp">
-    <div class="toolbar mb-2">
-      <select class="form-select form-select-sm" id="rpVmFilter" style="max-width:260px">
-        <option value="">全部虚拟机</option>
-      </select>
-      <button class="btn btn-sm btn-outline-primary" onclick="vmLoadRps()">
-        <i class="bi bi-arrow-clockwise"></i> 刷新</button>
-    </div>
-    <div class="page-card">
-      <div class="table-responsive">
-        <table class="table table-hover align-middle mb-0">
-          <thead><tr>
-            <th>#</th><th>虚拟机</th><th>恢复点时刻(PIT)</th><th>类型</th><th>一致性</th>
-            <th>大小</th><th>校验值</th><th>验证</th><th class="text-end">操作</th>
-          </tr></thead>
-          <tbody id="rpTable"></tbody>
-        </table>
+    <div class="page-card p-3 d-flex flex-wrap justify-content-between align-items-center gap-2">
+      <div>
+        <h6 class="mb-1">恢复点已统一到「备份记录」页</h6>
+        <div class="stx-hint">虚拟机的全部恢复点（含时刻/一致性/校验/大小）都在「备份记录」页按类型「虚机平台」查看；在记录行点「恢复」可进入统一恢复中心做原位还原、克隆为新虚机或隔离网络验证。</div>
       </div>
+      <a class="stx-btn stx-btn--sm" href="/records?type=vm" title="查看虚机平台的全部恢复点">
+        <i class="bi bi-box-arrow-up-right"></i> 去备份记录查看</a>
     </div>
   </div>
 
   <!-- ④ 作业 / 自动恢复验证 -->
   <div class="tab-pane fade" id="tab-jobs">
     <div class="toolbar mb-2">
-      <button class="btn btn-sm btn-outline-secondary" onclick="vmLoadJobs()">
+      <button class="stx-btn stx-btn--sm stx-btn--outline" onclick="vmLoadJobs()">
         <i class="bi bi-arrow-clockwise"></i> 刷新</button>
-      <button class="btn btn-sm btn-outline-danger" onclick="vmReap()">
+      <button class="stx-btn stx-btn--sm stx-btn--danger-outline" onclick="vmReap()">
         <i class="bi bi-trash3"></i> 回收到期克隆</button>
     </div>
     <div class="page-card">
       <div class="table-responsive">
-        <table class="table table-hover align-middle mb-0">
+        <table class="stx-table align-middle mb-0">
           <thead><tr>
             <th>#</th><th>虚拟机</th><th>模式</th><th>目标</th><th>状态</th>
             <th>隔离网络</th><th>TTL</th><th>说明</th><th class="text-end">操作</th>
@@ -97,99 +86,99 @@
 </div>
 
 <!-- 纳管虚拟化平台 -->
-<div class="modal fade" id="hvModal" tabindex="-1">
-  <div class="modal-dialog modal-lg">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h5 class="modal-title">纳管虚拟化平台</h5>
-        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+<dialog class="stx-modal stx-modal--lg" id="hvModal">
+  
+    
+      <div class="stx-modal-head">
+        <h5 class="stx-modal-title">纳管虚拟化平台</h5>
+        <button type="button" class="stx-modal-x" data-close aria-label="关闭"><i class="bi bi-x-lg"></i></button>
       </div>
-      <div class="modal-body">
+      <div class="stx-modal-body">
         <div class="row g-3">
           <div class="col-md-6">
-            <label class="form-label">名称 *</label>
-            <input class="form-control" id="hv_name" placeholder="如 PVE-生产集群">
+            <label class="stx-label">名称 *</label>
+            <input class="stx-input" id="hv_name" placeholder="如 PVE-生产集群">
           </div>
           <div class="col-md-6">
-            <label class="form-label">平台类型 *</label>
-            <select class="form-select" id="hv_provider"></select>
+            <label class="stx-label">平台类型 *</label>
+            <select class="stx-select" id="hv_provider"></select>
           </div>
           <div class="col-md-12">
-            <label class="form-label">连接地址 *</label>
-            <input class="form-control" id="hv_endpoint"
+            <label class="stx-label">连接地址 *</label>
+            <input class="stx-input" id="hv_endpoint"
                    placeholder="PVE: https://10.0.0.5:8006 | KVM: root@10.0.0.6 | ESXi: 10.0.0.7 | Hyper-V: 10.0.0.8">
-            <div class="form-text" id="hv_provider_hint"></div>
+            <div class="stx-hint" id="hv_provider_hint"></div>
           </div>
           <div class="col-md-12">
-            <label class="form-label">已纳管 SSH 主机（可选）</label>
-            <select class="form-select" id="hv_ssh_host"><option value="">手工填写连接地址</option></select>
-            <div class="form-text">选择后会自动带入远程 IP、SSH 用户和密码；PVE 默认生成 https://IP:8006，其他平台按 SSH 主机连接。</div>
+            <label class="stx-label">已纳管 SSH 主机（可选）</label>
+            <select class="stx-select" id="hv_ssh_host"><option value="">手工填写连接地址</option></select>
+            <div class="stx-hint">选择后会自动带入远程 IP、SSH 用户和密码；PVE 默认生成 https://IP:8006，其他平台按 SSH 主机连接。</div>
           </div>
           <div class="col-md-6">
-            <label class="form-label">用户名 / Token ID</label>
-            <input class="form-control" id="hv_username" placeholder="root 或 root@pam!token">
+            <label class="stx-label">用户名 / Token ID</label>
+            <input class="stx-input" id="hv_username" placeholder="root 或 root@pam!token">
           </div>
           <div class="col-md-6">
-            <label class="form-label">密码 / Token Secret</label>
-            <input class="form-control" type="password" id="hv_password">
+            <label class="stx-label">密码 / Token Secret</label>
+            <input class="stx-input" type="password" id="hv_password">
           </div>
           <div class="col-md-6">
-            <label class="form-label">校验 SSL 证书</label>
-            <select class="form-select" id="hv_ssl">
+            <label class="stx-label">校验 SSL 证书</label>
+            <select class="stx-select" id="hv_ssl">
               <option value="0">不校验（自签名证书）</option>
               <option value="1">校验</option>
             </select>
           </div>
           <div class="col-md-6">
-            <label class="form-label">隔离网络 / 端口组</label>
-            <input class="form-control" id="hv_iso" placeholder="vmbr_iso / vSwitch-iso">
+            <label class="stx-label">隔离网络 / 端口组</label>
+            <input class="stx-input" id="hv_iso" placeholder="vmbr_iso / vSwitch-iso">
           </div>
           <div class="col-md-6">
-            <label class="form-label">备份暂存目录（数据源侧）</label>
-            <input class="form-control" id="hv_work" placeholder="/var/tmp/vmbk 或 C:\vmbk">
+            <label class="stx-label">备份暂存目录（数据源侧）</label>
+            <input class="stx-input" id="hv_work" placeholder="/var/tmp/vmbk 或 C:\vmbk">
           </div>
           <div class="col-md-6">
-            <label class="form-label">PVE 备份存储 / libvirt URI</label>
-            <input class="form-control" id="hv_storage"
+            <label class="stx-label">PVE 备份存储 / libvirt URI</label>
+            <input class="stx-input" id="hv_storage"
                    placeholder="PVE 填 PBS/本地存储名；KVM 可填 qemu+ssh://host/system">
           </div>
           <div class="col-md-6 d-none" id="hv_ws_box">
-            <label class="form-label">Workstation 虚拟机库目录</label>
-            <input class="form-control" id="hv_ws_lib"
+            <label class="stx-label">Workstation 虚拟机库目录</label>
+            <input class="stx-input" id="hv_ws_lib"
                    placeholder="D:\Users\xxx\Documents\Virtual Machines（多个用逗号分隔，留空自动扫描）">
           </div>
           <div class="col-md-6 d-none" id="hv_ws_box2">
-            <label class="form-label">vmrun.exe 路径（可选）</label>
-            <input class="form-control" id="hv_ws_vmrun"
+            <label class="stx-label">vmrun.exe 路径（可选）</label>
+            <input class="stx-input" id="hv_ws_vmrun"
                    placeholder="留空自动从注册表探测：D:\Program Files (x86)\VMware\VMware Workstation\vmrun.exe">
           </div>
         </div>
-        <div class="alert alert-info py-2 d-none" id="hv_ws_tip">
+        <div class="stx-alert stx-alert--info py-2 d-none" id="hv_ws_tip">
           VMware Workstation 说明：桌面级虚拟化，无 vCenter/CBT 接口。本平台通过
           <b>vmrun</b>（控制面）+ 安装目录自带 <b>7za</b>（数据面打包）实现
           <b>目录级全量备份</b>，被管主机无需安装任何 agent；一致性为
           <b>崩溃一致</b>（不含内存态），<b>不支持块级增量</b>（增量任务会如实回退全量）。
         </div>
       </div>
-      <div class="modal-footer">
-        <button class="btn btn-outline-secondary" id="hvTestBtn">测试连接</button>
-        <button class="btn btn-primary" id="hvSaveBtn">保存并纳管</button>
-      </div>
-    </div>
-  </div>
-</div>
+      <footer class="stx-modal-foot">
+        <button class="stx-btn stx-btn--outline" id="hvTestBtn">测试连接</button>
+        <button class="stx-btn" id="hvSaveBtn">保存并纳管</button>
+      </footer>
+    
+  
+</dialog>
 
 <!-- 资产发现 + 建立保护 -->
-<div class="modal fade" id="discoverModal" tabindex="-1">
-  <div class="modal-dialog modal-xl">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h5 class="modal-title">资产发现与保护</h5>
-        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+<dialog class="stx-modal stx-modal--xl" id="discoverModal">
+  
+    
+      <div class="stx-modal-head">
+        <h5 class="stx-modal-title">资产发现与保护</h5>
+        <button type="button" class="stx-modal-x" data-close aria-label="关闭"><i class="bi bi-x-lg"></i></button>
       </div>
-      <div class="modal-body">
-        <div class="alert alert-info py-2" id="discoverCaps"></div>
-        <table class="table table-sm align-middle">
+      <div class="stx-modal-body">
+        <div class="stx-alert stx-alert--info py-2" id="discoverCaps"></div>
+        <table class="stx-table stx-table--compact align-middle">
           <thead><tr>
             <th style="width:36px"></th><th>名称</th><th>标识</th><th>状态</th>
             <th>CPU/内存</th><th>磁盘</th><th>容量</th><th>不支持的盘</th>
@@ -198,102 +187,96 @@
         </table>
         <div class="row g-3 mt-2">
           <div class="col-md-3">
-            <label class="form-label">备份间隔（分钟）</label>
-            <input class="form-control" type="number" id="pr_interval" value="1440" min="5">
-            <div class="form-text">准 CDP 可设 5~60 分钟</div>
+            <label class="stx-label">备份间隔（分钟）</label>
+            <input class="stx-input" type="number" id="pr_interval" value="1440" min="5">
+            <div class="stx-hint">准 CDP 可设 5~60 分钟</div>
           </div>
           <div class="col-md-3">
-            <label class="form-label">一致性</label>
-            <select class="form-select" id="pr_consistency">
+            <label class="stx-label">一致性</label>
+            <select class="stx-select" id="pr_consistency">
               <option value="crash">崩溃一致</option>
               <option value="fs">文件系统一致（需 guest tools）</option>
               <option value="app">应用一致（VSS/静默脚本）</option>
             </select>
           </div>
           <div class="col-md-3">
-            <label class="form-label">RPO 目标（分钟）</label>
-            <input class="form-control" type="number" id="pr_rpo" value="1440" min="1">
+            <label class="stx-label">RPO 目标（分钟）</label>
+            <input class="stx-input" type="number" id="pr_rpo" value="1440" min="1">
           </div>
           <div class="col-md-3">
-            <label class="form-label">保留天数 / 个数</label>
+            <label class="stx-label">保留天数 / 个数</label>
             <div class="input-group">
-              <input class="form-control" type="number" id="pr_days" value="30">
-              <input class="form-control" type="number" id="pr_count" value="60">
+              <input class="stx-input" type="number" id="pr_days" value="30">
+              <input class="stx-input" type="number" id="pr_count" value="60">
             </div>
           </div>
         </div>
       </div>
-      <div class="modal-footer">
-        <button class="btn btn-primary" id="protectBtn">建立保护</button>
-      </div>
-    </div>
-  </div>
-</div>
+      <footer class="stx-modal-foot">
+        <button class="stx-btn" id="protectBtn">建立保护</button>
+      </footer>
+    
+  
+</dialog>
 
 <!-- 克隆为新 VM -->
-<div class="modal fade" id="cloneModal" tabindex="-1">
-  <div class="modal-dialog modal-lg">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h5 class="modal-title">克隆为新虚拟机</h5>
-        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+<dialog class="stx-modal stx-modal--lg" id="cloneModal">
+  
+    
+      <div class="stx-modal-head">
+        <h5 class="stx-modal-title">克隆为新虚拟机</h5>
+        <button type="button" class="stx-modal-x" data-close aria-label="关闭"><i class="bi bi-x-lg"></i></button>
       </div>
-      <div class="modal-body">
+      <div class="stx-modal-body">
         <input type="hidden" id="cl_rp_id">
         <div class="row g-3">
           <div class="col-md-6">
-            <label class="form-label">新 VM 名称</label>
-            <input class="form-control" id="cl_name" placeholder="留空自动生成">
+            <label class="stx-label">新 VM 名称</label>
+            <input class="stx-input" id="cl_name" placeholder="留空自动生成">
           </div>
           <div class="col-md-6">
-            <label class="form-label">目标宿主机 / 节点</label>
-            <input class="form-control" id="cl_node" placeholder="留空与源一致">
+            <label class="stx-label">目标宿主机 / 节点</label>
+            <input class="stx-input" id="cl_node" placeholder="留空与源一致">
           </div>
           <div class="col-md-6">
-            <label class="form-label">隔离网络</label>
-            <div class="form-check mt-2">
-              <input class="form-check-input" type="checkbox" id="cl_iso" checked>
-              <label class="form-check-label" for="cl_iso">接入隔离网络（推荐）</label>
-            </div>
+            <label class="stx-label">隔离网络</label>
+            <label class="stx-check mt-2" for="cl_iso"><input  type="checkbox" id="cl_iso" checked>接入隔离网络（推荐）</label>
           </div>
           <div class="col-md-6">
-            <label class="form-label">隔离网络名</label>
-            <input class="form-control" id="cl_net" placeholder="留空用平台默认值">
+            <label class="stx-label">隔离网络名</label>
+            <input class="stx-input" id="cl_net" placeholder="留空用平台默认值">
           </div>
           <div class="col-md-4">
-            <label class="form-label">克隆后自动开机</label>
-            <select class="form-select" id="cl_start">
+            <label class="stx-label">克隆后自动开机</label>
+            <select class="stx-select" id="cl_start">
               <option value="1">是</option><option value="0">否</option>
             </select>
           </div>
           <div class="col-md-4">
-            <label class="form-label">新 MAC 地址</label>
-            <select class="form-select" id="cl_mac">
+            <label class="stx-label">新 MAC 地址</label>
+            <select class="stx-select" id="cl_mac">
               <option value="1">生成（避免冲突）</option><option value="0">保留</option>
             </select>
           </div>
           <div class="col-md-4">
-            <label class="form-label">存活时长 TTL（小时）</label>
-            <input class="form-control" type="number" id="cl_ttl" value="24" min="0">
-            <div class="form-text">0 = 不自动回收（平台不隐含实施未请求的操作）</div>
+            <label class="stx-label">存活时长 TTL（小时）</label>
+            <input class="stx-input" type="number" id="cl_ttl" value="24" min="0">
+            <div class="stx-hint">0 = 不自动回收（平台不隐含实施未请求的操作）</div>
           </div>
           <div class="col-md-12">
-            <div class="form-check">
-              <input class="form-check-input" type="checkbox" id="cl_live">
-              <label class="form-check-label" for="cl_live">即时恢复（先开机、后台回填数据，需 PBS 等支持）</label>
-            </div>
+            <label class="stx-check" for="cl_live"><input  type="checkbox" id="cl_live">即时恢复（先开机、后台回填数据，需 PBS 等支持）</label>
           </div>
         </div>
       </div>
-      <div class="modal-footer">
-        <button class="btn btn-primary" id="cloneSubmitBtn">开始克隆</button>
-      </div>
-    </div>
-  </div>
-</div>
+      <footer class="stx-modal-foot">
+        <button class="stx-btn" id="cloneSubmitBtn">开始克隆</button>
+      </footer>
+    
+  
+</dialog>
 {% endblock %}
 
 {% block scripts %}
 <script src="{{ url_for('static', filename='js/test-records.js') }}?v=2026112101"></script>
-<script src="{{ url_for('static', filename='js/vm.js') }}?v=2026112201"></script>
+<script src="{{ url_for('static', filename='js/vm.js') }}?v=2026120471"></script>
 {% endblock %}

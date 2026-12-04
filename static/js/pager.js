@@ -79,16 +79,16 @@
     const psLabel = stInfo.pageSize || 10;
     let html = `<span class="text-muted small">共 ${total} 条 · 第 ${page}/${pages} 页 · 每页 ${psLabel} 条</span>`;
     if (pages > 1) {
-      html += `<div class="btn-group btn-group-sm" role="group">`;
-      html += `<button class="btn btn-outline-secondary" ${page <= 1 ? "disabled" : ""} data-p="${page - 1}">‹ 上一页</button>`;
+      html += `<div class="stx-btn-group" role="group">`;
+      html += `<button class="stx-btn stx-btn--sm stx-btn--outline" ${page <= 1 ? "disabled" : ""} data-p="${page - 1}">‹ 上一页</button>`;
       for (const n of _pageNums(page, pages)) {
         if (n === "…") {
-          html += `<span class="btn btn-outline-secondary border-0 disabled">…</span>`;
+          html += `<span class="stx-btn stx-btn--sm stx-btn--outline border-0 is-disabled">…</span>`;
         } else {
-          html += `<button class="btn ${n === page ? "btn-primary" : "btn-outline-secondary"}" data-p="${n}">${n}</button>`;
+          html += `<button class="stx-btn stx-btn--sm ${n === page ? "" : "stx-btn--outline"}" data-p="${n}">${n}</button>`;
         }
       }
-      html += `<button class="btn btn-outline-secondary" ${page >= pages ? "disabled" : ""} data-p="${page + 1}">下一页 ›</button>`;
+      html += `<button class="stx-btn stx-btn--sm stx-btn--outline" ${page >= pages ? "disabled" : ""} data-p="${page + 1}">下一页 ›</button>`;
       html += `</div>`;
     }
     bar.innerHTML = html;

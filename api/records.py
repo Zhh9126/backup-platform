@@ -7,7 +7,7 @@ from flask import request, jsonify, send_file, Response
 
 import config
 from auth import login_required, permission_required
-from core import models, db, reports
+from core import models, db, reports, records_union
 from . import api_bp, contract, safe_download_path
 
 
@@ -108,6 +108,22 @@ def list_records():
     default_size = 100 if request.path.startswith(contract.V1_PREFIX) else 500
     _page, size, offset = contract.pagination_args(default_size=default_size,
                                                    max_size=2000)
+    # 统一记录目录（2026-12-04 用户要求）：操作系统 / 虚机平台 / 网络设备 / AI 模型
+    # 这四类各自有独立记录表，历史实现只查 backup_records，导致「备份记录」页选中这些
+    # 类型永远为空（下拉是假入口）。source=all 时与 backup_records 合并按时间倒序返回，
+    # 异源行带 is_unified=True / uid / src_url，前端据此降级渲染（不能拿它们的主键调
+    # backup_records 的接口——那是另一张表的 id）。
+    source = (request.args.get("source") or "").strip().lower()
+    union_types = ("os", "vm", "netdev", "ai")
+    want_union = source in ("all",) + union_types or (db_type or "").lower() in union_types
+    if want_union:
+        rows = records_union.list_union(
+            task_id=task_id, keyword=keyword, policy_id=policy_id, db_type=db_type,
+            sources=None if source in ("", "all") else [source], limit=size)
+        for r in rows:
+            r["size_human"] = db.human_size(r.get("size_bytes") or 0)
+        return contract.list_response(rows, total=len(rows),
+                                      sources=records_union.source_counts())
     rows = models.list_records(task_id=task_id, keyword=keyword, policy_id=policy_id,
                                db_type=db_type, limit=size, offset=offset)
     for r in rows:
@@ -115,6 +131,20 @@ def list_records():
     total = models.count_records(task_id=task_id, keyword=keyword,
                                  policy_id=policy_id, db_type=db_type)
     return contract.list_response(rows, total=total)
+
+
+@api_bp.route("/records/source-counts", methods=["GET"])
+@login_required
+def record_source_counts():
+    """统一记录目录各来源的真实条数。
+
+    给「备份记录」页的类型下拉显示「操作系统(6)」这类计数——否则用户选了类型看到空表
+    会以为功能没做（历史上 os/vm/netdev/ai 就是这么被漏掉的）。
+    """
+    try:
+        return jsonify(records_union.source_counts())
+    except Exception as e:                       # noqa: BLE001
+        return jsonify({"error": "统计失败: %s" % e}), 500
 
 
 @api_bp.route("/records/<int:record_id>", methods=["GET"])

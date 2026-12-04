@@ -99,7 +99,7 @@
       await loadList();
     } catch (e) {
       $("seResultCard").style.display = "";
-      $("seResult").innerHTML = '<div class="alert alert-danger mb-0">' + esc(String(e.message || e)) + "</div>";
+      $("seResult").innerHTML = '<div class="stx-alert stx-alert--danger mb-0">' + esc(String(e.message || e)) + "</div>";
       toast(String(e.message || e), "danger");
     } finally {
       $("seRun").disabled = false;
@@ -120,7 +120,7 @@
       '<div class="col-md-2"><div class="text-muted small">' + T("截断") + '</div><div class="fw-bold">' + (r.truncated ? T("是") : T("否")) + "</div></div>" +
       "</div>" +
       '<div class="small text-muted mb-2">' + T("列") + "：" + esc(cols || "-") + "</div>" +
-      '<a class="btn btn-sm btn-primary" href="' + esc(r.download_url) + '"><i class="bi bi-download me-1"></i>' + T("下载产物") + "</a>" +
+      '<a class="stx-btn stx-btn--sm" href="' + esc(r.download_url) + '"><i class="bi bi-download me-1"></i>' + T("下载产物") + "</a>" +
       ' <code class="small ms-2">' + esc(r.name) + "</code>";
   }
 

@@ -9,22 +9,22 @@
 
 <!-- 类型筛选（替代侧栏重复入口；?kind= 深链保持兼容） -->
 <div class="btn-row mb-3" id="storageTypeChips">
-  <a class="btn btn-sm btn-outline-secondary" href="/storage">全部</a>
-  <a class="btn btn-sm btn-outline-secondary" href="/storage?kind=object" title="S3 / MinIO 等对象存储（含 S3 Object Lock 不可变）">对象存储</a>
-  <a class="btn btn-sm btn-outline-secondary" href="/storage?kind=file" title="NFS / CIFS / SFTP 等文件协议（含主机侧挂载的 iSCSI、FC）">文件存储</a>
-  <a class="btn btn-sm btn-outline-secondary" href="/storage?kind=ftp" title="FTP / FTPS">FTP</a>
-  <a class="btn btn-sm btn-outline-secondary" href="/storage?kind=local" title="平台本机磁盘">本地磁盘</a>
-  <a class="btn btn-sm btn-outline-secondary" href="/storage?kind=tape" title="磁带库（D2T 归档）">磁带</a>
-  <a class="btn btn-sm btn-outline-secondary" href="/storage?kind=dedup" title="内容寻址去重池（FastCDC 分块 + 全局去重）">去重池</a>
+  <a class="stx-btn stx-btn--sm stx-btn--outline" href="/storage">全部</a>
+  <a class="stx-btn stx-btn--sm stx-btn--outline" href="/storage?kind=object" title="S3 / MinIO 等对象存储（含 S3 Object Lock 不可变）">对象存储</a>
+  <a class="stx-btn stx-btn--sm stx-btn--outline" href="/storage?kind=file" title="NFS / CIFS / SFTP 等文件协议（含主机侧挂载的 iSCSI、FC）">文件存储</a>
+  <a class="stx-btn stx-btn--sm stx-btn--outline" href="/storage?kind=ftp" title="FTP / FTPS">FTP</a>
+  <a class="stx-btn stx-btn--sm stx-btn--outline" href="/storage?kind=local" title="平台本机磁盘">本地磁盘</a>
+  <a class="stx-btn stx-btn--sm stx-btn--outline" href="/storage?kind=tape" title="磁带库（D2T 归档）">磁带</a>
+  <a class="stx-btn stx-btn--sm stx-btn--outline" href="/storage?kind=dedup" title="内容寻址去重池（FastCDC 分块 + 全局去重）">去重池</a>
 </div>
 
 <!-- 介质筛选条（兼容旧深链 ?kind=ftp|nfs|mount） -->
-<div id="kindFilterBar" class="alert alert-info py-2 px-3 mb-3 d-none" role="status">
+<div id="kindFilterBar" class="stx-alert stx-alert--info py-2 px-3 mb-3 d-none" role="status">
   <div class="d-flex align-items-center flex-wrap gap-2">
     <i class="bi bi-funnel-fill"></i>
     <span id="kindFilterMsg"></span>
     <a href="/storage" class="alert-link"><i class="bi bi-x-circle me-1"></i>显示全部介质</a>
-    <button type="button" class="btn btn-primary btn-sm ms-auto" id="kindAddBtn" onclick="openStorageModal()">
+    <button type="button" class="stx-btn stx-btn--sm ms-auto" id="kindAddBtn" onclick="openStorageModal()">
       <i class="bi bi-plus-lg me-1"></i><span id="kindAddLabel">新增</span>
     </button>
   </div>
@@ -35,11 +35,11 @@
   <div class="d-flex justify-content-between align-items-start flex-wrap gap-2">
     <div>
       <h6 class="mb-1"><i class="bi bi-folder2-open me-1"></i>本地备份存储位置
-        <span class="badge bg-secondary ms-1">备份第一落点</span>
+        <span class="stx-badge stx-badge--outline ms-1">备份第一落点</span>
       </h6>
       <small class="text-muted">备份文件先落盘到该目录，再按策略复制到 MinIO / S3。未配置对象存储时，这里是备份的唯一存放位置。</small>
     </div>
-    <button class="btn btn-outline-primary btn-sm" onclick="openLocalRootModal()">
+    <button class="stx-btn stx-btn--outline stx-btn--sm" onclick="openLocalRootModal()">
       <i class="bi bi-pencil-square me-1"></i>修改存储位置
     </button>
   </div>
@@ -59,10 +59,10 @@
     </div>
   </div>
   <div class="mt-2" id="lrUsage"></div>
-  <div class="alert alert-warning py-2 px-3 mt-3 mb-0 d-none" id="lrWarn">
+  <div class="stx-alert stx-alert--warning py-2 px-3 mt-3 mb-0 d-none" id="lrWarn">
     <i class="bi bi-exclamation-triangle-fill me-1"></i><span id="lrWarnMsg"></span>
   </div>
-  <div class="alert alert-info py-2 px-3 mt-3 mb-0 d-none" id="lrNoObject">
+  <div class="stx-alert stx-alert--info py-2 px-3 mt-3 mb-0 d-none" id="lrNoObject">
     <i class="bi bi-info-circle-fill me-1"></i><span id="lrNoObjectMsg"></span>
   </div>
 </div>
@@ -75,7 +75,7 @@
       <div class="tier-card-header">
         <i class="bi bi-cloud-arrow-up"></i>
         <span>L1 MinIO 热数据</span>
-        <span class="badge bg-warning text-dark tier-badge">热数据</span>
+        <span class="stx-badge stx-badge--outline tier-badge">热数据</span>
       </div>
       <div class="tier-card-body">
         <div class="tier-stat" id="tier1Stat">加载中...</div>
@@ -92,7 +92,7 @@
       <div class="tier-card-header">
         <i class="bi bi-cloud-check"></i>
         <span>L2 S3 冷数据</span>
-        <span class="badge bg-info tier-badge">冷归档</span>
+        <span class="stx-badge stx-badge--outline tier-badge">冷归档</span>
       </div>
       <div class="tier-card-body">
         <div class="tier-stat" id="tier2Stat">加载中...</div>
@@ -107,7 +107,7 @@
       <div class="tier-card-header">
         <i class="bi bi-hdd"></i>
         <span>L3 源端本地路径</span>
-        <span class="badge bg-secondary tier-badge">离线导出</span>
+        <span class="stx-badge stx-badge--outline tier-badge">离线导出</span>
       </div>
       <div class="tier-card-body">
         <div class="tier-stat" id="tier3Stat">加载中...</div>
@@ -119,7 +119,7 @@
 </div>
 
 <!-- 依赖状态提示 -->
-<div id="depWarning" class="alert alert-warning d-none" role="alert">
+<div id="depWarning" class="stx-alert stx-alert--warning d-none" role="alert">
   <i class="bi bi-exclamation-triangle-fill me-1"></i>
   <span id="depMsg"></span>
   <a href="#" onclick="event.preventDefault();showInstallHint()" class="alert-link">查看安装说明</a>
@@ -129,19 +129,16 @@
 <div class="page-card mb-3">
   <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
     <div class="d-flex gap-2">
-      <button class="btn btn-primary btn-sm" onclick="openStorageModal()">
+      <button class="stx-btn stx-btn--sm" onclick="openStorageModal()">
         <i class="bi bi-plus-lg me-1"></i>新增存储目标
       </button>
-      <button class="btn btn-outline-secondary btn-sm" onclick="loadTargets()">
+      <button class="stx-btn stx-btn--outline stx-btn--sm" onclick="loadTargets()">
         <i class="bi bi-arrow-clockwise me-1"></i>刷新
       </button>
     </div>
     <div class="d-flex gap-3 align-items-center">
-      <div class="form-check form-switch d-inline-block">
-        <input class="form-check-input" type="checkbox" id="autoReplicateSwitch" checked>
-        <label class="form-check-label text-muted" for="autoReplicateSwitch"><small>启用自动复制</small></label>
-      </div>
-      <button class="btn btn-outline-info btn-sm" onclick="openReplicateConfig()">
+      <label class="stx-check d-inline-block text-muted" for="autoReplicateSwitch"><input class="stx-switch" type="checkbox" id="autoReplicateSwitch" checked><small>启用自动复制</small></label>
+      <button class="stx-btn stx-btn--outline stx-btn--sm" onclick="openReplicateConfig()">
         <i class="bi bi-gear me-1"></i>复制策略
       </button>
     </div>
@@ -153,11 +150,11 @@
   <div class="d-flex justify-content-between align-items-center flex-wrap gap-2 mb-2">
     <div class="card-section-title mb-0"><i class="bi bi-diagram-3"></i> 池复制（两地三中心）</div>
     <div class="d-flex gap-2">
-      <button class="btn btn-outline-primary btn-sm" onclick="openReplicaImport()">从副本清单导入</button>
-      <button class="btn btn-primary btn-sm" onclick="openPoolModal()">
+      <button class="stx-btn stx-btn--outline stx-btn--sm" onclick="openReplicaImport()">从副本清单导入</button>
+      <button class="stx-btn stx-btn--sm" onclick="openPoolModal()">
         <i class="bi bi-plus-lg me-1"></i>新建复制作业链
       </button>
-      <button class="btn btn-outline-secondary btn-sm" onclick="loadPools()">
+      <button class="stx-btn stx-btn--outline stx-btn--sm" onclick="loadPools()">
         <i class="bi bi-arrow-clockwise me-1"></i>刷新
       </button>
     </div>
@@ -174,10 +171,10 @@
       <small class="text-muted">按年龄 / 容量在 L1 MinIO → L2 S3 间自动流转与到期清理</small>
     </div>
     <div class="d-flex gap-2">
-      <button class="btn btn-outline-secondary btn-sm" onclick="loadLifecycle()">
+      <button class="stx-btn stx-btn--outline stx-btn--sm" onclick="loadLifecycle()">
         <i class="bi bi-arrow-clockwise me-1"></i>刷新
       </button>
-      <button class="btn btn-primary btn-sm" onclick="runLifecycle()">
+      <button class="stx-btn stx-btn--sm" onclick="runLifecycle()">
         <i class="bi bi-play-fill me-1"></i>立即执行
       </button>
     </div>
@@ -191,38 +188,32 @@
   <!-- 策略配置表单 -->
   <div class="row g-3">
     <div class="col-md-3">
-      <label class="form-label small">L1→L2 年龄阈值（天）</label>
-      <input type="number" class="form-control form-control-sm" id="lcL1L2" value="7" min="0">
+      <label class="stx-label small">L1→L2 年龄阈值（天）</label>
+      <input type="number" class="stx-input stx-input--sm" id="lcL1L2" value="7" min="0">
     </div>
     <div class="col-md-3">
-      <label class="form-label small">L2 冷归档保留（天）</label>
-      <input type="number" class="form-control form-control-sm" id="lcL2L3" value="30" min="0">
-      <div class="form-text">L3 源端本地路径为复制终态导出，不参与自动生命周期流转。</div>
+      <label class="stx-label small">L2 冷归档保留（天）</label>
+      <input type="number" class="stx-input stx-input--sm" id="lcL2L3" value="30" min="0">
+      <div class="stx-hint">L3 源端本地路径为复制终态导出，不参与自动生命周期流转。</div>
     </div>
     <div class="col-md-3">
-      <label class="form-label small">L1 容量触发阈值（%）</label>
-      <input type="number" class="form-control form-control-sm" id="lcCap" value="85" min="0" max="100">
+      <label class="stx-label small">L1 容量触发阈值（%）</label>
+      <input type="number" class="stx-input stx-input--sm" id="lcCap" value="85" min="0" max="100">
     </div>
     <div class="col-md-3">
-      <label class="form-label small">保留天数（到期清理）</label>
-      <input type="number" class="form-control form-control-sm" id="lcRetain" value="90" min="0">
+      <label class="stx-label small">保留天数（到期清理）</label>
+      <input type="number" class="stx-input stx-input--sm" id="lcRetain" value="90" min="0">
     </div>
   </div>
   <div class="row g-3 mt-1 align-items-center">
     <div class="col-auto">
-      <div class="form-check form-switch">
-        <input class="form-check-input" type="checkbox" id="lcEnabled" checked>
-        <label class="form-check-label small text-muted" for="lcEnabled">启用生命周期</label>
-      </div>
+      <label class="stx-check small text-muted" for="lcEnabled"><input class="stx-switch" type="checkbox" id="lcEnabled" checked>启用生命周期</label>
     </div>
     <div class="col-auto">
-      <div class="form-check form-switch">
-        <input class="form-check-input" type="checkbox" id="lcExpiry" checked>
-        <label class="form-check-label small text-muted" for="lcExpiry">启用到期清理</label>
-      </div>
+      <label class="stx-check small text-muted" for="lcExpiry"><input class="stx-switch" type="checkbox" id="lcExpiry" checked>启用到期清理</label>
     </div>
     <div class="col-auto ms-auto">
-      <button class="btn btn-outline-primary btn-sm" onclick="saveLifecycle()">
+      <button class="stx-btn stx-btn--outline stx-btn--sm" onclick="saveLifecycle()">
         <i class="bi bi-save me-1"></i>保存策略
       </button>
     </div>
@@ -235,30 +226,30 @@
   <i class="bi bi-hdd-rack display-1 text-primary"></i>
   <h6 class="mt-2">还没有任何存储目标</h6>
   <p class="text-muted">存储目标是备份文件的落点：MinIO 热数据(L1) → S3 冷归档(L2) → 源端本地路径(L3)。<br>建议先添加至少一个 MinIO 或 S3 目标。</p>
-  <button type="button" class="btn btn-primary btn-sm" onclick="openStorageModal()"><i class="bi bi-plus-lg me-1"></i>立即添加第一个存储目标</button>
+  <button type="button" class="stx-btn stx-btn--sm" onclick="openStorageModal()"><i class="bi bi-plus-lg me-1"></i>立即添加第一个存储目标</button>
 </div>
 
 <!-- ========== 新建/编辑存储目标模态框 ========== -->
-<div class="modal fade" id="storageModal" tabindex="-1">
-  <div class="modal-dialog modal-lg modal-dialog-scrollable">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h5 class="modal-title" id="storageModalTitle">新增存储目标</h5>
-        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+<dialog class="stx-modal stx-modal--lg" id="storageModal">
+  
+    
+      <div class="stx-modal-head">
+        <h5 class="stx-modal-title" id="storageModalTitle">新增存储目标</h5>
+        <button type="button" class="stx-modal-x" data-close aria-label="关闭"><i class="bi bi-x-lg"></i></button>
       </div>
-      <div class="modal-body">
+      <div class="stx-modal-body">
         <form id="storageForm">
           <input type="hidden" id="st_id">
 
           <!-- 基本信息 -->
           <div class="row g-3 mb-3">
             <div class="col-md-6">
-              <label class="form-label">名称 *</label>
-              <input type="text" class="form-control" id="st_name" required placeholder="如 生产MinIO集群">
+              <label class="stx-label">名称 *</label>
+              <input type="text" class="stx-input" id="st_name" required placeholder="如 生产MinIO集群">
             </div>
             <div class="col-md-6">
-              <label class="form-label">存储类型 *</label>
-              <select class="form-select" id="st_type" required onchange="onStorageTypeChange()">
+              <label class="stx-label">存储类型 *</label>
+              <select class="stx-select" id="st_type" required onchange="onStorageTypeChange()">
                 <option value="">— 请选择 —</option>
                 <option value="minio">MinIO 热存储 (L1)</option>
                 <option value="s3">S3 冷存储 (L2)</option>
@@ -275,11 +266,11 @@
           <div id="st_fields_local" class="storage-type-fields d-none">
             <div class="row g-3">
               <div class="col-12">
-                <label class="form-label">存储路径</label>
-                <input type="text" class="form-control font-code" id="st_endpoint_local"
+                <label class="stx-label">存储路径</label>
+                <input type="text" class="stx-input font-code" id="st_endpoint_local"
                        placeholder="/data/backups 或 C:\backups"
                        value="./backups">
-                <div class="form-text">备份文件的本地根目录，需确保进程有读写权限。</div>
+                <div class="stx-hint">备份文件的本地根目录，需确保进程有读写权限。</div>
               </div>
             </div>
           </div>
@@ -288,35 +279,35 @@
           <div id="st_fields_sftp" class="storage-type-fields d-none">
             <div class="row g-3">
               <div class="col-md-8">
-                <label class="form-label">SSH 主机地址 *</label>
-                <input type="text" class="form-control font-code" id="st_endpoint_sftp"
+                <label class="stx-label">SSH 主机地址 *</label>
+                <input type="text" class="stx-input font-code" id="st_endpoint_sftp"
                        placeholder="192.168.1.10 或 nas.example.com">
               </div>
               <div class="col-md-4">
-                <label class="form-label">SSH 端口</label>
-                <input type="number" class="form-control" id="st_port_sftp" value="22" min="1">
+                <label class="stx-label">SSH 端口</label>
+                <input type="number" class="stx-input" id="st_port_sftp" value="22" min="1">
               </div>
               <div class="col-md-6">
-                <label class="form-label">SSH 用户名 *</label>
-                <input type="text" class="form-control" id="st_user_sftp" value="root" placeholder="root">
+                <label class="stx-label">SSH 用户名 *</label>
+                <input type="text" class="stx-input" id="st_user_sftp" value="root" placeholder="root">
               </div>
               <div class="col-md-6">
-                <label class="form-label">SSH 密码</label>
-                <input type="password" class="form-control" id="st_secret_key" autocomplete="new-password"
+                <label class="stx-label">SSH 密码</label>
+                <input type="password" class="stx-input" id="st_secret_key" autocomplete="new-password"
                        placeholder="新建必填；编辑留空=不修改">
               </div>
               <div class="col-12">
-                <label class="form-label">远端备份根目录 *</label>
-                <input type="text" class="form-control font-code" id="st_bucket_sftp"
+                <label class="stx-label">远端备份根目录 *</label>
+                <input type="text" class="stx-input font-code" id="st_bucket_sftp"
                        placeholder="/volume1/backup（群晖共享文件夹对应的实际路径）">
-                <div class="form-text">
+                <div class="stx-hint">
                   对接群晖 NAS：控制面板 → 终端机和 SNMP → 启用 SSH（DSM 7 默认禁止 root 直连，
                   请使用 admin 等管理员账号）；目录需对该账号可写。同样适用于任何开启 SSH 的 Linux/NAS 主机。
                 </div>
               </div>
               <div class="col-md-6">
-                <label class="form-label">子路径前缀（可选）</label>
-                <input type="text" class="form-control font-code" id="st_prefix_sftp"
+                <label class="stx-label">子路径前缀（可选）</label>
+                <input type="text" class="stx-input font-code" id="st_prefix_sftp"
                        placeholder="aidbm">
               </div>
             </div>
@@ -326,37 +317,37 @@
           <div id="st_fields_tape" class="storage-type-fields d-none">
             <div class="row g-3">
               <div class="col-12">
-                <label class="form-label">磁带设备 / 模拟带库目录 *</label>
-                <input type="text" class="form-control font-code" id="st_endpoint_tape"
+                <label class="stx-label">磁带设备 / 模拟带库目录 *</label>
+                <input type="text" class="stx-input font-code" id="st_endpoint_tape"
                        placeholder="/dev/nst0（真实磁带）或 /data/tapelibrary（目录模拟）">
-                <div class="form-text">
+                <div class="stx-hint">
                   真实磁带：优先填 <code>/dev/tape/by-id/...-nst</code> 持久化非回绕节点
                   （或 <code>/dev/nst0</code>）；容器部署需 <code>--device</code> 透传并自带 mt-st/mtx/lsscsi。
                   目录模拟：填一个目录，每盘带为 tape_NNN.tar（容量满自动开新带）。
                 </div>
               </div>
               <div class="col-md-3">
-                <label class="form-label">单盘容量上限 (GB)</label>
-                <input type="number" class="form-control" id="st_tape_max_gb" value="0" min="0">
-                <div class="form-text">仅目录模拟模式生效；0=不限。</div>
+                <label class="stx-label">单盘容量上限 (GB)</label>
+                <input type="number" class="stx-input" id="st_tape_max_gb" value="0" min="0">
+                <div class="stx-hint">仅目录模拟模式生效；0=不限。</div>
               </div>
               <div class="col-md-3">
-                <label class="form-label">机械手设备 (mtx)</label>
-                <input type="text" class="form-control font-code" id="st_tape_changer"
+                <label class="stx-label">机械手设备 (mtx)</label>
+                <input type="text" class="stx-input font-code" id="st_tape_changer"
                        placeholder="/dev/sg2 或 /dev/tape/by-id/...">
-                <div class="form-text">lsscsi -g 中 mediumx 行的 /dev/sgN；留空=单驱无机械手。</div>
+                <div class="stx-hint">lsscsi -g 中 mediumx 行的 /dev/sgN；留空=单驱无机械手。</div>
               </div>
               <div class="col-md-3">
-                <label class="form-label">流式块大小 (KB)</label>
-                <input type="number" class="form-control" id="st_tape_block_kb"
+                <label class="stx-label">流式块大小 (KB)</label>
+                <input type="number" class="stx-input" id="st_tape_block_kb"
                        value="64" min="1" max="2048">
-                <div class="form-text">LTO 建议 256KB 对齐，减少磁带反复启停。</div>
+                <div class="stx-hint">LTO 建议 256KB 对齐，减少磁带反复启停。</div>
               </div>
               <div class="col-md-3">
-                <label class="form-label">暂存目录</label>
-                <input type="text" class="form-control font-code" id="st_tape_staging"
+                <label class="stx-label">暂存目录</label>
+                <input type="text" class="stx-input font-code" id="st_tape_staging"
                        placeholder="留空=自动">
-                <div class="form-text">写带/回迁临时目录，需足够空间。</div>
+                <div class="stx-hint">写带/回迁临时目录，需足够空间。</div>
               </div>
             </div>
           </div>
@@ -365,50 +356,50 @@
           <div id="st_fields_s3_compat" class="storage-type-fields d-none">
             <div class="row g-3">
               <div class="col-md-6">
-                <label class="form-label">Endpoint *</label>
-                <input type="text" class="form-control font-code" id="st_endpoint_s3"
+                <label class="stx-label">Endpoint *</label>
+                <input type="text" class="stx-input font-code" id="st_endpoint_s3"
                        placeholder="http://192.168.1.10:9000 或 s3.amazonaws.com">
-                <div class="form-text">
+                <div class="stx-hint">
                   内网自建 MinIO 多为 HTTP，请写成 <code>http://host:9000</code>；
                   公网 S3 留空协议走 HTTPS。协议也可用下方「传输协议」开关指定。
                 </div>
               </div>
               <div class="col-md-6">
-                <label class="form-label">Region</label>
-                <input type="text" class="form-control" id="st_region" placeholder="us-east-1 或留空">
+                <label class="stx-label">Region</label>
+                <input type="text" class="stx-input" id="st_region" placeholder="us-east-1 或留空">
               </div>
               <div class="col-md-6">
-                <label class="form-label">传输协议</label>
-                <select class="form-select" id="st_s3_scheme">
+                <label class="stx-label">传输协议</label>
+                <select class="stx-select" id="st_s3_scheme">
                   <option value="auto">自动（按 Endpoint 前缀，未写则 HTTPS）</option>
                   <option value="https">HTTPS（加密，公网/云对象存储）</option>
                   <option value="http">HTTP（明文，内网自建 MinIO 常用）</option>
                 </select>
-                <div class="form-text">选择 HTTP 等价于让平台不走 TLS；连接测试会按此协议真实握手。</div>
+                <div class="stx-hint">选择 HTTP 等价于让平台不走 TLS；连接测试会按此协议真实握手。</div>
               </div>
               <div class="col-md-6">
-                <label class="form-label">Access Key</label>
+                <label class="stx-label">Access Key</label>
                 <div class="input-group">
-                  <input type="text" class="form-control font-code" id="st_access_key" placeholder="Access Key ID" autocomplete="off" data-lpignore="true">
-                  <button type="button" class="btn btn-outline-secondary" onclick="toggleReveal('st_access_key')" title="显示/隐藏"><i class="bi bi-eye"></i></button>
+                  <input type="text" class="stx-input font-code" id="st_access_key" placeholder="Access Key ID" autocomplete="off" data-lpignore="true">
+                  <button type="button" class="stx-btn stx-btn--outline" onclick="toggleReveal('st_access_key')" title="显示/隐藏"><i class="bi bi-eye"></i></button>
                 </div>
               </div>
               <div class="col-md-6">
-                <label class="form-label">Secret Key</label>
+                <label class="stx-label">Secret Key</label>
                 <div class="input-group">
-                  <input type="password" class="form-control font-code" id="st_secret_key" placeholder="留空表示不修改" autocomplete="new-password" data-lpignore="true">
-                  <button type="button" class="btn btn-outline-secondary" onclick="toggleReveal('st_secret_key')" title="显示/隐藏"><i class="bi bi-eye"></i></button>
+                  <input type="password" class="stx-input font-code" id="st_secret_key" placeholder="留空表示不修改" autocomplete="new-password" data-lpignore="true">
+                  <button type="button" class="stx-btn stx-btn--outline" onclick="toggleReveal('st_secret_key')" title="显示/隐藏"><i class="bi bi-eye"></i></button>
                 </div>
-                <div class="form-text">新建时必填；编辑时留空保持原值不变。</div>
+                <div class="stx-hint">新建时必填；编辑时留空保持原值不变。</div>
               </div>
               <div class="col-md-6">
-                <label class="form-label">Bucket *</label>
-                <input type="text" class="form-control" id="st_bucket" placeholder="my-backup-bucket">
+                <label class="stx-label">Bucket *</label>
+                <input type="text" class="stx-input" id="st_bucket" placeholder="my-backup-bucket">
               </div>
               <div class="col-md-6">
-                <label class="form-label">前缀路径</label>
-                <input type="text" class="form-control font-code" id="st_prefix" placeholder="prod/db-backups">
-                <div class="form-text">对象键名前缀，用于分类组织。</div>
+                <label class="stx-label">前缀路径</label>
+                <input type="text" class="stx-input font-code" id="st_prefix" placeholder="prod/db-backups">
+                <div class="stx-hint">对象键名前缀，用于分类组织。</div>
               </div>
             </div>
           </div>
@@ -418,8 +409,8 @@
             <h6 class="text-muted border-bottom pb-2 mb-3"><i class="bi bi-gear me-1"></i>S3 高级选项</h6>
             <div class="row g-3">
               <div class="col-md-6">
-                <label class="form-label">存储类</label>
-                <select class="form-select" id="st_storage_class">
+                <label class="stx-label">存储类</label>
+                <select class="stx-select" id="st_storage_class">
                   <option value="STANDARD">STANDARD（标准）</option>
                   <option value="STANDARD_IA" selected>STANDARD_IA（低频访问）</option>
                   <option value="GLACIER">GLACIER（冰川归档）</option>
@@ -428,8 +419,8 @@
                 </select>
               </div>
               <div class="col-md-6">
-                <label class="form-label">连不上怎么办</label>
-                <div class="form-text mt-0 pt-2">
+                <label class="stx-label">连不上怎么办</label>
+                <div class="stx-hint mt-0 pt-2">
                   连接测试失败时，平台会自动试一次 HTTP 并给出提示；
                   确认协议与端口后保存即可。内网对象存储通常是 <code>http://</code> + 9000 端口。
                 </div>
@@ -441,45 +432,39 @@
           <div id="st_fields_ftp" class="storage-type-fields d-none">
             <div class="row g-3">
               <div class="col-md-8">
-                <label class="form-label">FTP 主机地址 *</label>
-                <input type="text" class="form-control font-code" id="st_endpoint_ftp"
+                <label class="stx-label">FTP 主机地址 *</label>
+                <input type="text" class="stx-input font-code" id="st_endpoint_ftp"
                        placeholder="192.168.1.20 或 ftp.example.com">
               </div>
               <div class="col-md-4">
-                <label class="form-label">端口</label>
-                <input type="number" class="form-control" id="st_port_ftp" value="21" min="1" max="65535">
+                <label class="stx-label">端口</label>
+                <input type="number" class="stx-input" id="st_port_ftp" value="21" min="1" max="65535">
               </div>
               <div class="col-md-6">
-                <label class="form-label">用户名</label>
-                <input type="text" class="form-control" id="st_user_ftp" placeholder="anonymous">
+                <label class="stx-label">用户名</label>
+                <input type="text" class="stx-input" id="st_user_ftp" placeholder="anonymous">
               </div>
               <div class="col-md-6">
-                <label class="form-label">密码</label>
-                <input type="password" class="form-control" id="st_pass_ftp" autocomplete="new-password"
+                <label class="stx-label">密码</label>
+                <input type="password" class="stx-input" id="st_pass_ftp" autocomplete="new-password"
                        placeholder="匿名登录可留空；编辑留空=不修改">
               </div>
               <div class="col-md-6">
-                <label class="form-label">远端根目录</label>
-                <input type="text" class="form-control font-code" id="st_remote_ftp" placeholder="/backup">
-                <div class="form-text">备份产物上传到该目录下，按对象键分目录；留空=根目录 /。</div>
+                <label class="stx-label">远端根目录</label>
+                <input type="text" class="stx-input font-code" id="st_remote_ftp" placeholder="/backup">
+                <div class="stx-hint">备份产物上传到该目录下，按对象键分目录；留空=根目录 /。</div>
               </div>
               <div class="col-md-3">
-                <label class="form-label">超时(秒)</label>
-                <input type="number" class="form-control" id="st_timeout_ftp" value="30" min="5" max="600">
+                <label class="stx-label">超时(秒)</label>
+                <input type="number" class="stx-input" id="st_timeout_ftp" value="30" min="5" max="600">
               </div>
               <div class="col-md-3">
-                <label class="form-label">模式</label>
-                <div class="form-check mt-2">
-                  <input class="form-check-input" type="checkbox" id="st_passive_ftp" checked>
-                  <label class="form-check-label" for="st_passive_ftp">被动模式（PASV）</label>
-                </div>
-                <div class="form-check">
-                  <input class="form-check-input" type="checkbox" id="st_tls_ftp">
-                  <label class="form-check-label" for="st_tls_ftp">FTPS（显式 TLS）</label>
-                </div>
+                <label class="stx-label">模式</label>
+                <label class="stx-check mt-2" for="st_passive_ftp"><input  type="checkbox" id="st_passive_ftp" checked>被动模式（PASV）</label>
+                <label class="stx-check" for="st_tls_ftp"><input  type="checkbox" id="st_tls_ftp">FTPS（显式 TLS）</label>
               </div>
               <div class="col-12">
-                <div class="alert alert-warning py-2 px-3 mb-0 small">
+                <div class="stx-alert stx-alert--warning py-2 px-3 mb-0 small">
                   <i class="bi bi-exclamation-triangle-fill me-1"></i>
                   <span>标准库 ftplib 直连：FTP 协议无校验和，回取时只按文件大小核对（平台如实标注，不承诺哈希一致）；明文 FTP 不加密，跨网段请勾选 FTPS；主动模式在 NAT 环境常失败，默认被动模式。</span>
                 </div>
@@ -491,21 +476,21 @@
           <div id="st_fields_mount" class="storage-type-fields d-none">
             <div class="row g-3">
               <div class="col-md-8">
-                <label class="form-label">挂载路径 *</label>
-                <input type="text" class="form-control font-code" id="st_endpoint_mount"
+                <label class="stx-label">挂载路径 *</label>
+                <input type="text" class="stx-input font-code" id="st_endpoint_mount"
                        placeholder="/mnt/nas_backup 或 /media/usbdisk">
-                <div class="form-text">必须是已由操作系统挂载好的目录（NFS / CIFS / USB 移动硬盘 / 本地磁盘阵列）；平台不做 mount 特权操作（离线环境安全约束），只校验目录存在、可写、是否真实挂载点——NFS 掉线时目录仍在但为空，测试连接会据此给出结论。</div>
+                <div class="stx-hint">必须是已由操作系统挂载好的目录（NFS / CIFS / USB 移动硬盘 / 本地磁盘阵列）；平台不做 mount 特权操作（离线环境安全约束），只校验目录存在、可写、是否真实挂载点——NFS 掉线时目录仍在但为空，测试连接会据此给出结论。</div>
               </div>
               <div class="col-md-4">
-                <label class="form-label">介质类型</label>
-                <select class="form-select" id="st_medium_mount">
+                <label class="stx-label">介质类型</label>
+                <select class="stx-select" id="st_medium_mount">
                   <option value="nfs">NFS 共享</option>
                   <option value="cifs">CIFS / SMB 共享</option>
                   <option value="usb">USB 移动硬盘</option>
                   <option value="disk">本地磁盘阵列 / 扩展柜</option>
                   <option value="other">其它已挂载介质</option>
                 </select>
-                <div class="form-text">仅用于分类展示与筛选，不影响读写语义。</div>
+                <div class="stx-hint">仅用于分类展示与筛选，不影响读写语义。</div>
               </div>
             </div>
           </div>
@@ -513,8 +498,8 @@
           <!-- 池类型与策略（D3 存储池体系，对标 DSG/鼎甲） -->
           <div class="row g-3 mt-2 pt-3 border-top">
             <div class="col-md-4">
-              <label class="form-label">池类型</label>
-              <select class="form-select" id="st_pool_kind">
+              <label class="stx-label">池类型</label>
+              <select class="stx-select" id="st_pool_kind">
                 <option value="local">标准池</option>
                 <option value="dedup">重删池</option>
                 <option value="synthetic">合成池（合成全量/黄金副本）</option>
@@ -522,77 +507,62 @@
               </select>
             </div>
             <div class="col-md-4">
-              <label class="form-label">池默认保留期(天，0=不限制)</label>
-              <input type="number" class="form-control" id="st_pool_retention" min="0" value="0"
+              <label class="stx-label">池默认保留期(天，0=不限制)</label>
+              <input type="number" class="stx-input" id="st_pool_retention" min="0" value="0"
                      title="池级默认保留期：任务未单独配置 retention_days 时参考此值">
             </div>
             <div class="col-md-4">
-              <label class="form-label">池默认锁定(天，0=不锁定)</label>
-              <input type="number" class="form-control" id="st_pool_lock" min="0" value="0"
+              <label class="stx-label">池默认锁定(天，0=不锁定)</label>
+              <input type="number" class="stx-input" id="st_pool_lock" min="0" value="0"
                      title="池级默认保留锁天数：入池备份产物自动上不可变锁（对标 WORM 保留策略）">
             </div>
             <div class="col-md-8">
-              <label class="form-label">备注</label>
-              <input type="text" class="form-control" id="st_remark" placeholder="可选备注信息">
+              <label class="stx-label">备注</label>
+              <input type="text" class="stx-input" id="st_remark" placeholder="可选备注信息">
             </div>
             <div class="col-md-2">
-              <div class="form-check mt-4">
-                <input class="form-check-input" type="checkbox" id="st_enabled" checked>
-                <label class="form-check-label" for="st_enabled">启用</label>
-              </div>
+              <label class="stx-check mt-4" for="st_enabled"><input  type="checkbox" id="st_enabled" checked>启用</label>
             </div>
             <div class="col-md-2">
-              <div class="form-check mt-4">
-                <input class="form-check-input" type="checkbox" id="st_default">
-                <label class="form-check-label" for="st_default">设为默认</label>
-              </div>
+              <label class="stx-check mt-4" for="st_default"><input  type="checkbox" id="st_default">设为默认</label>
             </div>
           </div>
         </form>
       </div>
       <div id="stTestResult" class="px-3 pb-1 small"></div>
-      <div class="modal-footer">
-        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">取消</button>
-        <button type="button" class="btn btn-primary" id="stSaveBtn" onclick="saveStorage()">保存</button>
-        <button type="button" class="btn btn-outline-info d-none" id="stTestBtn" onclick="testStorageConn()">测试连接</button>
-      </div>
-    </div>
-  </div>
-</div>
+      <footer class="stx-modal-foot">
+        <button type="button" class="stx-btn stx-btn--outline" data-close>取消</button>
+        <button type="button" class="stx-btn" id="stSaveBtn" onclick="saveStorage()">保存</button>
+        <button type="button" class="stx-btn stx-btn--outline d-none" id="stTestBtn" onclick="testStorageConn()">测试连接</button>
+      </footer>
+    
+  
+</dialog>
 
 <!-- ========== 复制策略配置模态框 ========== -->
-<div class="modal fade" id="replicateConfigModal" tabindex="-1">
-  <div class="modal-dialog">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h5 class="modal-title"><i class="bi bi-arrow-left-right me-1"></i>复制策略配置</h5>
-        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+<dialog class="stx-modal" id="replicateConfigModal">
+  
+    
+      <div class="stx-modal-head">
+        <h5 class="stx-modal-title"><i class="bi bi-arrow-left-right me-1"></i>复制策略配置</h5>
+        <button type="button" class="stx-modal-x" data-close aria-label="关闭"><i class="bi bi-x-lg"></i></button>
       </div>
-      <div class="modal-body">
+      <div class="stx-modal-body">
         <p class="text-muted small mb-3">配置备份完成后数据的级联复制方向与时机。修改后立即生效。</p>
 
         <!-- 复制方向 -->
         <div class="mb-3">
-          <label class="form-label fw-semibold"><i class="bi bi-diagram-3 me-1"></i>复制到以下层级</label>
-          <div class="form-check mb-2">
-            <input class="form-check-input" type="checkbox" id="rep_l1_minio" checked>
-            <label class="form-check-label" for="rep_l1_minio">L1 · MinIO 热数据</label>
-          </div>
-          <div class="form-check mb-2">
-            <input class="form-check-input" type="checkbox" id="rep_l2_s3" checked>
-            <label class="form-check-label" for="rep_l2_s3">L2 · S3 冷数据</label>
-          </div>
-          <div class="form-check mb-2">
-            <input class="form-check-input" type="checkbox" id="rep_l3_local" checked>
-            <label class="form-check-label" for="rep_l3_local">L3 · 源端本地路径导出</label>
-          </div>
-          <div class="form-text">备份完成后，本地备份文件将按勾选项并行复制到对应层级存储目标。</div>
+          <label class="stx-label fw-semibold"><i class="bi bi-diagram-3 me-1"></i>复制到以下层级</label>
+          <label class="stx-check mb-2" for="rep_l1_minio"><input  type="checkbox" id="rep_l1_minio" checked>L1 · MinIO 热数据</label>
+          <label class="stx-check mb-2" for="rep_l2_s3"><input  type="checkbox" id="rep_l2_s3" checked>L2 · S3 冷数据</label>
+          <label class="stx-check mb-2" for="rep_l3_local"><input  type="checkbox" id="rep_l3_local" checked>L3 · 源端本地路径导出</label>
+          <div class="stx-hint">备份完成后，本地备份文件将按勾选项并行复制到对应层级存储目标。</div>
         </div>
 
         <!-- 复制时机 -->
         <div class="mb-3">
-          <label class="form-label fw-semibold"><i class="bi bi-clock me-1"></i>复制时机</label>
-          <select class="form-select" id="rep_timing">
+          <label class="stx-label fw-semibold"><i class="bi bi-clock me-1"></i>复制时机</label>
+          <select class="stx-select" id="rep_timing">
             <option value="immediate">实时（备份完成后立即执行）</option>
             <option value="delay_5min">延迟 5 分钟</option>
             <option value="delay_30min">延迟 30 分钟</option>
@@ -603,71 +573,68 @@
 
         <!-- 失败重试 -->
         <div class="mb-3">
-          <label class="form-label fw-semibold"><i class="bi bi-arrow-repeat me-1"></i>失败处理</label>
+          <label class="stx-label fw-semibold"><i class="bi bi-arrow-repeat me-1"></i>失败处理</label>
           <div class="row g-2">
             <div class="col-6">
-              <label class="form-label small text-muted">最大重试次数</label>
-              <input type="number" class="form-control form-control-sm" id="rep_max_retries" value="3" min="0" max="10">
+              <label class="stx-label small text-muted">最大重试次数</label>
+              <input type="number" class="stx-input stx-input--sm" id="rep_max_retries" value="3" min="0" max="10">
             </div>
             <div class="col-6">
-              <label class="form-label small text-muted">重试间隔(秒)</label>
-              <input type="number" class="form-control form-control-sm" id="rep_retry_interval" value="30" min="5" max="300">
+              <label class="stx-label small text-muted">重试间隔(秒)</label>
+              <input type="number" class="stx-input stx-input--sm" id="rep_retry_interval" value="30" min="5" max="300">
             </div>
           </div>
         </div>
       </div>
-      <div class="modal-footer">
-        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">取消</button>
-        <button type="button" class="btn btn-primary" onclick="saveReplicateConfig()"><i class="bi bi-check-lg me-1"></i>保存策略</button>
-      </div>
-    </div>
-  </div>
-</div>
+      <footer class="stx-modal-foot">
+        <button type="button" class="stx-btn stx-btn--outline" data-close>取消</button>
+        <button type="button" class="stx-btn" onclick="saveReplicateConfig()"><i class="bi bi-check-lg me-1"></i>保存策略</button>
+      </footer>
+    
+  
+</dialog>
 
 <!-- 修改本地备份存储位置 -->
-<div class="modal fade" id="localRootModal" tabindex="-1">
-  <div class="modal-dialog">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h5 class="modal-title"><i class="bi bi-folder2-open me-1"></i>修改本地备份存储位置</h5>
-        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+<dialog class="stx-modal" id="localRootModal">
+  
+    
+      <div class="stx-modal-head">
+        <h5 class="stx-modal-title"><i class="bi bi-folder2-open me-1"></i>修改本地备份存储位置</h5>
+        <button type="button" class="stx-modal-x" data-close aria-label="关闭"><i class="bi bi-x-lg"></i></button>
       </div>
-      <div class="modal-body">
+      <div class="stx-modal-body">
         <div class="mb-3">
-          <label class="form-label fw-semibold">存储目录（绝对路径）</label>
-          <input type="text" class="form-control font-code" id="lr_path_input" placeholder="/data/backups">
-          <div class="form-text" id="lr_modal_tip"></div>
+          <label class="stx-label fw-semibold">存储目录（绝对路径）</label>
+          <input type="text" class="stx-input font-code" id="lr_path_input" placeholder="/data/backups">
+          <div class="stx-hint" id="lr_modal_tip"></div>
         </div>
         <div class="mb-3">
-          <label class="form-label fw-semibold">目录布局</label>
+          <label class="stx-label fw-semibold">目录布局</label>
           <div class="small text-muted font-code">&lt;该路径&gt;/&lt;数据库类型&gt;/&lt;任务ID_任务名&gt;/</div>
         </div>
-        <div class="form-check mb-2">
-          <input class="form-check-input" type="checkbox" id="lr_migrate">
-          <label class="form-check-label" for="lr_migrate">同时迁移旧目录中的历史备份（同名文件跳过）</label>
-        </div>
-        <div class="alert alert-warning py-2 px-3 small mb-0">
+        <label class="stx-check mb-2" for="lr_migrate"><input  type="checkbox" id="lr_migrate">同时迁移旧目录中的历史备份（同名文件跳过）</label>
+        <div class="stx-alert stx-alert--warning py-2 px-3 small mb-0">
           <i class="bi bi-info-circle me-1"></i>请填写<strong>持久化</strong>目录：容器部署必须使用已挂载卷内的路径（如 <code>/data/backups</code>），
           否则重建容器会丢失备份；修改后新的备份立即写入新目录。
         </div>
         <div class="small mt-2" id="lr_save_msg"></div>
       </div>
-      <div class="modal-footer">
-        <button type="button" class="btn btn-outline-secondary" data-bs-dismiss="modal">取消</button>
-        <button type="button" class="btn btn-primary" id="lrSaveBtn" onclick="saveLocalRoot()">
+      <footer class="stx-modal-foot">
+        <button type="button" class="stx-btn stx-btn--outline" data-close>取消</button>
+        <button type="button" class="stx-btn" id="lrSaveBtn" onclick="saveLocalRoot()">
           <i class="bi bi-check-lg me-1"></i>保存
         </button>
-      </div>
-    </div>
-  </div>
-</div>
+      </footer>
+    
+  
+</dialog>
 <!-- 主机内核 / IO 调优诊断（只读检查，对标 PB 级方案 §3.2） -->
 <div class="page-card mt-3">
   <div class="d-flex align-items-center justify-content-between mb-2 flex-wrap gap-2">
     <h6 class="mb-0"><i class="bi bi-speedometer2 me-1"></i>主机内核 / IO 调优诊断</h6>
     <div class="d-flex align-items-center gap-2">
-      <span class="badge bg-secondary" id="htVerdict">检测中…</span>
-      <button class="btn btn-sm btn-outline-secondary" onclick="htLoad()">
+      <span class="stx-badge stx-badge--outline" id="htVerdict">检测中…</span>
+      <button class="stx-btn stx-btn--sm stx-btn--outline" onclick="htLoad()">
         <i class="bi bi-arrow-clockwise me-1"></i>重新检测
       </button>
     </div>
@@ -676,7 +643,7 @@
     只读检查：脏页回写、swappiness、IO 调度器、io_uring、挂载选项。平台不会自动修改系统参数，命令由运维在维护窗口执行。
   </p>
   <div class="table-responsive">
-    <table class="table table-sm align-middle mb-0">
+    <table class="stx-table stx-table--compact align-middle mb-0">
       <thead>
         <tr><th>检查项</th><th>当前值</th><th>推荐</th><th>状态</th><th>说明 / 执行命令</th></tr>
       </thead>
@@ -691,8 +658,8 @@
   <div class="d-flex align-items-center justify-content-between mb-2 flex-wrap gap-2">
     <h6 class="mb-0"><i class="bi bi-speedometer me-1"></i>并发带宽分配（Max-Min 公平仲裁）</h6>
     <div class="d-flex align-items-center gap-2">
-      <span class="badge bg-secondary" id="bwState">未知</span>
-      <button class="btn btn-sm btn-outline-secondary" onclick="bwLoad()">
+      <span class="stx-badge stx-badge--outline" id="bwState">未知</span>
+      <button class="stx-btn stx-btn--sm stx-btn--outline" onclick="bwLoad()">
         <i class="bi bi-arrow-clockwise me-1"></i>刷新
       </button>
     </div>
@@ -701,7 +668,7 @@
     配置 <code>global_bandwidth_kbps</code> 后，多任务并发时按权重公平分配总出口配额：需求低于份额的任务先满足，剩余额度留在池中。未配置时按各任务自身的限速执行。
   </p>
   <div class="table-responsive">
-    <table class="table table-sm align-middle mb-0">
+    <table class="stx-table stx-table--compact align-middle mb-0">
       <thead>
         <tr><th>任务</th><th>任务限速 (KB/s)</th><th>实得额度 (KB/s)</th><th>空闲 (s)</th></tr>
       </thead>
@@ -727,13 +694,13 @@
         var v = document.getElementById('htVerdict');
         if (v) {
           v.textContent = (s.verdict || '-') + '（' + (s.ok || 0) + '/' + (s.total || 0) + '）';
-          v.className = 'badge ' + (s.advice ? 'bg-warning text-dark' : 'bg-success');
+          v.className = 'badge ' + (s.advice ? 'stx-badge--warning' : 'bg-success');
         }
         var rows = (d.checks || []).map(function (c) {
           var st = c.ok === true
-            ? '<span class="badge bg-success">符合</span>'
-            : (c.ok === false ? '<span class="badge bg-warning text-dark">建议调整</span>'
-                              : '<span class="badge bg-secondary">未知</span>');
+            ? '<span class="stx-badge stx-badge--success-outline">符合</span>'
+            : (c.ok === false ? '<span class="stx-badge stx-badge--outline">建议调整</span>'
+                              : '<span class="stx-badge stx-badge--outline">未知</span>');
           var cmd = c.apply_cmd
             ? '<div class="font-code small text-muted mt-1">' + esc(c.apply_cmd) + '</div>' : '';
           return '<tr><td>' + esc(c.item) + '</td><td class="font-code small">' + esc(c.actual) +
@@ -804,8 +771,8 @@
     选一个任务，测算它最近两次成功备份产物之间的可复用块占比。可变长分块命中率明显更高，说明启用分块去重能真正省下带宽与存储；压缩产物因字节整体移位，固定块命中率通常极低。
   </p>
   <div class="d-flex gap-2 flex-wrap align-items-center">
-    <select id="ddTask" class="form-select form-select-sm" style="max-width:320px"></select>
-    <button class="btn btn-sm btn-primary" onclick="ddEstimate()">测算</button>
+    <select id="ddTask" class="stx-select stx-select--sm" style="max-width:320px"></select>
+    <button class="stx-btn stx-btn--sm" onclick="ddEstimate()">测算</button>
     <span class="small text-muted" id="ddMsg"></span>
   </div>
   <div class="small mt-2" id="ddResult"></div>

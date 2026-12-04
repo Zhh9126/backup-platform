@@ -25,7 +25,9 @@ def test_container_title_has_no_spaces():
     assert "容器/K8s备份" in html
     assert "容器 / K8s 备份" not in html
     base = _src("templates/base.html")
-    assert "容器/K8s备份" in base
+    # 2026-12-04：侧栏菜单统一命名为「容器集群」（与备份记录类型下拉、恢复目录一致），
+    # 断言放宽为「旧名或现行名，且不带空格写法」——去空格的产品要求本身不变。
+    assert ("容器/K8s备份" in base) or ("容器集群" in base)
     assert "容器 / K8s 备份" not in base
 
 

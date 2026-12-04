@@ -1,7 +1,5 @@
 # -*- coding: utf-8 -*-
 """备份任务相关 API：增删改查、立即执行、模板下载、批量导入。"""
-import csv
-import io
 import os
 from flask import request, jsonify, make_response
 
@@ -792,31 +790,34 @@ def discover_task_databases(task_id):
 @api_bp.route("/tasks/template", methods=["GET"])
 @login_required
 def download_template():
-    t = request.args.get("type", "db")
-    buf = io.StringIO()
-    w = csv.writer(buf)
-    # biz_system 紧随 name 之后；批量通道不强制必填（设计 §4.2.3 / §8.6），
-    # 缺列或留空时落 NULL，由 R2 回退到任务名展示。
-    w.writerow(["name", "biz_system", "db_type", "host", "port", "username", "password", "db_name",
-                "backup_type", "backup_mode", "schedule_type", "cron_expr", "interval_minutes",
-                "enabled", "retention_days", "extra_options", "备注说明"])
-    if t == "db":
-        w.writerow(["示例-mysql库备份", "OA 办公系统", "mysql", "192.168.1.1", "3306", "root", "yourpassword",
-                    "mydb", "full", "logical", "cron", "0 2 * * *", "", "1", "30", "", "每天凌晨2点全量逻辑备份"])
-        w.writerow(["示例-pg逻辑备份", "核心交易库", "postgresql", "192.168.1.2", "5432", "postgres", "pass",
-                    "mydb", "full", "logical", "none", "", "", "1", "30", "", "手动执行"])
-    else:
-        w.writerow(["示例-本地文件", "影像归档系统", "file", "", "", "", "", "",
-                    "full", "logical", "none", "", "", "1", "30",
-                    '{"source_type":"local","source_paths":["C:/data"],"target_type":"local","target_path":"D:/backup"}',
-                    "本地文件全量备份"])
-        w.writerow(["示例-远程文件", "日志采集平台", "file", "", "", "", "", "",
-                    "full", "logical", "none", "", "", "1", "30",
-                    '{"source_type":"remote","source_paths":["/opt"],"source_host":"root@192.168.1.100:22","target_type":"local","target_path":"E:/backup"}',
-                    "远程文件无Agent备份"])
-    resp = make_response(buf.getvalue().encode("utf-8-sig"))
-    resp.headers["Content-Type"] = "text/csv; charset=utf-8-sig"
-    resp.headers["Content-Disposition"] = "attachment; filename=backup_task_template.csv"
+    """下载批量导入模板。
+
+    - 默认 Excel（3 个 sheet：填写说明 / 备份任务清单 / 取值参考）；
+    - `?format=csv` 返回同表头的 CSV，供脚本或老流程使用；
+    - `?type=db|file` 选择数据库任务 / 文件任务模板。
+    """
+    from core import task_template as tpl_mod
+    from urllib.parse import quote
+
+    kind = request.args.get("type", "db")
+    fmt = (request.args.get("format") or "xlsx").strip().lower()
+    if fmt == "csv":
+        body = tpl_mod.build_csv(kind).encode("utf-8-sig")
+        resp = make_response(body)
+        resp.headers["Content-Type"] = "text/csv; charset=utf-8-sig"
+        resp.headers["Content-Disposition"] = (
+            "attachment; filename=backup_task_template.csv; filename*=UTF-8''%s"
+            % quote(tpl_mod.template_filename(kind).replace(".xlsx", ".csv")))
+        return resp
+
+    body = tpl_mod.build_workbook(kind)
+    fname = tpl_mod.template_filename(kind)
+    resp = make_response(body)
+    resp.headers["Content-Type"] = ("application/vnd.openxmlformats-officedocument"
+                                    ".spreadsheetml.sheet")
+    resp.headers["Content-Disposition"] = (
+        "attachment; filename=backup_task_template_%s.xlsx; filename*=UTF-8''%s"
+        % ("file" if kind == "file" else "db", quote(fname)))
     return resp
 
 
@@ -824,55 +825,51 @@ def download_template():
 @api_bp.route("/tasks/import", methods=["POST"])
 @login_required
 def import_tasks():
+    """批量导入任务：接受 .xlsx / .xlsm / .csv。
+
+    表头中英双语（见 core/task_importer.py）；JSON 写错、端口非数字、
+    枚举无法识别等都会带「第 N 行 + 原因」返回，不再静默跳过。
+    """
+    from core import license as license_mod  # 配额异常在下方 except 中使用
+    from core import task_importer
+
     f = request.files.get("file")
     if not f:
-        return jsonify({"error": "请上传 CSV 文件"}), 400
+        return jsonify({"error": "请上传 Excel(.xlsx) 或 CSV 文件"}), 400
     try:
-        content = f.read().decode("utf-8-sig")
+        raw = f.read()
     except Exception:
-        return jsonify({"error": "无法读取文件，请确认是 UTF-8 编码的 CSV"}), 400
-    reader = csv.DictReader(io.StringIO(content))
-    from core import license as license_mod  # 配额异常在下方 except 中使用
-    created, skipped = 0, 0
-    errors = []
-    for i, row in enumerate(reader, start=2):
-        name = (row.get("name") or "").strip()
-        db_type = (row.get("db_type") or "").strip().lower()
-        if not name or not db_type:
-            skipped += 1; continue
-        if name.startswith("示例-"):
-            skipped += 1; continue
-        if db_type not in supported_types():
-            errors.append(f"第{i}行: 不支持的数据库类型 '{db_type}'"); continue
-        data = {
-            "name": name, "db_type": db_type,
-            # 批量导入不强制必填：缺列/空值落 NULL，展示走 R2 回退（设计 §4.2.3）
-            "biz_system": (row.get("biz_system") or "").strip() or None,
-            "host": (row.get("host") or "").strip(),
-            "port": int(row["port"]) if row.get("port") else None,
-            "username": (row.get("username") or "").strip(),
-            "password": (row.get("password") or "").strip(),
-            "db_name": (row.get("db_name") or "").strip(),
-            "backup_type": (row.get("backup_type") or "full").strip(),
-            "backup_mode": (row.get("backup_mode") or "logical").strip(),
-            "schedule_type": (row.get("schedule_type") or "none").strip(),
-            "cron_expr": (row.get("cron_expr") or "").strip() or None,
-            "interval_minutes": int(row["interval_minutes"]) if row.get("interval_minutes") else None,
-            "enabled": int(row.get("enabled", "0") or 0),
-            "retention_days": int(row.get("retention_days", "30") or 30),
-            "extra_options": (row.get("extra_options") or "").strip(),
-            "demo_only": 0,
-        }
+        return jsonify({"error": "无法读取上传文件"}), 400
+    if not raw:
+        return jsonify({"error": "文件内容为空"}), 400
+
+    try:
+        tasks, skipped, errors = task_importer.build_tasks(raw, f.filename or "")
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
+    except Exception as exc:  # xlsx 解析器异常（损坏文件等）
+        return jsonify({"error": "无法解析文件：%s" % exc}), 400
+
+    created = 0
+    created_names = []
+    for data in tasks:
+        name = data.get("name") or ""
+        row = data.pop("_row", None)
         try:
+            # 免纳管 SSH 凭据：与页面创建走同一加密口径（不加密会明文落库）
+            data["extra_options"] = _secure_ssh_cred(data.get("extra_options"))
             models.create_task(data)
             created += 1
+            created_names.append(name)
         except license_mod.QuotaExceededError as qe:
-            errors.append(f"【社区版配额达到上限】第{i}行({name})未能导入并终止后续导入: {qe}")
+            errors.append("【社区版配额达到上限】第%s行(%s)未能导入并终止后续导入: %s"
+                          % (row, name, qe))
             break
         except Exception as e:
-            errors.append(f"第{i}行({name}): {e}")
+            errors.append("第%s行(%s): %s" % (row, name, e))
     scheduler.reload_scheduler()
-    return jsonify({"created": created, "skipped": skipped, "errors": errors})
+    return jsonify({"created": created, "skipped": skipped, "errors": errors,
+                    "created_names": created_names})
 
 # ---------------- 测试连接（任务表单，全数据库类型通用） ----------------
 

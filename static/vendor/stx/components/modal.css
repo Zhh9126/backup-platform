@@ -1,0 +1,106 @@
+/* ============================================================================
+ * stx · Modal (components/modal.css)
+ * ----------------------------------------------------------------------------
+ * 基于原生 <dialog>，零 JS 依赖即可获得：ESC 关闭、焦点陷阱、背景 inert。
+ * 用法：
+ *   <dialog class="stx-modal" id="m">
+ *     <form method="dialog" class="stx-modal-head">
+ *       <h3 class="stx-modal-title">标题</h3>
+ *       <button class="stx-modal-x" value="cancel" aria-label="关闭"><i class="bi bi-x-lg"></i></button>
+ *     </form>
+ *     <div class="stx-modal-body">…</div>
+ *     <footer class="stx-modal-foot">
+ *       <button class="stx-btn stx-btn--outline" value="cancel" formmethod="dialog">取消</button>
+ *       <button class="stx-btn" id="ok">确定</button>
+ *     </footer>
+ *   </dialog>
+ *   STX.modal('#m').show();  /  STX.confirm({...})
+ *
+ * 尺寸：--sm --lg --xl --full
+ * ========================================================================== */
+
+.stx-modal {
+  width: min(560px, calc(100vw - 32px));
+  max-width: 100%;
+  max-height: calc(100vh - 64px);
+  padding: 0;
+  border: 1px solid var(--stx-border-strong);
+  border-radius: var(--stx-radius-xl);
+  /* 暗色主题下弹窗底色比页面亮一档（tokens 的 --stx-modal-bg） */
+  background: var(--stx-modal-bg, var(--stx-bg));
+  color: var(--stx-fg);
+  box-shadow: var(--stx-shadow-lg);
+  overflow: hidden;
+}
+
+/* dialog 默认居中，但要显式 flex 布局以便内容区滚动 */
+.stx-modal[open] {
+  display: flex;
+  flex-direction: column;
+}
+
+.stx-modal--sm { width: min(400px, calc(100vw - 32px)); }
+.stx-modal--lg { width: min(760px, calc(100vw - 32px)); }
+.stx-modal--xl { width: min(1040px, calc(100vw - 32px)); }
+.stx-modal--full { width: calc(100vw - 32px); height: calc(100vh - 64px); max-height: none; }
+
+.stx-modal::backdrop {
+  background: var(--stx-backdrop, rgb(15 23 42 / .48));
+  backdrop-filter: blur(2px);
+}
+
+.stx-modal-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--stx-gap-3);
+  padding: 14px var(--stx-gap-4);
+  border-bottom: 1px solid var(--stx-border);
+  flex: 0 0 auto;
+}
+.stx-modal-title {
+  display: flex; align-items: center; gap: 8px;
+  margin: 0; font-size: var(--stx-fs-md); font-weight: 600; line-height: 1.3;
+}
+.stx-modal-title .bi { color: var(--stx-primary); }
+/* 副标题与关闭按钮用 --stx-fg-muted 而非 fg-subtle：
+   浅色主题下 #94A3B8 叠白底仅 2.56:1（关闭按钮是交互元素，必须看得见）。 */
+.stx-modal-sub { margin: 2px 0 0; font-size: var(--stx-fs-xs); color: var(--stx-fg-muted); font-weight: 400; }
+
+.stx-modal-x {
+  flex: 0 0 auto;
+  width: 28px; height: 28px;
+  display: inline-flex; align-items: center; justify-content: center;
+  padding: 0; border: 0; border-radius: var(--stx-radius-sm);
+  background: none; color: var(--stx-fg-muted);
+  cursor: pointer; font-size: 13px;
+}
+.stx-modal-x:hover { background: var(--stx-bg-subtle); color: var(--stx-fg); }
+
+.stx-modal-body {
+  padding: var(--stx-gap-4);
+  overflow-y: auto;
+  flex: 1 1 auto;
+  min-height: 0;
+  font-size: var(--stx-fs-base);
+  color: var(--stx-fg-muted);
+  line-height: 1.65;
+}
+
+.stx-modal-foot {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--stx-gap-2);
+  padding: 12px var(--stx-gap-4);
+  border-top: 1px solid var(--stx-border);
+  background: var(--stx-bg-subtle);
+  flex: 0 0 auto;
+}
+.stx-modal-foot .stx-modal-foot-left { margin-right: auto; }
+
+/* JS 动态弹窗升级后的宿主容器：本身不参与布局（内部 dialog 走原生 top layer） */
+.stx-modal-host { display: contents; }
+
+/* 打开时禁止背景滚动（配合 STX.modal 自动加 class） */
+body.stx-modal-open { overflow: hidden; }

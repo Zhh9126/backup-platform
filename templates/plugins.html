@@ -21,7 +21,7 @@
           '<div class="small text-muted">' + BKP.esc(r.plugin) + '</div></td>' +
           '<td class="small">' + BKP.esc(r.expected || "-") + '</td>' +
           '<td class="small">' + BKP.esc(host.version || "-") + '</td>' +
-          '<td><span class="badge ' + st[0] + '">' + st[1] + '</span></td>' +
+          '<td><span class="stx-badge ' + st[0] + '">' + st[1] + '</span></td>' +
           '<td class="small text-muted">' + BKP.esc(advice) + '</td></tr>';
       }).join("") || '<tr><td colspan="5" class="text-center text-muted py-3">无插件</td></tr>';
     }).catch(function (e) {
@@ -73,18 +73,18 @@
   <div class="toolbar-actions">
     <div class="input-group input-group-sm me-2" style="width:180px;">
       <span class="input-group-text bg-body"><i class="bi bi-hdd-network"></i></span>
-      <select id="hostSelect" class="form-select form-select-sm" title="选择目标主机">
+      <select id="hostSelect" class="stx-select stx-select--sm" title="选择目标主机">
         <option value="0">本机</option>
       </select>
     </div>
     <div class="input-group input-group-sm me-2" style="width:240px;">
       <span class="input-group-text bg-body"><i class="bi bi-search"></i></span>
-      <input id="pluginSearch" type="text" class="form-control" placeholder="搜索插件名称 / 标签…">
+      <input id="pluginSearch" type="text" class="stx-input" placeholder="搜索插件名称 / 标签…">
     </div>
-    <button class="btn btn-outline-secondary btn-sm" id="refreshBtn" title="刷新">
+    <button class="stx-btn stx-btn--outline stx-btn--sm" id="refreshBtn" title="刷新">
       <i class="bi bi-arrow-clockwise"></i> 刷新
     </button>
-    <button class="btn btn-primary btn-sm" id="batchInstallBtn" title="一键安装当前主机推荐的全部插件">
+    <button class="stx-btn stx-btn--sm" id="batchInstallBtn" title="一键安装当前主机推荐的全部插件">
       <i class="bi bi-lightning-charge-fill"></i> 一键安装所需
     </button>
   </div>
@@ -93,47 +93,27 @@
 <!-- KPI 卡片 -->
 <div class="row g-3 mb-3">
   <div class="col-md-3 col-6">
-    <div class="card-stat">
-      <div class="d-flex align-items-center gap-3">
-        <div class="stat-icon"><i class="bi bi-box-seam"></i></div>
-        <div>
-          <div class="stat-num" id="statTotal">…</div>
-          <div class="stat-label">插件总数</div>
-        </div>
-      </div>
+    <div class="stx-stat">
+      <div class="stx-stat-label"><i class="bi bi-box-seam stat-icon"></i>插件总数</div>
+      <div class="stx-stat-value" id="statTotal">…</div>
     </div>
   </div>
   <div class="col-md-3 col-6">
-    <div class="card-stat">
-      <div class="d-flex align-items-center gap-3">
-        <div class="stat-icon text-success"><i class="bi bi-check2-circle"></i></div>
-        <div>
-          <div class="stat-num" id="statInstalled">…</div>
-          <div class="stat-label">已安装</div>
-        </div>
-      </div>
+    <div class="stx-stat stx-stat--ok">
+      <div class="stx-stat-label"><i class="bi bi-check2-circle stat-icon"></i>已安装</div>
+      <div class="stx-stat-value" id="statInstalled">…</div>
     </div>
   </div>
   <div class="col-md-3 col-6">
-    <div class="card-stat">
-      <div class="d-flex align-items-center gap-3">
-        <div class="stat-icon text-warning"><i class="bi bi-star-fill"></i></div>
-        <div>
-          <div class="stat-num" id="statRecommend">…</div>
-          <div class="stat-label">推荐安装</div>
-        </div>
-      </div>
+    <div class="stx-stat stx-stat--warn">
+      <div class="stx-stat-label"><i class="bi bi-star-fill stat-icon"></i>推荐安装</div>
+      <div class="stx-stat-value" id="statRecommend">…</div>
     </div>
   </div>
   <div class="col-md-3 col-6">
-    <div class="card-stat">
-      <div class="d-flex align-items-center gap-3">
-        <div class="stat-icon text-info"><i class="bi bi-shield-check"></i></div>
-        <div>
-          <div class="stat-num" id="statSupported">…</div>
-          <div class="stat-label">当前 OS 支持</div>
-        </div>
-      </div>
+    <div class="stx-stat">
+      <div class="stx-stat-label"><i class="bi bi-shield-check stat-icon"></i>当前 OS 支持</div>
+      <div class="stx-stat-value" id="statSupported">…</div>
     </div>
   </div>
 </div>
@@ -143,18 +123,18 @@
   <div class="d-flex align-items-center justify-content-between mb-2">
     <h6 class="section-title mb-0">
       <i class="bi bi-grid-3x3-gap text-primary"></i> 备份类型覆盖矩阵
-      <span class="badge bg-secondary ms-1" id="covTotal">…</span>
+      <span class="stx-badge stx-badge--outline ms-1" id="covTotal">…</span>
     </h6>
     <div class="d-flex gap-2 align-items-center">
       <span class="text-muted small" id="covHint">每类备份都可以选择「用插件增强」或「零安装通道」</span>
-      <button class="btn btn-sm btn-outline-primary" id="covBundleBtn" title="按当前任务集合推导缺失插件并一键安装（对外一个包）">
+      <button class="stx-btn stx-btn--sm stx-btn--outline" id="covBundleBtn" title="按当前任务集合推导缺失插件并一键安装（对外一个包）">
         <i class="bi bi-box-seam me-1"></i>按任务一键补齐
       </button>
     </div>
   </div>
   <div class="table-responsive">
-    <table class="table table-sm align-middle mb-0">
-      <thead class="table-light"><tr>
+    <table class="stx-table stx-table--compact align-middle mb-0">
+      <thead class=""><tr>
         <th style="width:150px">备份类型</th><th style="width:120px">插件覆盖</th>
         <th>插件（绿=已安装 / 灰=未安装）</th>
       </tr></thead>
@@ -169,22 +149,22 @@
   <div class="d-flex align-items-center justify-content-between mb-2 flex-wrap gap-2">
     <h6 class="section-title mb-0">
       <i class="bi bi-list-check text-primary"></i> 插件版本矩阵
-      <span class="badge bg-success ms-1" id="vmOk">0</span>
-      <span class="badge bg-warning text-dark ms-1" id="vmBad">0</span>
+      <span class="stx-badge stx-badge--success-outline ms-1" id="vmOk">0</span>
+      <span class="stx-badge stx-badge--outline ms-1" id="vmBad">0</span>
     </h6>
     <div class="d-flex gap-2 align-items-center">
-      <input class="form-control form-control-sm" id="vmBundlePath" placeholder="离线包路径（.tar.gz）" style="width:280px">
-      <button class="btn btn-sm btn-outline-primary" id="vmBuildBtn" title="把常用组合（xtrabackup/pgbackrest/zstd/lvm-snapshot）打成单文件离线包">
+      <input class="stx-input stx-input--sm" id="vmBundlePath" placeholder="离线包路径（.tar.gz）" style="width:280px">
+      <button class="stx-btn stx-btn--sm stx-btn--outline" id="vmBuildBtn" title="把常用组合（xtrabackup/pgbackrest/zstd/lvm-snapshot）打成单文件离线包">
         <i class="bi bi-box-seam me-1"></i>生成离线包
       </button>
-      <button class="btn btn-sm btn-outline-success" id="vmImportBtn" title="导入离线包：校验 sha256 后逐个安装">
+      <button class="stx-btn stx-btn--sm stx-btn--outline" id="vmImportBtn" title="导入离线包：校验 sha256 后逐个安装">
         <i class="bi bi-box-arrow-in-down me-1"></i>导入离线包
       </button>
     </div>
   </div>
   <div class="table-responsive">
-    <table class="table table-sm align-middle mb-0">
-      <thead class="table-light"><tr>
+    <table class="stx-table stx-table--compact align-middle mb-0">
+      <thead class=""><tr>
         <th style="width:220px">插件</th><th style="width:120px">期望版本</th>
         <th style="width:120px">已装版本</th><th style="width:110px">状态</th><th>建议</th>
       </tr></thead>
@@ -207,7 +187,7 @@
   <div class="d-flex align-items-center justify-content-between mb-3">
     <h6 class="section-title mb-0">
       <i class="bi bi-check2-circle text-success"></i>
-      已安装 <span class="badge bg-success bg-opacity-75 ms-1" id="installedCount">0</span>
+      已安装 <span class="stx-badge stx-badge--success-outline ms-1" id="installedCount">0</span>
     </h6>
     <span class="text-muted small" id="installedHint">目标主机已具备的备份客户端，可立即用于备份任务</span>
   </div>
@@ -224,7 +204,7 @@
   <div class="d-flex align-items-center justify-content-between mb-3">
     <h6 class="section-title mb-0">
       <i class="bi bi-shop text-primary"></i>
-      插件市场 <span class="badge bg-primary bg-opacity-75 ms-1" id="marketCount">0</span>
+      插件市场 <span class="stx-badge stx-badge--outline ms-1" id="marketCount">0</span>
     </h6>
     <span class="text-muted small">点击"一键安装"即可在服务端拉取并安装，过程可在弹窗中查看日志</span>
   </div>
@@ -242,21 +222,21 @@
     <h6 class="section-title mb-0">
       <i class="bi bi-journal-code text-info"></i>
       JDBC 驱动管理
-      <span class="badge bg-info bg-opacity-75 ms-1" id="jdbcDriverCount">0</span>
+      <span class="stx-badge stx-badge--outline ms-1" id="jdbcDriverCount">0</span>
     </h6>
     <div class="d-flex gap-2">
       <span class="text-muted small align-self-center" id="jvmStatus" title="直连测试优先使用原生 Python 驱动，无需 Java">直连状态检测中…</span>
-      <label class="btn btn-outline-primary btn-sm mb-0" for="jdbcUploadInput" title="上传自定义 JDBC 驱动 jar 包">
+      <label class="stx-btn stx-btn--outline stx-btn--sm mb-0" for="jdbcUploadInput" title="上传自定义 JDBC 驱动 jar 包">
         <i class="bi bi-cloud-arrow-up"></i> 上传驱动 jar
       </label>
       <input type="file" id="jdbcUploadInput" class="d-none" accept=".jar">
-      <button class="btn btn-outline-secondary btn-sm" id="jdbcRefreshBtn" title="刷新驱动列表">
+      <button class="stx-btn stx-btn--outline stx-btn--sm" id="jdbcRefreshBtn" title="刷新驱动列表">
         <i class="bi bi-arrow-clockwise"></i> 刷新
       </button>
     </div>
   </div>
   <div class="table-responsive">
-    <table class="table table-hover table-sm align-middle mb-0">
+    <table class="stx-table stx-table--compact align-middle mb-0">
       <thead>
         <tr>
           <th>驱动 jar</th>
@@ -274,7 +254,7 @@
   <div class="mt-3 p-3 bg-light rounded border">
     <div class="d-flex flex-wrap gap-2 align-items-center">
       <span class="text-muted small"><i class="bi bi-plug"></i> JDBC 直连测试：</span>
-      <select id="jdbcTestType" class="form-select form-select-sm" style="width:130px;">
+      <select id="jdbcTestType" class="stx-select stx-select--sm" style="width:130px;">
         <option value="mysql">MySQL</option>
         <option value="mariadb">MariaDB</option>
         <option value="postgresql">PostgreSQL</option>
@@ -283,12 +263,12 @@
         <option value="kingbase">KingbaseES</option>
         <option value="sqlserver">SQL Server</option>
       </select>
-      <input id="jdbcTestHost" class="form-control form-control-sm" style="width:140px;" placeholder="主机 127.0.0.1">
-      <input id="jdbcTestPort" class="form-control form-control-sm" style="width:90px;" placeholder="端口">
-      <input id="jdbcTestDb" class="form-control form-control-sm" style="width:130px;" placeholder="库名(可选)">
-      <input id="jdbcTestUser" class="form-control form-control-sm" style="width:120px;" placeholder="用户名">
-      <input id="jdbcTestPwd" type="password" class="form-control form-control-sm" style="width:130px;" placeholder="密码">
-      <button class="btn btn-primary btn-sm" id="jdbcTestBtn"><i class="bi bi-lightning-fill"></i> 测试连接</button>
+      <input id="jdbcTestHost" class="stx-input stx-input--sm" style="width:140px;" placeholder="主机 127.0.0.1">
+      <input id="jdbcTestPort" class="stx-input stx-input--sm" style="width:90px;" placeholder="端口">
+      <input id="jdbcTestDb" class="stx-input stx-input--sm" style="width:130px;" placeholder="库名(可选)">
+      <input id="jdbcTestUser" class="stx-input stx-input--sm" style="width:120px;" placeholder="用户名">
+      <input id="jdbcTestPwd" type="password" class="stx-input stx-input--sm" style="width:130px;" placeholder="密码">
+      <button class="stx-btn stx-btn--sm" id="jdbcTestBtn"><i class="bi bi-lightning-fill"></i> 测试连接</button>
     </div>
     <div id="jdbcTestResult" class="small mt-2 d-none"></div>
     <div class="small text-muted mt-1">
@@ -297,10 +277,7 @@
       SQL Server 备份能力在「备份任务 → 新建任务 → 逻辑备份（JDBC）」。
     </div>
     <div class="d-flex flex-wrap gap-2 align-items-center mt-2 pt-2 border-top">
-      <div class="form-check form-switch mb-0">
-        <input class="form-check-input" type="checkbox" id="jdbcLegacyTls">
-        <label class="form-check-label small" for="jdbcLegacyTls">兼容旧版 TLS（SQL Server 2008 等仅支持 TLS 1.0）</label>
-      </div>
+      <label class="stx-check mb-0 small" for="jdbcLegacyTls"><input class="stx-switch" type="checkbox" id="jdbcLegacyTls">兼容旧版 TLS（SQL Server 2008 等仅支持 TLS 1.0）</label>
       <span class="small text-muted" id="jdbcLegacyTlsStatus">检测中…</span>
     </div>
     <div class="small text-muted mt-1">
@@ -310,17 +287,17 @@
 </div>
 
 <!-- 安装日志 modal -->
-<div class="modal fade" id="pluginLogModal" tabindex="-1">
-  <div class="modal-dialog modal-lg modal-dialog-scrollable">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h5 class="modal-title">
+<dialog class="stx-modal stx-modal--lg" id="pluginLogModal">
+  
+    
+      <div class="stx-modal-head">
+        <h5 class="stx-modal-title">
           <i class="bi bi-file-earmark-text me-2"></i>
           <span id="logTitle">插件日志</span>
         </h5>
-        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        <button type="button" class="stx-modal-x" data-close aria-label="关闭"><i class="bi bi-x-lg"></i></button>
       </div>
-      <div class="modal-body">
+      <div class="stx-modal-body">
         <div class="mb-2 small text-muted">
           插件ID: <code id="logPluginId">—</code>
           <span class="ms-3">状态：<span id="logStatus">—</span></span>
@@ -330,17 +307,17 @@
         </div>
         <pre id="logBody" class="plugin-log-body">加载中…</pre>
       </div>
-      <div class="modal-footer">
-        <button type="button" class="btn btn-secondary btn-sm" data-bs-dismiss="modal">关闭</button>
-      </div>
-    </div>
-  </div>
-</div>
+      <footer class="stx-modal-foot">
+        <button type="button" class="stx-btn stx-btn--outline stx-btn--sm" data-close>关闭</button>
+      </footer>
+    
+  
+</dialog>
 {% endblock %}
 
 {% block scripts %}
-<link rel="stylesheet" href="/static/css/plugins.css?v=2026112915">
-<script src="/static/js/plugins.js?v=2026120101"></script>
+<link rel="stylesheet" href="/static/css/plugins.css?v=2026120451">
+<script src="/static/js/plugins.js?v=2026120451"></script>
 
 
 
@@ -361,7 +338,7 @@
         var badges = (r.plugins || []).map(function (p) {
           var cls = p.installed ? "bg-success-subtle text-success-emphasis border-success-subtle"
                                 : "bg-light text-muted border";
-          return '<span class="badge ' + cls + ' me-1 mb-1" title="' + BKP.esc(p.category || "") + '">' +
+          return '<span class="stx-badge ' + cls + ' me-1 mb-1" title="' + BKP.esc(p.category || "") + '">' +
                  (p.installed ? "✓ " : "") + BKP.esc(p.name || p.id) + '</span>';
         }).join("");
         var ratio = r.total ? Math.round(r.installed * 100 / r.total) : 0;

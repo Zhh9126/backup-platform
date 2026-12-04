@@ -6,51 +6,46 @@
     <div class="page-sub">制定自动恢复校验策略，定期验证备份可恢复性，并查看恢复测试报告</div>
   </div>
   <div>
-    <button class="btn btn-outline-secondary btn-sm" onclick="refreshAll()" title="刷新"><i class="bi bi-arrow-clockwise"></i> 刷新</button>
-    <button class="btn btn-primary btn-sm" onclick="openPolicyModal()" title="新建校验策略"><i class="bi bi-plus-lg"></i> 新建校验策略</button>
+    <button class="stx-btn stx-btn--outline stx-btn--sm" onclick="refreshAll()" title="刷新"><i class="bi bi-arrow-clockwise"></i> 刷新</button>
+    <button class="stx-btn stx-btn--sm" onclick="openPolicyModal()" title="新建校验策略"><i class="bi bi-plus-lg"></i> 新建校验策略</button>
   </div>
 </div>
 
 <!-- KPI 卡片 -->
 <div class="row g-3 mb-3">
   <div class="col-md">
-    <div class="card-stat">
-      <div class="stat-icon bg-primary bg-opacity-10 text-primary"><i class="bi bi-journal-check"></i></div>
-      <div class="stat-num" id="statPolicyCount">0</div>
-      <div class="stat-label">校验策略</div>
+    <div class="stx-stat">
+      <div class="stx-stat-label"><i class="bi bi-journal-check stat-icon"></i>校验策略</div>
+      <div class="stx-stat-value" id="statPolicyCount">0</div>
     </div>
   </div>
   <div class="col-md">
-    <div class="card-stat">
-      <div class="stat-icon bg-success bg-opacity-10 text-success"><i class="bi bi-check-circle"></i></div>
-      <div class="stat-num" id="statSuccessCount">0</div>
-      <div class="stat-label">测试通过</div>
+    <div class="stx-stat stx-stat--ok">
+      <div class="stx-stat-label"><i class="bi bi-check-circle stat-icon"></i>测试通过</div>
+      <div class="stx-stat-value" id="statSuccessCount">0</div>
     </div>
   </div>
   <div class="col-md">
-    <div class="card-stat">
-      <div class="stat-icon bg-warning bg-opacity-10 text-warning"><i class="bi bi-exclamation-circle"></i></div>
-      <div class="stat-num" id="statPartialCount">0</div>
-      <div class="stat-label">部分通过</div>
+    <div class="stx-stat stx-stat--warn">
+      <div class="stx-stat-label"><i class="bi bi-exclamation-circle stat-icon"></i>部分通过</div>
+      <div class="stx-stat-value" id="statPartialCount">0</div>
     </div>
   </div>
   <div class="col-md">
-    <div class="card-stat">
-      <div class="stat-icon bg-danger bg-opacity-10 text-danger"><i class="bi bi-x-circle"></i></div>
-      <div class="stat-num" id="statFailedCount">0</div>
-      <div class="stat-label">测试失败</div>
+    <div class="stx-stat stx-stat--bad">
+      <div class="stx-stat-label"><i class="bi bi-x-circle stat-icon"></i>测试失败</div>
+      <div class="stx-stat-value" id="statFailedCount">0</div>
     </div>
   </div>
   <div class="col-md">
-    <div class="card-stat">
-      <div class="stat-icon bg-info bg-opacity-10 text-info"><i class="bi bi-clock-history"></i></div>
-      <div class="stat-num" id="statLastTest">—</div>
-      <div class="stat-label">最近测试</div>
+    <div class="stx-stat">
+      <div class="stx-stat-label"><i class="bi bi-clock-history stat-icon"></i>最近测试</div>
+      <div class="stx-stat-value" id="statLastTest">—</div>
     </div>
   </div>
 </div>
 
-<div class="alert alert-info small">
+<div class="stx-alert stx-alert--info small">
   文件、摘要与工具检查通过后显示“部分通过”。只有同一备份恢复出的隔离副本当前可查询，才显示“通过”。
   系统会自动检查该备份的就绪测试副本；可在克隆服务中创建隔离副本后重新校验。
 </div>
@@ -60,7 +55,7 @@
     <div class="fw-bold"><i class="bi bi-shield-check me-1"></i>恢复校验策略</div>
   </div>
   <div class="table-responsive" style="flex:1">
-    <table class="table table-hover align-middle mb-0">
+    <table class="stx-table align-middle mb-0">
       <thead><tr>
         <th>数据库实例</th>
         <th>恢复池</th>
@@ -81,7 +76,7 @@
     <div class="fw-bold"><i class="bi bi-file-earmark-text me-1"></i>恢复测试报告</div>
   </div>
   <div class="table-responsive" style="flex:1">
-    <table class="table table-hover align-middle mb-0">
+    <table class="stx-table align-middle mb-0">
       <thead><tr>
         <th>实例</th>
         <th>结果</th>
@@ -96,79 +91,73 @@
 </div>
 
 <!-- 新建/编辑策略模态框 -->
-<div class="modal fade" id="verifyPolicyModal" tabindex="-1">
-  <div class="modal-dialog modal-lg">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h5 class="modal-title" id="verifyPolicyModalTitle">新建校验策略</h5>
-        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+<dialog class="stx-modal stx-modal--lg" id="verifyPolicyModal">
+  
+    
+      <div class="stx-modal-head">
+        <h5 class="stx-modal-title" id="verifyPolicyModalTitle">新建校验策略</h5>
+        <button type="button" class="stx-modal-x" data-close aria-label="关闭"><i class="bi bi-x-lg"></i></button>
       </div>
-      <div class="modal-body">
+      <div class="stx-modal-body">
         <form id="verifyPolicyForm">
           <input type="hidden" id="vp_id">
           <div class="row g-3">
             <div class="col-md-6">
-              <label class="form-label">策略名称 *</label>
-              <input class="form-control" id="vp_name" required placeholder="例如：MySQL 每日恢复校验">
+              <label class="stx-label">策略名称 *</label>
+              <input class="stx-input" id="vp_name" required placeholder="例如：MySQL 每日恢复校验">
             </div>
             <div class="col-md-6">
-              <label class="form-label">备份任务 *</label>
-              <select class="form-select" id="vp_task_id" required></select>
+              <label class="stx-label">备份任务 *</label>
+              <select class="stx-select" id="vp_task_id" required></select>
             </div>
             <div class="col-md-6">
-              <label class="form-label">恢复池 / 恢复目录</label>
-              <input class="form-control" id="vp_recovery_pool" placeholder="用于存放临时恢复文件的目录">
+              <label class="stx-label">恢复池 / 恢复目录</label>
+              <input class="stx-input" id="vp_recovery_pool" placeholder="用于存放临时恢复文件的目录">
             </div>
             <div class="col-md-6">
-              <label class="form-label">调度类型 *</label>
-              <select class="form-select" id="vp_schedule_type" required>
+              <label class="stx-label">调度类型 *</label>
+              <select class="stx-select" id="vp_schedule_type" required>
                 <option value="manual">手动</option>
                 <option value="cron">Cron 表达式</option>
                 <option value="interval">固定间隔(分钟)</option>
               </select>
             </div>
             <div class="col-md-6" id="cronInput">
-              <label class="form-label">Cron 表达式</label>
-              <input class="form-control" id="vp_cron_expr" placeholder="0 2 * * 1">
+              <label class="stx-label">Cron 表达式</label>
+              <input class="stx-input" id="vp_cron_expr" placeholder="0 2 * * 1">
             </div>
             <div class="col-md-6" id="intervalInput" style="display:none">
-              <label class="form-label">间隔分钟数</label>
-              <input class="form-control" id="vp_interval_minutes" type="number" min="5" placeholder="60">
+              <label class="stx-label">间隔分钟数</label>
+              <input class="stx-input" id="vp_interval_minutes" type="number" min="5" placeholder="60">
             </div>
             <div class="col-md-6">
-              <label class="form-label">克隆保留（分钟）</label>
-              <input class="form-control" id="vp_clone_retention_min" type="number" value="30" min="0">
+              <label class="stx-label">克隆保留（分钟）</label>
+              <input class="stx-input" id="vp_clone_retention_min" type="number" value="30" min="0">
             </div>
             <div class="col-md-6">
-              <label class="form-label">自动演练等待上限（分钟）</label>
-              <input class="form-control" id="vp_auto_test_timeout_min" type="number" value="30" min="5">
+              <label class="stx-label">自动演练等待上限（分钟）</label>
+              <input class="stx-input" id="vp_auto_test_timeout_min" type="number" value="30" min="5">
             </div>
             <div class="col-md-6 d-flex align-items-center">
-              <div class="form-check form-switch mt-2">
-                <input class="form-check-input" type="checkbox" id="vp_auto_restore_test" checked>
-                <label class="form-check-label" for="vp_auto_restore_test">
+              <label class="stx-check mt-2" for="vp_auto_restore_test"><input class="stx-switch" type="checkbox" id="vp_auto_restore_test" checked>
                   自动恢复测试（无就绪副本时自动拉起演练副本并实启校验，完成后自动清理）
                 </label>
-              </div>
             </div>
             <div class="col-md-6 d-flex align-items-center">
-              <div class="form-check form-switch mt-2">
-                <input class="form-check-input" type="checkbox" id="vp_enabled" checked>
-                <label class="form-check-label" for="vp_enabled">启用策略</label>
-              </div>
+              <label class="stx-check mt-2" for="vp_enabled"><input class="stx-switch" type="checkbox" id="vp_enabled" checked>启用策略</label>
             </div>
           </div>
         </form>
       </div>
-      <div class="modal-footer">
-        <button class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
-        <button class="btn btn-primary" id="vpSubmitBtn" onclick="saveVerifyPolicy()">保存</button>
-      </div>
-    </div>
-  </div>
-</div>
+      <footer class="stx-modal-foot">
+        <button class="stx-btn stx-btn--outline" data-close>取消</button>
+        <button class="stx-btn" id="vpSubmitBtn" onclick="saveVerifyPolicy()">保存</button>
+      </footer>
+    
+  
+</dialog>
 {% endblock %}
 
 {% block scripts %}
-<script src="/static/js/restore_verify.js?v=2026112915"></script>
+<script src="/static/js/restore_verify.js?v=2026120451"></script>
 {% endblock %}

@@ -27,12 +27,12 @@
   function fmt(t) { return t ? String(t).replace("T", " ").slice(0, 19) : "-"; }
   function bool(v) { return v === 1 || v === true || v === "1"; }
   function badge(text, cls) {
-    return '<span class="badge ' + (cls || "bg-secondary") + '">' + esc(text) + "</span>";
+    return '<span class="stx-badge ' + (cls ||"bg-secondary") + '">' + esc(text) + "</span>";
   }
   function modal(id) {
     const el = $(id);
     if (!el) return null;
-    return window.bootstrap.Modal.getOrCreateInstance(el);
+    return window.STX.modal(el);
   }
 
   // Pager 是可选公共组件：缺失时退化为全量渲染，页面不因此崩掉
@@ -57,7 +57,7 @@
       out.push(badge("公开 API " + c.public_apis.length, "bg-info"));
     }
     if (c.unofficial && c.unofficial.length) {
-      out.push(badge("非公开命中 " + c.unofficial.length + "（不调用）", "bg-warning text-dark"));
+      out.push(badge("非公开命中 " + c.unofficial.length + "（不调用）", "stx-badge--warning"));
     }
     if (!Object.keys(c).length) out.push('<span class="text-muted small">未探测</span>');
     return out.join(" ");
@@ -91,10 +91,10 @@
           (d.last_check_at ? '<div class="text-muted small">' + fmt(d.last_check_at) + "</div>" : "") +
         "</td>" +
         '<td class="d-flex flex-wrap gap-1">' +
-          '<button class="btn btn-sm btn-outline-primary" data-act="probe" data-id="' + d.id + '">探测</button>' +
-          '<button class="btn btn-sm btn-outline-secondary" data-act="assets" data-id="' + d.id + '">资产</button>' +
-          '<button class="btn btn-sm btn-outline-secondary" data-act="edit" data-id="' + d.id + '">编辑</button>' +
-          '<button class="btn btn-sm btn-outline-danger" data-act="del" data-id="' + d.id + '">删除</button>' +
+          '<button class="stx-btn stx-btn--sm stx-btn--outline" data-act="probe" data-id="' + d.id + '">探测</button>' +
+          '<button class="stx-btn stx-btn--sm stx-btn--outline" data-act="assets" data-id="' + d.id + '">资产</button>' +
+          '<button class="stx-btn stx-btn--sm stx-btn--outline" data-act="edit" data-id="' + d.id + '">编辑</button>' +
+          '<button class="stx-btn stx-btn--sm stx-btn--danger-outline" data-act="del" data-id="' + d.id + '">删除</button>' +
         "</td></tr>";
     }).join("");
   }
@@ -163,7 +163,7 @@
     try {
       if (id) await api("PUT", BASE + "/devices/" + id, p);
       else await api("POST", BASE + "/devices", p);
-      modal("synDeviceModal").hide();
+      modal("synDeviceModal").close();
       ok("设备已保存");
       await loadDevices();
     } catch (e) { fail(e); }
@@ -177,7 +177,7 @@
     rows.push(["DSM 版本 / 型号", esc([out.dsm_version, out.model].filter(Boolean).join(" / ") || "-")]);
     rows.push(["发现 API 数", esc(out.api_count != null ? out.api_count : "-")]);
     rows.push(["官方公开 API", (out.public_apis || []).map(x => "<code>" + esc(x) + "</code>").join(" ") || "-"]);
-    rows.push(["非公开命中", (out.unofficial || []).map(x => badge(x, "bg-warning text-dark")).join(" ") || "无"]);
+    rows.push(["非公开命中", (out.unofficial || []).map(x => badge(x, "stx-badge--warning")).join(" ") || "无"]);
     rows.push(["共享文件夹", esc(out.share_count != null ? out.share_count : "-") +
       ((out.shares || []).length ? "（" + esc(out.shares.slice(0, 8).join("、")) + "）" : "")]);
     if (out.error) rows.push(["错误", '<span class="text-danger">' + esc(out.error) +
@@ -185,10 +185,10 @@
     if (out.note) rows.push(["边界说明", '<span class="text-muted">' + esc(out.note) + "</span>"]);
     if (out.warning) rows.push(["提示", '<span class="text-warning">' + esc(out.warning) + "</span>"]);
     $("synProbeBody").innerHTML =
-      '<table class="table table-sm mb-0"><tbody>' +
+      '<table class="stx-table stx-table--compact mb-0"><tbody>' +
       rows.map(r => "<tr><th style='width:150px'>" + r[0] + "</th><td>" + r[1] + "</td></tr>").join("") +
       "</tbody></table>" +
-      '<div class="alert alert-light border mt-3 mb-0 small">探测走的是真实 DSM Web API。' +
+      '<div class="stx-alert border mt-3 mb-0 small">探测走的是真实 DSM Web API。' +
       "「非公开命中」只表示 API 名称出现在能力发现结果里，平台<strong>未调用、不承诺可用</strong>；" +
       "SAN Manager 裸 LUN 不做块级备份。</div>";
     modal("synProbeModal").show();
@@ -241,15 +241,14 @@
         return;
       }
       $("synAssetList").innerHTML = SHARES.map(s =>
-        '<div class="form-check small">' +
-        '<input class="form-check-input syn-share" type="checkbox" value="' + esc(s.path) +
+        '<label class="stx-check small">' +
+        '<input type="checkbox" class="syn-share" value="' + esc(s.path) +
         '" id="syn_sh_' + esc(String(s.path).replace(/[^a-zA-Z0-9]/g, "_")) + '"' +
         (SELECTED.has(s.path) ? " checked" : "") + ">" +
-        '<label class="form-check-label" for="syn_sh_' + esc(String(s.path).replace(/[^a-zA-Z0-9]/g, "_")) + '">' +
         "<code>" + esc(s.path) + "</code>" +
         (s.real_path ? ' <span class="text-muted">→ ' + esc(s.real_path) + "</span>" : "") +
         (s.size ? " · " + esc(humanSize(s.size)) : "") +
-        "</label></div>").join("");
+        "</label>").join("");
     } catch (e) {
       fail(e);
       $("synAssetList").innerHTML = '<div class="text-danger small">' + esc(errMsg(e)) + "</div>";
@@ -268,7 +267,7 @@
       const out = await api("POST", BASE + "/devices/" + id + "/assets",
         { path: paths[0], max_files: 200000 });
       $("synQuickResult").innerHTML =
-        '<div class="alert alert-light border py-2 mb-0"><strong>' + esc(out.root) + "</strong>：" +
+        '<div class="stx-alert border py-2 mb-0"><strong>' + esc(out.root) + "</strong>：" +
         out.files + " 个文件 / " + out.dirs + " 个目录 / " + esc(humanSize(out.bytes)) +
         (out.unreadable ? " · <span class='text-warning'>" + out.unreadable + " 个目录无权限已跳过</span>" : "") +
         (out.truncated ? " · <span class='text-warning'>已达枚举上限，实际文件更多</span>" : "") +
@@ -296,7 +295,7 @@
     try {
       const out = await api("POST", BASE + "/devices/" + id + "/quick-task", payload);
       $("synQuickResult").innerHTML =
-        '<div class="alert alert-success py-2 mb-0">已创建备份任务 <strong>' + out.id +
+        '<div class="stx-alert stx-alert--success py-2 mb-0">已创建备份任务 <strong>' + out.id +
         "</strong>（" + (out.strategy === "mixed" ? "全量 " + esc(out.full_cron) +
           " + 每 " + out.incremental_minutes + " 分钟增量" : "仅全量") + "）：" +
         esc(out.paths.join("、")) + "。<br><span class='text-muted'>" + esc(out.note || "") +
@@ -321,7 +320,7 @@
       "<td>" + esc(t.biz_system || "-") + "</td>" +
       "<td><code>" + esc((t.paths || []).join("、") || "-") + "</code></td>" +
       "<td>" + (t.mixed_backup ? badge("全量+增量", "bg-info") : badge("仅全量", "bg-secondary")) +
-        (t.enabled ? "" : " " + badge("已停用", "bg-warning text-dark")) + "</td>" +
+        (t.enabled ? "" : " " + badge("已停用", "stx-badge--warning")) + "</td>" +
       "<td>" + statusBadge(t.last_status || "never") + "</td>" +
       "<td>" + fmt(t.last_run_at) + "</td></tr>").join("");
   }
@@ -338,7 +337,7 @@
   async function loadScenarios() {
     try {
       SCENARIOS = await api("GET", BASE + "/scenarios");
-      const cls = { implemented: "bg-success", planned: "bg-info", boundary: "bg-warning text-dark" };
+      const cls = { implemented: "bg-success", planned: "bg-info", boundary: "stx-badge--warning" };
       const label = { implemented: "已落地", planned: "待立项/仅探测", boundary: "明确边界" };
       let html = '<div class="row g-2">';
       (SCENARIOS.channels || []).forEach(s => {
@@ -355,7 +354,7 @@
       html += "</div>";
       html += '<h6 class="mt-3">iSCSI / SAN 交付信息模板</h6><div class="border rounded p-2 small">' +
         (SCENARIOS.delivery_template || []).map(x => "<div>" + esc(x) + "</div>").join("") + "</div>";
-      html += '<div class="alert alert-light border mt-3 mb-0 small">' +
+      html += '<div class="stx-alert border mt-3 mb-0 small">' +
         esc(SCENARIOS.note || "") + "</div>";
       $("synScenarios").innerHTML = html;
     } catch (e) {

@@ -8,12 +8,12 @@
       <div class="page-sub">面向 AI 工作负载的跨层一致性保护：模型权重/检查点 · 训练数据集 · 向量索引（Qdrant / Chroma）· 关系元数据 · 编排配置 —— 七层状态作为一个恢复单元对待</div>
     </div>
     <div class="btn-row">
-      <button class="btn btn-primary" onclick="openAiPlanModal()"><i class="bi bi-plus-lg"></i> 新建保护计划</button>
-      <button class="btn btn-outline-secondary" onclick="loadAiPlans()"><i class="bi bi-arrow-clockwise"></i> 刷新</button>
+      <button class="stx-btn" onclick="openAiPlanModal()"><i class="bi bi-plus-lg"></i> 新建保护计划</button>
+      <button class="stx-btn stx-btn--outline" onclick="loadAiPlans()"><i class="bi bi-arrow-clockwise"></i> 刷新</button>
     </div>
   </div>
 
-  <div class="alert alert-light border small mb-3">
+  <div class="stx-alert border small mb-3">
     <b>为什么需要"跨层一致性"：</b>向量索引、嵌入模型版本、关系元数据与对象存储若不在同一恢复点，
     系统会"看似启动、实则输出错误"（引用错乱、grounding 失效）。保护计划把多层资产编入同一恢复单元，
     一次运行产出<b>组恢复点（epoch）</b>与<b>层间偏差（drift）</b>报告——偏差超过阈值即如实告警。
@@ -24,71 +24,68 @@
 
 
 <!-- 新建/编辑计划 -->
-<div class="modal fade" id="aiPlanModal" tabindex="-1">
-  <div class="modal-dialog modal-lg">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h5 class="modal-title" id="aiPlanTitle">新建保护计划</h5>
-        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+<dialog class="stx-modal stx-modal--lg" id="aiPlanModal">
+  
+    
+      <div class="stx-modal-head">
+        <h5 class="stx-modal-title" id="aiPlanTitle">新建保护计划</h5>
+        <button type="button" class="stx-modal-x" data-close aria-label="关闭"><i class="bi bi-x-lg"></i></button>
       </div>
-      <div class="modal-body">
+      <div class="stx-modal-body">
         <div class="mb-2">
-          <label class="form-label">计划名称 *</label>
-          <input class="form-control" id="ai_name" placeholder="如：RAG 知识库生产保护（索引+元数据+文档）">
+          <label class="stx-label">计划名称 *</label>
+          <input class="stx-input" id="ai_name" placeholder="如：RAG 知识库生产保护（索引+元数据+文档）">
         </div>
         <div class="row g-2">
           <div class="col-md-4">
-            <label class="form-label">层间偏差阈值（秒）</label>
-            <input class="form-control" id="ai_drift" type="number" value="300"
+            <label class="stx-label">层间偏差阈值（秒）</label>
+            <input class="stx-input" id="ai_drift" type="number" value="300"
                    title="组内各成员最近成功备份时间的最大允许偏差；超过即判定该恢复点跨层不一致">
           </div>
           <div class="col-md-4">
-            <label class="form-label">周期执行 cron（可选，空=手动）</label>
-            <input class="form-control" id="ai_cron" placeholder="如 0 3 * * *">
+            <label class="stx-label">周期执行 cron（可选，空=手动）</label>
+            <input class="stx-input" id="ai_cron" placeholder="如 0 3 * * *">
           </div>
           <div class="col-md-4">
-            <label class="form-label">备注</label>
-            <input class="form-control" id="ai_remark">
+            <label class="stx-label">备注</label>
+            <input class="stx-input" id="ai_remark">
           </div>
         </div>
-        <div class="form-check form-switch mt-2">
-          <input class="form-check-input" type="checkbox" id="ai_enabled" checked>
-          <label class="form-check-label small" for="ai_enabled">启用（停用后仅保留配置，不参与 cron 周期执行）</label>
-        </div>
-        <label class="form-label mt-2">成员资产（把多层资产编入同一恢复单元）</label>
-        <table class="table table-sm mb-1" id="aiMemberTable">
+        <label class="stx-check mt-2 small" for="ai_enabled"><input class="stx-switch" type="checkbox" id="ai_enabled" checked>启用（停用后仅保留配置，不参与 cron 周期执行）</label>
+        <label class="stx-label mt-2">成员资产（把多层资产编入同一恢复单元）</label>
+        <table class="stx-table stx-table--compact mb-1" id="aiMemberTable">
           <thead><tr>
             <th style="width:44%">备份任务</th><th style="width:34%">所属状态层</th><th></th>
           </tr></thead>
           <tbody id="aiMemberRows"></tbody>
         </table>
         <div class="d-flex gap-2 mt-1 flex-wrap">
-          <button class="btn btn-sm btn-outline-secondary" onclick="aiAddMemberRow()"><i class="bi bi-plus"></i> 添加成员</button>
-          <button class="btn btn-sm btn-outline-primary" type="button" data-bs-toggle="collapse" data-bs-target="#aiQuickCreate">
+          <button class="stx-btn stx-btn--sm stx-btn--outline" onclick="aiAddMemberRow()"><i class="bi bi-plus"></i> 添加成员</button>
+          <button class="stx-btn stx-btn--sm stx-btn--outline" type="button" data-bs-toggle="collapse" data-bs-target="#aiQuickCreate">
             <i class="bi bi-plus-circle"></i> 新建资产备份任务
           </button>
         </div>
 
-        <div id="aiNoTaskTip" class="alert alert-warning small mt-2 mb-0 d-none">平台还没有任何备份任务。AI 资产（模型权重目录、训练数据集、配置清单）可直接在这里建一个文件类备份任务：点「新建资产备份任务」填路径即可；数据库 / 向量库资产请先到「数据库备份」创建任务，再回来编组。</div>
+        <div id="aiNoTaskTip" class="stx-alert stx-alert--warning small mt-2 mb-0 d-none">平台还没有任何备份任务。AI 资产（模型权重目录、训练数据集、配置清单）可直接在这里建一个文件类备份任务：点「新建资产备份任务」填路径即可；数据库 / 向量库资产请先到「数据库备份」创建任务，再回来编组。</div>
 
         <div class="collapse mt-2" id="aiQuickCreate">
           <div class="border rounded-3 p-3 bg-light">
             <div class="row g-2">
               <div class="col-md-4">
-                <label class="form-label small">任务名称</label>
-                <input class="form-control form-control-sm" id="ai_q_name" placeholder="如：Qwen2.5-7B 权重">
+                <label class="stx-label small">任务名称</label>
+                <input class="stx-input stx-input--sm" id="ai_q_name" placeholder="如：Qwen2.5-7B 权重">
               </div>
               <div class="col-md-3">
-                <label class="form-label small">所在主机</label>
-                <input class="form-control form-control-sm" id="ai_q_host" value="127.0.0.1" placeholder="本机填 127.0.0.1">
+                <label class="stx-label small">所在主机</label>
+                <input class="stx-input stx-input--sm" id="ai_q_host" value="127.0.0.1" placeholder="本机填 127.0.0.1">
               </div>
               <div class="col-md-5">
-                <label class="form-label small">资产路径（逗号或换行分隔，须为绝对路径）</label>
-                <input class="form-control form-control-sm" id="ai_q_paths" placeholder="/data/models/qwen2.5-7b, /data/lora">
+                <label class="stx-label small">资产路径（逗号或换行分隔，须为绝对路径）</label>
+                <input class="stx-input stx-input--sm" id="ai_q_paths" placeholder="/data/models/qwen2.5-7b, /data/lora">
               </div>
             </div>
             <div class="d-flex align-items-center gap-2 mt-2 flex-wrap">
-              <button class="btn btn-sm btn-primary" type="button" onclick="aiQuickCreateAssetTask()"><i class="bi bi-check2"></i> 创建并加入成员</button>
+              <button class="stx-btn stx-btn--sm" type="button" onclick="aiQuickCreateAssetTask()"><i class="bi bi-check2"></i> 创建并加入成员</button>
               <span class="small text-muted">创建的是「文件备份」任务；远程主机需在任务高级选项里配置 SSH 凭据。</span>
             </div>
             <div class="text-danger small mt-1" id="ai_quick_msg"></div>
@@ -101,26 +98,26 @@
         </div>
         <div class="text-danger small mt-2" id="ai_plan_msg"></div>
       </div>
-      <div class="modal-footer">
-        <button class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
-        <button class="btn btn-primary" onclick="saveAiPlan()">保存</button>
-      </div>
-    </div>
-  </div>
-</div>
+      <footer class="stx-modal-foot">
+        <button class="stx-btn stx-btn--outline" data-close>取消</button>
+        <button class="stx-btn" onclick="saveAiPlan()">保存</button>
+      </footer>
+    
+  
+</dialog>
 
 <!-- 运行报告 -->
-<div class="modal fade" id="aiReportModal" tabindex="-1">
-  <div class="modal-dialog modal-lg">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h5 class="modal-title"><i class="bi bi-clipboard-data"></i> 组恢复点报告</h5>
-        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+<dialog class="stx-modal stx-modal--lg" id="aiReportModal">
+  
+    
+      <div class="stx-modal-head">
+        <h5 class="stx-modal-title"><i class="bi bi-clipboard-data"></i> 组恢复点报告</h5>
+        <button type="button" class="stx-modal-x" data-close aria-label="关闭"><i class="bi bi-x-lg"></i></button>
       </div>
-      <div class="modal-body" id="aiReportBody"></div>
-    </div>
-  </div>
-</div>
+      <div class="stx-modal-body" id="aiReportBody"></div>
+    
+  
+</dialog>
 {% endblock %}
 
 {% block scripts %}

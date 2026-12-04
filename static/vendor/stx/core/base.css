@@ -1,0 +1,75 @@
+/* ============================================================================
+ * stx · 基础层 (base.css)
+ * ----------------------------------------------------------------------------
+ * 只做三件事：组件所需的最小 reset、无障碍基线、极少量布局工具类。
+ * 刻意保持"薄"——不重定义排版体系，避免与 app.css 打架。
+ * ========================================================================== */
+
+.stx-root,
+[data-stx] {
+  font-family: var(--stx-font);
+  color: var(--stx-fg);
+}
+
+/* 组件内部统一 box-sizing，避免受页面 reset 缺失影响 */
+.stx-btn,
+.stx-input,
+.stx-select,
+.stx-textarea,
+.stx-card,
+.stx-badge,
+.stx-alert,
+.stx-field,
+.stx-modal {
+  box-sizing: border-box;
+}
+
+/* 无障碍：键盘聚焦可见（鼠标点击不出现环），全站一致 */
+.stx-btn:focus-visible,
+.stx-input:focus-visible,
+.stx-select:focus-visible,
+.stx-textarea:focus-visible,
+.stx-tab:focus-visible,
+.stx-switch:focus-visible,
+.stx-link:focus-visible {
+  outline: none;
+  box-shadow: 0 0 0 var(--stx-ring-width) var(--stx-ring);
+  border-color: var(--stx-primary);
+}
+
+/* 屏幕阅读器专用文本 */
+.stx-sr-only {
+  position: absolute;
+  width: 1px; height: 1px;
+  padding: 0; margin: -1px;
+  overflow: hidden;
+  clip: rect(0, 0, 0, 0);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* 尊重"减少动效"偏好：全站组件降级为瞬时切换 */
+@media (prefers-reduced-motion: reduce) {
+  .stx-btn,
+  .stx-input,
+  .stx-card,
+  .stx-modal,
+  .stx-toast,
+  .stx-switch::after {
+    transition: none !important;
+    animation: none !important;
+  }
+}
+
+/* ---- 布局工具类（仅覆盖组件场景，不替代 Bootstrap 栅格） ---- */
+.stx-row { display: flex; align-items: center; gap: var(--stx-gap-2); }
+.stx-row-between { display: flex; align-items: center; justify-content: space-between; gap: var(--stx-gap-2); }
+.stx-col { display: flex; flex-direction: column; gap: var(--stx-gap-3); }
+.stx-grow { flex: 1 1 auto; min-width: 0; }
+.stx-mt-3 { margin-top: var(--stx-gap-3); }
+.stx-mt-4 { margin-top: var(--stx-gap-4); }
+.stx-mb-4 { margin-bottom: var(--stx-gap-4); }
+.stx-text-muted { color: var(--stx-fg-muted); }
+.stx-text-subtle { color: var(--stx-fg-subtle); font-size: var(--stx-fs-sm); }
+.stx-mono { font-family: var(--stx-font-mono); font-variant-numeric: tabular-nums; }
+.stx-truncate { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

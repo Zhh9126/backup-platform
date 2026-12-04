@@ -8,90 +8,87 @@
       <div class="page-sub">向量库不止 Qdrant/Chroma：Qdrant / Milvus / Weaviate / Elasticsearch 可真实读取索引元数据，Chroma（目录型）与 pgvector（库内扩展）如实标注能力边界。本页额外锁定 embedding 模型版本 / 向量维度 / 分块规则，恢复前拦截配置漂移；异机恢复优先走纳管 SSH 通道（零安装、零 Agent）。</div>
     </div>
     <div class="btn-row">
-      <button class="btn btn-primary" onclick="openRagKbModal()"><i class="bi bi-plus-lg"></i> 新建知识库</button>
-      <button class="btn btn-outline-secondary" onclick="loadRagKbs()"><i class="bi bi-arrow-clockwise"></i> 刷新</button>
+      <button class="stx-btn" onclick="openRagKbModal()"><i class="bi bi-plus-lg"></i> 新建知识库</button>
+      <button class="stx-btn stx-btn--outline" onclick="loadRagKbs()"><i class="bi bi-arrow-clockwise"></i> 刷新</button>
     </div>
   </div>
-  <div class="alert alert-light border small mb-3">
+  <div class="stx-alert border small mb-3">
     <b>怎么备份 RAG：</b>①向量索引任务保住向量库快照；②原始文档任务（文件/对象存储）保住可重建源；③<b>本页锁定 embedding 配置指纹</b>——模型版本/维度/分块任一漂移，恢复后检索结果会变。备份前点「固化基线」，恢复前点「恢复校验」，异机场景先点「目标探测」确认通道。
   </div>
   <div id="ragKbTable" class="table-responsive"></div>
 </div>
 
 <!-- RAG 知识库编辑 -->
-<div class="modal fade" id="ragKbModal" tabindex="-1">
-  <div class="modal-dialog modal-lg">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h5 class="modal-title" id="ragKbTitle">新建知识库</h5>
-        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+<dialog class="stx-modal stx-modal--lg" id="ragKbModal">
+  
+    
+      <div class="stx-modal-head">
+        <h5 class="stx-modal-title" id="ragKbTitle">新建知识库</h5>
+        <button type="button" class="stx-modal-x" data-close aria-label="关闭"><i class="bi bi-x-lg"></i></button>
       </div>
-      <div class="modal-body">
+      <div class="stx-modal-body">
         <div class="mb-2">
-          <label class="form-label">知识库名称 *</label>
-          <input class="form-control" id="rag_name" placeholder="如：客服知识库-prod">
+          <label class="stx-label">知识库名称 *</label>
+          <input class="stx-input" id="rag_name" placeholder="如：客服知识库-prod">
         </div>
         <div class="row g-2">
           <div class="col-md-6">
-            <label class="form-label small">向量索引备份任务 *</label>
-            <select class="form-select form-select-sm" id="rag_vector_task" onchange="ragOnVectorTaskChange()"></select>
-            <div class="form-text small" id="rag_engine_hint">选择任务后显示库型能力（能否读取索引元数据）</div>
+            <label class="stx-label small">向量索引备份任务 *</label>
+            <select class="stx-select stx-select--sm" id="rag_vector_task" onchange="ragOnVectorTaskChange()"></select>
+            <div class="stx-hint small" id="rag_engine_hint">选择任务后显示库型能力（能否读取索引元数据）</div>
           </div>
           <div class="col-md-6">
-            <label class="form-label small">原始文档备份任务（文件/对象存储，可选）</label>
-            <select class="form-select form-select-sm" id="rag_doc_task"></select>
+            <label class="stx-label small">原始文档备份任务（文件/对象存储，可选）</label>
+            <select class="stx-select stx-select--sm" id="rag_doc_task"></select>
           </div>
         </div>
         <div class="row g-2 mt-2">
-          <div class="col-md-4"><label class="form-label small">Embedding 模型</label>
-            <input class="form-control form-control-sm" id="rag_embed_model" placeholder="如 text-embedding-3-large"></div>
-          <div class="col-md-3"><label class="form-label small">模型版本</label>
-            <input class="form-control form-control-sm" id="rag_embed_version" placeholder="如 v2 / 2024-01"></div>
-          <div class="col-md-2"><label class="form-label small">向量维度</label>
-            <input class="form-control form-control-sm" id="rag_embed_dim" type="number" placeholder="1536"></div>
-          <div class="col-md-3"><label class="form-label small">距离度量</label>
-            <input class="form-control form-control-sm" id="rag_distance" placeholder="Cosine / Euclid / Dot"></div>
+          <div class="col-md-4"><label class="stx-label small">Embedding 模型</label>
+            <input class="stx-input stx-input--sm" id="rag_embed_model" placeholder="如 text-embedding-3-large"></div>
+          <div class="col-md-3"><label class="stx-label small">模型版本</label>
+            <input class="stx-input stx-input--sm" id="rag_embed_version" placeholder="如 v2 / 2024-01"></div>
+          <div class="col-md-2"><label class="stx-label small">向量维度</label>
+            <input class="stx-input stx-input--sm" id="rag_embed_dim" type="number" placeholder="1536"></div>
+          <div class="col-md-3"><label class="stx-label small">距离度量</label>
+            <input class="stx-input stx-input--sm" id="rag_distance" placeholder="Cosine / Euclid / Dot"></div>
         </div>
         <div class="row g-2 mt-2">
-          <div class="col-md-3"><label class="form-label small">分块大小(chunk_size)</label>
-            <input class="form-control form-control-sm" id="rag_chunk_size" type="number" placeholder="512"></div>
-          <div class="col-md-3"><label class="form-label small">重叠(overlap)</label>
-            <input class="form-control form-control-sm" id="rag_chunk_overlap" type="number" placeholder="64"></div>
-          <div class="col-md-3"><label class="form-label small">分块策略</label>
-            <input class="form-control form-control-sm" id="rag_chunk_strategy" placeholder="recursive / fixed"></div>
-          <div class="col-md-3"><label class="form-label small">top-k</label>
-            <input class="form-control form-control-sm" id="rag_top_k" type="number" placeholder="5"></div>
+          <div class="col-md-3"><label class="stx-label small">分块大小(chunk_size)</label>
+            <input class="stx-input stx-input--sm" id="rag_chunk_size" type="number" placeholder="512"></div>
+          <div class="col-md-3"><label class="stx-label small">重叠(overlap)</label>
+            <input class="stx-input stx-input--sm" id="rag_chunk_overlap" type="number" placeholder="64"></div>
+          <div class="col-md-3"><label class="stx-label small">分块策略</label>
+            <input class="stx-input stx-input--sm" id="rag_chunk_strategy" placeholder="recursive / fixed"></div>
+          <div class="col-md-3"><label class="stx-label small">top-k</label>
+            <input class="stx-input stx-input--sm" id="rag_top_k" type="number" placeholder="5"></div>
         </div>
         <!-- 异机恢复目标：优先纳管 SSH 通道（零安装、零 Agent） -->
         <div class="row g-2 mt-2">
-          <div class="col-md-4"><label class="form-label small">恢复目标主机（异机，留空=源主机）</label>
-            <select class="form-select form-select-sm" id="rag_target_host_sel" onchange="ragPickTargetHost()">
+          <div class="col-md-4"><label class="stx-label small">恢复目标主机（异机，留空=源主机）</label>
+            <select class="stx-select stx-select--sm" id="rag_target_host_sel" onchange="ragPickTargetHost()">
               <option value="">— 留空：恢复到源主机 —</option>
             </select></div>
-          <div class="col-md-4"><label class="form-label small">自定义地址（IP 或 user@ip:port）</label>
-            <input class="form-control form-control-sm" id="rag_target_host"
+          <div class="col-md-4"><label class="stx-label small">自定义地址（IP 或 user@ip:port）</label>
+            <input class="stx-input stx-input--sm" id="rag_target_host"
                    placeholder="不选上方主机时填这里"></div>
-          <div class="col-md-2"><label class="form-label small">端口</label>
-            <input class="form-control form-control-sm" id="rag_target_port" type="number" placeholder="6333"></div>
-          <div class="col-md-2"><label class="form-label small">目标目录（目录型）</label>
-            <input class="form-control form-control-sm" id="rag_target_path" placeholder="/data/chroma"></div>
+          <div class="col-md-2"><label class="stx-label small">端口</label>
+            <input class="stx-input stx-input--sm" id="rag_target_port" type="number" placeholder="6333"></div>
+          <div class="col-md-2"><label class="stx-label small">目标目录（目录型）</label>
+            <input class="stx-input stx-input--sm" id="rag_target_path" placeholder="/data/chroma"></div>
         </div>
         <div class="small text-muted mt-1">
           异机连接<b>优先走纳管 SSH 通道</b>：平台在目标机本机执行探测与恢复，不受「向量库只监听 127.0.0.1」或防火墙限制，目标机无需安装任何 Agent；未纳管时回落到平台直连 IP:端口。Chroma 等目录型库用「目标目录」确认落点。
         </div>
-        <div class="form-check form-switch mt-2">
-          <input class="form-check-input" type="checkbox" id="rag_strict" checked>
-          <label class="form-check-label small" for="rag_strict">严格版本校验（配置漂移时拒绝恢复，强烈建议开启）</label>
-        </div>
+        <label class="stx-check mt-2 small" for="rag_strict"><input class="stx-switch" type="checkbox" id="rag_strict" checked>严格版本校验（配置漂移时拒绝恢复，强烈建议开启）</label>
         <div class="text-danger small mt-2" id="rag_kb_msg"></div>
       </div>
-      <div class="modal-footer">
-        <button class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
-        <button class="btn btn-primary" onclick="saveRagKb()">保存</button>
-      </div>
-    </div>
-  </div>
-</div>
+      <footer class="stx-modal-foot">
+        <button class="stx-btn stx-btn--outline" data-close>取消</button>
+        <button class="stx-btn" onclick="saveRagKb()">保存</button>
+      </footer>
+    
+  
+</dialog>
 {% endblock %}
 
 {% block scripts %}

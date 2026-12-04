@@ -175,7 +175,7 @@ window.DataminingPage = (function () {
         '<td class="text-end">' + gradeBadge(a.value_score) + "</td>" +
         "<td>" + coldBadge(a) + "</td>" +
         "<td>" + lvBadge(a.sensitive_level) + "</td>" +
-        '<td><button class="btn btn-xs btn-outline-secondary dm-do-scan" data-id="' + a.task_id + '">' +
+        '<td><button class="stx-btn btn-xs stx-btn--outline dm-do-scan" data-id="' + a.task_id + '">' +
         '<i class="bi bi-shield-check"></i> 扫描</button></td>' +
         "</tr>";
     }).join("") : '<tr><td colspan="10" class="text-center text-secondary py-3">暂无资产数据</td></tr>');
@@ -265,7 +265,7 @@ window.DataminingPage = (function () {
     if (!findings || !findings.length) {
       return '<div class="dm-ok"><i class="bi bi-check-circle"></i> 未发现敏感数据</div>';
     }
-    return '<div class="table-responsive"><table class="table table-sm align-middle">' +
+    return '<div class="table-responsive"><table class="stx-table stx-table--compact align-middle">' +
       '<thead><tr><th>类别</th><th>分级</th><th>合规</th><th class="text-end">命中</th>' +
       '<th class="text-end">置信度</th><th>脱敏样例</th><th>建议</th></tr></thead><tbody>' +
       findings.map(function (f) {
@@ -287,7 +287,7 @@ window.DataminingPage = (function () {
     return '<div class="dm-scan-sum">' + summary + " · 最高等级 " + lvBadge(r.max_level) +
       " · 风险分 " + r.risk_score + "</div>" +
       ((r.findings || []).length ?
-        '<div class="mb-2"><button class="btn btn-sm btn-outline-primary dm-apply" data-tag="' +
+        '<div class="mb-2"><button class="stx-btn stx-btn--sm stx-btn--outline dm-apply" data-tag="' +
         tag + '"><i class="bi bi-magic"></i> 生成建议脱敏规则</button>' +
         '<span class="small text-secondary ms-2">按识别出的敏感类别生成 {类别: 动作} 规则，' +
         "带入「脱敏导出」后可按列名微调</span></div>" : "") +
@@ -341,7 +341,7 @@ window.DataminingPage = (function () {
         "<td>" + lvBadge(r.max_level) + "</td>" +
         '<td class="text-end">' + r.risk_score + "</td>" +
         '<td class="text-end">' + r.hit_count + "</td>" +
-        '<td><button class="btn btn-xs btn-outline-danger dm-del-scan" data-id="' + r.id + '">删除</button></td>' +
+        '<td><button class="stx-btn btn-xs stx-btn--danger-outline dm-del-scan" data-id="' + r.id + '">删除</button></td>' +
         "</tr>";
     }).join("") : '<tr><td colspan="8" class="text-center text-secondary py-3">' +
       "尚无扫描记录，可在右侧选择资产执行敏感发现</td></tr>");
@@ -521,7 +521,7 @@ window.DataminingPage = (function () {
       return '<tr><td class="font-monospace small">' + esc(it.name) + "</td>" +
         "<td>—</td><td>—</td><td>" + esc(it.size_human || sz(it.bytes)) + "</td>" +
         "<td>" + esc(it.created_at) + "</td>" +
-        '<td class="text-end"><a class="btn btn-sm btn-outline-primary" href="' +
+        '<td class="text-end"><a class="stx-btn stx-btn--sm stx-btn--outline" href="' +
         esc(it.download_url) + '">下载</a></td></tr>';
     }).join("");
   }
@@ -566,7 +566,7 @@ window.DataminingPage = (function () {
       var r = await api("POST", "/api/sql-export", body);
       var box = el("seResult");
       if (box) {
-        box.innerHTML = '<div class="alert alert-success py-2 mb-0">导出完成：' +
+        box.innerHTML = '<div class="stx-alert stx-alert--success py-2 mb-0">导出完成：' +
           esc(r.name) + "（" + esc(r.size_human || "") + "，" +
           esc(r.rows == null ? "?" : r.rows) + " 行）" +
           ' <a class="ms-2" href="' + esc(r.download_url) + '">立即下载</a></div>';

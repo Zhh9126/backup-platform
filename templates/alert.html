@@ -74,10 +74,10 @@
 <div class="page-card mb-3">
   <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
     <div class="d-flex gap-2">
-      <button class="btn btn-primary btn-sm" onclick="runAnalysis()">
+      <button class="stx-btn stx-btn--sm" onclick="runAnalysis()">
         <i class="bi bi-lightning-charge me-1"></i>立即分析
       </button>
-      <button class="btn btn-outline-secondary btn-sm" onclick="loadAlerts()">
+      <button class="stx-btn stx-btn--outline stx-btn--sm" onclick="loadAlerts()">
         <i class="bi bi-arrow-clockwise me-1"></i>刷新
       </button>
     </div>
@@ -91,7 +91,7 @@
     <div class="page-card metric-card" data-metric="backup_fail">
       <div class="metric-card-head">
         <i class="bi bi-x-octagon"></i><span>备份失败</span>
-        <span class="badge level-badge ms-auto" id="bl_backup_fail">—</span>
+        <span class="stx-badge level-badge ms-auto" id="bl_backup_fail">—</span>
       </div>
       <div class="progress mt-2" style="height:8px;">
         <div class="progress-bar" id="pb_backup_fail" style="width:0%"></div>
@@ -103,7 +103,7 @@
     <div class="page-card metric-card" data-metric="verify_fail">
       <div class="metric-card-head">
         <i class="bi bi-patch-check"></i><span>数据验证</span>
-        <span class="badge level-badge ms-auto" id="bl_verify_fail">—</span>
+        <span class="stx-badge level-badge ms-auto" id="bl_verify_fail">—</span>
       </div>
       <div class="progress mt-2" style="height:8px;">
         <div class="progress-bar" id="pb_verify_fail" style="width:0%"></div>
@@ -115,7 +115,7 @@
     <div class="page-card metric-card" data-metric="storage_full">
       <div class="metric-card-head">
         <i class="bi bi-hdd-stack"></i><span>存储将满</span>
-        <span class="badge level-badge ms-auto" id="bl_storage_full">—</span>
+        <span class="stx-badge level-badge ms-auto" id="bl_storage_full">—</span>
       </div>
       <div class="progress mt-2" style="height:8px;">
         <div class="progress-bar" id="pb_storage_full" style="width:0%"></div>
@@ -127,7 +127,7 @@
     <div class="page-card metric-card" data-metric="link_degraded">
       <div class="metric-card-head">
         <i class="bi bi-diagram-3"></i><span>链路劣化</span>
-        <span class="badge level-badge ms-auto" id="bl_link_degraded">—</span>
+        <span class="stx-badge level-badge ms-auto" id="bl_link_degraded">—</span>
       </div>
       <div class="progress mt-2" style="height:8px;">
         <div class="progress-bar" id="pb_link_degraded" style="width:0%"></div>
@@ -139,7 +139,7 @@
     <div class="page-card metric-card" data-metric="drill_overdue">
       <div class="metric-card-head">
         <i class="bi bi-calendar-x"></i><span>演练超期</span>
-        <span class="badge level-badge ms-auto" id="bl_drill_overdue">—</span>
+        <span class="stx-badge level-badge ms-auto" id="bl_drill_overdue">—</span>
       </div>
       <div class="progress mt-2" style="height:8px;">
         <div class="progress-bar" id="pb_drill_overdue" style="width:0%"></div>
@@ -151,7 +151,7 @@
     <div class="page-card metric-card" data-metric="rpo_breach">
       <div class="metric-card-head">
         <i class="bi bi-hourglass-split"></i><span>RPO 突破</span>
-        <span class="badge level-badge ms-auto" id="bl_rpo_breach">—</span>
+        <span class="stx-badge level-badge ms-auto" id="bl_rpo_breach">—</span>
       </div>
       <div class="progress mt-2" style="height:8px;">
         <div class="progress-bar" id="pb_rpo_breach" style="width:0%"></div>
@@ -163,7 +163,7 @@
     <div class="page-card metric-card" data-metric="inspection_fail">
       <div class="metric-card-head">
         <i class="bi bi-clipboard-check"></i><span>巡检异常</span>
-        <span class="badge level-badge ms-auto" id="bl_inspection_fail">—</span>
+        <span class="stx-badge level-badge ms-auto" id="bl_inspection_fail">—</span>
       </div>
       <div class="progress mt-2" style="height:8px;">
         <div class="progress-bar" id="pb_inspection_fail" style="width:0%"></div>
@@ -217,7 +217,7 @@
     <div class="d-flex flex-wrap gap-2 mt-3" id="vfLayers"></div>
     <div class="table-responsive mt-3" id="vfTaskWrap">
       <div class="pred-detail-title">未通过校验的任务</div>
-      <table class="table table-sm pred-subtable">
+      <table class="stx-table stx-table--compact pred-subtable">
         <thead>
           <tr><th>任务</th><th>类型</th><th>近7天失败</th><th>近30天失败</th><th>最近失败</th><th>原因摘要</th><th>风险分</th><th>建议动作</th></tr>
         </thead>
@@ -233,7 +233,7 @@
     <h6 class="mb-0"><i class="bi bi-list-ul me-1"></i>近期预测</h6>
     <div class="d-flex gap-2 align-items-center">
       <span class="text-muted small d-none d-lg-inline">带 <i class="bi bi-chevron-right"></i> 的行可展开查看任务级明细</span>
-      <select class="form-select form-select-sm" id="predMetricFilter" style="width:auto;" onchange="loadAlerts()">
+      <select class="stx-select stx-select--sm" id="predMetricFilter" style="width:auto;" onchange="loadAlerts()">
         <option value="">全部 metric</option>
         <option value="backup_fail">备份失败</option>
         <option value="verify_fail">数据验证</option>
@@ -246,7 +246,7 @@
     </div>
   </div>
   <div class="table-responsive">
-    <table class="table table-sm align-middle">
+    <table class="stx-table stx-table--compact align-middle">
       <thead>
         <tr>
           <th style="width:32px"></th>
@@ -262,54 +262,51 @@
 </div>
 
 <!-- 依据详情模态框 -->
-<div class="modal fade" id="basisModal" tabindex="-1" aria-hidden="true">
-  <div class="modal-dialog modal-dialog-centered">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h6 class="modal-title" id="basisModalTitle">预测依据</h6>
-        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+<dialog class="stx-modal" id="basisModal">
+  
+    
+      <div class="stx-modal-head">
+        <h6 class="stx-modal-title" id="basisModalTitle">预测依据</h6>
+        <button type="button" class="stx-modal-x" aria-label="关闭" data-close><i class="bi bi-x-lg"></i></button>
       </div>
-      <div class="modal-body" id="basisModalBody"></div>
-    </div>
-  </div>
-</div>
+      <div class="stx-modal-body" id="basisModalBody"></div>
+    
+  
+</dialog>
 
 <!-- 配置区 -->
 <div class="page-card mb-3">
   <h6 class="mb-3"><i class="bi bi-gear me-1"></i>AI 告警配置</h6>
   <div class="row g-3">
     <div class="col-md-3">
-      <div class="form-check form-switch">
-        <input class="form-check-input" type="checkbox" id="cfg_enabled" checked>
-        <label class="form-check-label" for="cfg_enabled">启用 AI 预测</label>
-      </div>
+      <label class="stx-check" for="cfg_enabled"><input class="stx-switch" type="checkbox" id="cfg_enabled" checked>启用 AI 预测</label>
     </div>
     <div class="col-md-3">
-      <label class="form-label small">记录阈值（最低级别）</label>
-      <select class="form-select form-select-sm" id="cfg_min_level">
+      <label class="stx-label small">记录阈值（最低级别）</label>
+      <select class="stx-select stx-select--sm" id="cfg_min_level">
         <option value="low">low</option>
         <option value="medium">medium</option>
         <option value="high">high</option>
       </select>
     </div>
     <div class="col-md-3">
-      <label class="form-label small">自动通知级别</label>
-      <select class="form-select form-select-sm" id="cfg_notify_on">
+      <label class="stx-label small">自动通知级别</label>
+      <select class="stx-select stx-select--sm" id="cfg_notify_on">
         <option value="medium">medium</option>
         <option value="high">high</option>
         <option value="critical">critical</option>
       </select>
     </div>
     <div class="col-md-3">
-      <label class="form-label small">分析周期（小时）</label>
-      <input type="number" class="form-control form-control-sm" id="cfg_interval" value="6" min="1">
+      <label class="stx-label small">分析周期（小时）</label>
+      <input type="number" class="stx-input stx-input--sm" id="cfg_interval" value="6" min="1">
     </div>
   </div>
   <div class="mt-3">
-    <button class="btn btn-primary btn-sm" onclick="saveAlertConfig()">
+    <button class="stx-btn stx-btn--sm" onclick="saveAlertConfig()">
       <i class="bi bi-save me-1"></i>保存配置
     </button>
   </div>
-  <div class="alert alert-danger d-none mt-3" id="alertCfgError"></div>
+  <div class="stx-alert stx-alert--danger d-none mt-3" id="alertCfgError"></div>
 </div>
 {% endblock %}

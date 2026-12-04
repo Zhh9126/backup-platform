@@ -114,13 +114,13 @@
         const kind = x.host_kind === "agent" ? "Agent" : "SSH";
         const h = HOSTS.filter(function (y) { return y.ref === (x.host_kind === "agent" ? "a:" : "s:") + x.host_id; })[0];
         const nm = h ? (h.name || h.hostname) : ("主机 " + (x.host_id || "-"));
-        return '<span class="badge bg-light text-dark border me-1">' + kind + "</span>" + esc(nm);
+        return '<span class="stx-badge stx-badge--outline me-1">' + kind + "</span>" + esc(nm);
       };
       tb.innerHTML = rows.length ? rows.map((x) =>
         "<tr><td>" + hostLabel(x) + "</td><td><code>" + esc(x.path) + "</code></td>" +
         "<td>" + esc(MODE_NAMES[x.mode] || x.mode) + "</td>" +
-        '<td><span class="badge bg-light text-dark border">' + esc(x.status || "unknown") + "</span></td>" +
-        '<td class="text-end"><button class="btn btn-sm btn-outline-danger" onclick="wpDeleteRule(' +
+        '<td><span class="stx-badge stx-badge--outline">' + esc(x.status || "unknown") + "</span></td>" +
+        '<td class="text-end"><button class="stx-btn stx-btn--sm stx-btn--danger-outline" onclick="wpDeleteRule(' +
         x.id + ')">删除</button></td></tr>').join("")
         : '<tr><td colspan="5" class="text-center text-muted py-3">暂无防护规则</td></tr>';
     } catch (e) { toast("加载规则失败：" + (e.message || e), "danger"); }

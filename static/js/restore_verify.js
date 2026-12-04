@@ -54,12 +54,12 @@
 
   const enableBadge = function (enabled) {
     return enabled
-      ? '<span class="badge badge-ok">启用</span>'
-      : '<span class="badge bg-secondary">停用</span>';
+      ? '<span class="stx-badge stx-badge--success stx-badge--dot">启用</span>'
+      : '<span class="stx-badge stx-badge--outline">停用</span>';
   };
 
   const lastStatusBadge = function (s) {
-    if (!s) return '<span class="badge bg-secondary">未运行</span>';
+    if (!s) return '<span class="stx-badge stx-badge--outline">未运行</span>';
     return statusBadge(s);
   };
 
@@ -94,9 +94,9 @@
           '<td>' + enableBadge(p.enabled) + '</td>' +
           '<td>' + (p.last_run_at ? fmtTime(p.last_run_at) + "<br>" + lastStatusBadge(p.last_status) : '<span class="text-muted">—</span>') + '</td>' +
           '<td class="text-end">' +
-            '<button class="btn btn-sm btn-outline-primary me-1" onclick="runVerify(' + p.id + ')"><i class="bi bi-play-fill"></i> 校验</button>' +
-            '<button class="btn btn-sm btn-outline-secondary me-1" onclick="openPolicyModal(' + p.id + ')"><i class="bi bi-pencil"></i></button>' +
-            '<button class="btn btn-sm btn-outline-danger" onclick="deletePolicy(' + p.id + ')"><i class="bi bi-trash"></i></button>' +
+            '<button class="stx-btn stx-btn--sm stx-btn--outline me-1" onclick="runVerify(' + p.id + ')"><i class="bi bi-play-fill"></i> 校验</button>' +
+            '<button class="stx-btn stx-btn--sm stx-btn--outline me-1" onclick="openPolicyModal(' + p.id + ')"><i class="bi bi-pencil"></i></button>' +
+            '<button class="stx-btn stx-btn--sm stx-btn--danger-outline" onclick="deletePolicy(' + p.id + ')"><i class="bi bi-trash"></i></button>' +
           '</td></tr>';
       }).join("");
       Pager.attach("rvPolicies", tb, pgP.page, pgP.pages, pgP.total, loadPolicies);
@@ -118,10 +118,10 @@
           '<td>' + statusBadge(r.status) +
             '<div class="small text-muted">' + esc(RV.evidenceTitle(r)) + '</div></td>' +
           '<td>' + fmtDuration(r.duration_sec) + '</td>' +
-          '<td>' + (r.cleaned ? '<span class="badge badge-ok">已清理</span>' : '<span class="badge bg-warning text-dark">待清理</span>') + '</td>' +
+          '<td>' + (r.cleaned ? '<span class="stx-badge stx-badge--success stx-badge--dot">已清理</span>' : '<span class="stx-badge stx-badge--outline">待清理</span>') + '</td>' +
           '<td>' + (r.created_at ? fmtTime(r.created_at) : "-") + '</td>' +
           '<td class="text-break">' + esc(r.message || "-") +
-            (r.cleaned ? "" : ' <button class="btn btn-sm btn-link p-0" onclick="cleanReport(' + r.id + ')">标记清理</button>') +
+            (r.cleaned ? "" : ' <button class="stx-btn stx-btn--sm stx-btn--link p-0" onclick="cleanReport(' + r.id + ')">标记清理</button>') +
           '</td></tr>';
       }).join("");
       Pager.attach("rvReports", tb, pgR.page, pgR.pages, pgR.total, loadReports);
@@ -187,7 +187,7 @@
         });
       }
     }).then(() => {
-      const modal = new bootstrap.Modal($("verifyPolicyModal"));
+      const modal = STX.modal($("verifyPolicyModal"));
       modal.show();
     });
   }
@@ -216,7 +216,7 @@
     done.then((res) => {
       if (res.success) {
         toast(id ? "已更新" : "已创建", "success");
-        bootstrap.Modal.getInstance($("verifyPolicyModal")).hide();
+        STX.modal($("verifyPolicyModal")).close();
         refreshAll();
       } else {
         toast(res.message || "保存失败", "danger");

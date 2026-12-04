@@ -24,28 +24,28 @@
     if (v.capturing) {
       /* 后台抓点：整卷读取+分块可能几分钟到几小时，页面必须显示"正在捕获"
          而不是让用户对着没变化的表格等（2026-12-02 现场：点了没反应）。 */
-      return '<span class="badge bg-info text-dark" title="' + esc(v.last_message || "") +
+      return '<span class="stx-badge stx-badge--outline" title="' + esc(v.last_message || "") +
         '"><span class="spinner-border spinner-border-sm me-1"></span>' +
         esc(T("捕获中")) + '</span>';
     }
     if (v.running && v.status === "error") {
       /* 线程还在、但连续失败：状态必须如实显示异常，不能显示「持续捕获中」 */
-      return '<span class="badge badge-fail" title="' + esc(v.last_message || "") + '">' +
+      return '<span class="stx-badge stx-badge--danger stx-badge--dot" title="' + esc(v.last_message || "") + '">' +
         esc(T("捕获异常")) + '</span>';
     }
     if (v.running) {
-      return '<span class="badge badge-ok"><i class="bi bi-record-circle"></i> ' +
+      return '<span class="stx-badge stx-badge--success stx-badge--dot"><i class="bi bi-record-circle"></i> ' +
         esc(T("持续捕获中")) + '</span>';
     }
     if (v.status === "running") {
       /* 台账写着 running 但本进程没有线程：进程重启后未恢复，需人工/自动拉起 */
-      return '<span class="badge badge-warn">' + esc(T("未在运行")) + '</span>';
+      return '<span class="stx-badge badge-warn">' + esc(T("未在运行")) + '</span>';
     }
     if (v.status === "error") {
-      return '<span class="badge badge-fail" title="' + esc(v.last_message || "") + '">' +
+      return '<span class="stx-badge stx-badge--danger stx-badge--dot" title="' + esc(v.last_message || "") + '">' +
         esc(T("捕获异常")) + '</span>';
     }
-    return '<span class="badge badge-muted">' + esc(T("已停止")) + '</span>';
+    return '<span class="stx-badge badge-muted">' + esc(T("已停止")) + '</span>';
   }
 
   window.loadVcdpVolumes = async function () {
@@ -77,12 +77,12 @@
                 : "")) + "</td>" +
           '<td class="text-end"><div class="btn-row">' +
           (v.running
-            ? '<button class="btn btn-sm btn-outline-secondary" onclick="vcdpAction(' + v.id + ',\'stop\')" title="' + esc(T("停止持续捕获")) + '"><i class="bi bi-stop-fill"></i></button>'
-            : '<button class="btn btn-sm btn-primary" onclick="vcdpAction(' + v.id + ',\'start\')" title="' + esc(T("开始持续捕获")) + '"><i class="bi bi-play-fill"></i></button>') +
-          '<button class="btn btn-sm btn-outline-secondary" onclick="vcdpAction(' + v.id + ',\'capture\')" title="' + esc(T("立即抓一个恢复点")) + '"><i class="bi bi-camera"></i></button>' +
-          '<button class="btn btn-sm btn-outline-secondary" onclick="vcdpShowLog(' + v.id + ')" title="' + esc(T("查看捕获日志（失败原因/进度）")) + '"><i class="bi bi-file-text"></i></button>' +
-          '<button class="btn btn-sm btn-outline-info" onclick="loadVcdpPoints(' + v.id + ')" title="' + esc(T("恢复点时间轴")) + '"><i class="bi bi-clock-history"></i></button>' +
-          '<button class="btn btn-sm btn-outline-danger" onclick="vcdpDelete(' + v.id + ",'" + esc(String(v.name || "").replace(/'/g, "")) + "')\" title=\"" + esc(T("删除保护卷（不删已入库块）")) + '"><i class="bi bi-trash"></i></button>' +
+            ? '<button class="stx-btn stx-btn--sm stx-btn--outline" onclick="vcdpAction(' + v.id + ',\'stop\')" title="' + esc(T("停止持续捕获")) + '"><i class="bi bi-stop-fill"></i></button>'
+            : '<button class="stx-btn stx-btn--sm" onclick="vcdpAction(' + v.id + ',\'start\')" title="' + esc(T("开始持续捕获")) + '"><i class="bi bi-play-fill"></i></button>') +
+          '<button class="stx-btn stx-btn--sm stx-btn--outline" onclick="vcdpAction(' + v.id + ',\'capture\')" title="' + esc(T("立即抓一个恢复点")) + '"><i class="bi bi-camera"></i></button>' +
+          '<button class="stx-btn stx-btn--sm stx-btn--outline" onclick="vcdpShowLog(' + v.id + ')" title="' + esc(T("查看捕获日志（失败原因/进度）")) + '"><i class="bi bi-file-text"></i></button>' +
+          '<button class="stx-btn stx-btn--sm stx-btn--outline" onclick="loadVcdpPoints(' + v.id + ')" title="' + esc(T("恢复点时间轴")) + '"><i class="bi bi-clock-history"></i></button>' +
+          '<button class="stx-btn stx-btn--sm stx-btn--danger-outline" onclick="vcdpDelete(' + v.id + ",'" + esc(String(v.name || "").replace(/'/g, "")) + "')\" title=\"" + esc(T("删除保护卷（不删已入库块）")) + '"><i class="bi bi-trash"></i></button>' +
           "</div></td></tr>";
       }).join("");
       /* 有卷在捕获：自动刷新（进度/失败原因会变化），否则用户会以为页面卡死 */
@@ -123,7 +123,7 @@
       document.getElementById("vcdpSnapshot").value = "auto";
     }
     await _fillVcdpHosts();
-    new bootstrap.Modal(document.getElementById("vcdpModal")).show();
+    STX.modal(document.getElementById("vcdpModal")).show();
   };
 
   // 注册预检：提前告诉用户快照方案/所需空间/首轮传输量（避免点了才发现降级）
@@ -134,7 +134,7 @@
     var mode = (document.getElementById("vcdpSnapshot") || {}).value || "auto";
     var capMode = (document.getElementById("vcdpCaptureMode") || {}).value || "cdc";
     if (!src.trim()) {
-      box.innerHTML = '<div class="alert alert-warning py-1 px-2 mb-0">请先填写卷路径</div>';
+      box.innerHTML = '<div class="stx-alert stx-alert--warning py-1 px-2 mb-0">请先填写卷路径</div>';
       return;
     }
     box.innerHTML = '<span class="text-muted">正在探测目标主机…</span>';
@@ -144,7 +144,7 @@
         { host: host, source: src.trim(), snapshot_mode: mode,
           capture_mode: capMode }) || {};
     } catch (e) {
-      box.innerHTML = '<div class="alert alert-danger py-1 px-2 mb-0">预检失败：' +
+      box.innerHTML = '<div class="stx-alert stx-alert--danger py-1 px-2 mb-0">预检失败：' +
         esc(String((e && e.message) || e)) + "</div>";
       return;
     }
@@ -152,7 +152,7 @@
     var btn = document.getElementById("vcdpSubmitBtn");
     if (btn) btn.disabled = window.__vcdpPreflightBlocked;
     if (!r.ok) {
-      box.innerHTML = '<div class="alert alert-danger py-1 px-2 mb-0">' +
+      box.innerHTML = '<div class="stx-alert stx-alert--danger py-1 px-2 mb-0">' +
         esc(r.error || r.blocking_reason || r.plan ||
             "预检不通过：该捕获模式在当前卷上不可用") +
         (r.blocked ? '<div class="mt-1">把「捕获模式」改为「周期快照（CDC）」后重新预检即可。</div>' : "") +
@@ -237,7 +237,7 @@
     try {
       var r = await api("POST", "/api/volume-cdp", body);
       var vol = (r && r.volume) || {};
-      bootstrap.Modal.getInstance(document.getElementById("vcdpModal")).hide();
+      STX.modal(document.getElementById("vcdpModal")).close();
       window.BKP.toast(T("已添加保护卷") + (vol.name ? "：" + vol.name : ""), "success");
       await window.loadVcdpVolumes();
       /* 注册即开始保护：用户点「添加并开始保护」的语义 */
@@ -310,7 +310,7 @@
     txt.textContent = T("加载中…");
     err.classList.add("d-none");
     meta.textContent = "";
-    new bootstrap.Modal(modalEl).show();
+    STX.modal(modalEl).show();
     try {
       var r = await api("GET", "/api/volume-cdp/" + vid + "/log");
       txt.textContent = (r && r.text) || T("暂无日志");
@@ -330,8 +330,8 @@
     var vid = window.__vcdpLogVid;
     var modalEl = document.getElementById("vcdpLogModal");
     if (modalEl) {
-      var ins = bootstrap.Modal.getInstance(modalEl);
-      if (ins) ins.hide();
+      var ins = STX.modal(modalEl);
+      if (ins) ins.close();
     }
     if (vid) window.vcdpAction(vid, "capture");
   };
@@ -378,7 +378,7 @@
           "<td>" + esc(String(p.new_blocks || 0)) + "</td>" +
           "<td>" + esc(String(p.elapsed_sec || 0)) + "s</td>" +
           '<td class="text-end"><div class="btn-row">' +
-          '<button class="btn btn-sm btn-outline-primary" onclick="openVcdpRestore(' + vid + "," + p.id + ",'" + esc(p.captured_at || "") + "')\" title=\"" + esc(T("恢复到此刻")) + '"><i class="bi bi-arrow-counterclockwise"></i> ' + esc(T("恢复到此刻")) + "</button>" +
+          '<button class="stx-btn stx-btn--sm stx-btn--outline" onclick="openVcdpRestore(' + vid + "," + p.id + ",'" + esc(p.captured_at || "") + "')\" title=\"" + esc(T("恢复到此刻")) + '"><i class="bi bi-arrow-counterclockwise"></i> ' + esc(T("恢复到此刻")) + "</button>" +
           "</div></td></tr>";
       }).join("");
     } catch (e) {
@@ -395,7 +395,7 @@
     atInput.value = at ? String(at).replace(" ", "T") : "";
     document.getElementById("vcdpTarget").value = "";
     document.getElementById("vcdpVerify").checked = true;
-    new bootstrap.Modal(document.getElementById("vcdpRestoreModal")).show();
+    STX.modal(document.getElementById("vcdpRestoreModal")).show();
   };
 
   window.submitVcdpRestore = async function () {
@@ -409,7 +409,7 @@
     };
     try {
       var r = await api("POST", "/api/volume-cdp/" + vid + "/restore", body);
-      bootstrap.Modal.getInstance(document.getElementById("vcdpRestoreModal")).hide();
+      STX.modal(document.getElementById("vcdpRestoreModal")).close();
       window.BKP.toast(T("已恢复到恢复点") + " " + T("序号") + " " + r.seq + "：" + r.target +
         "（" + human(r.bytes) + (r.sha256_match ? "，" + T("SHA-256 校验通过") : "") + "）",
         r.sha256_match ? "success" : "warning");

@@ -64,7 +64,7 @@
     // 关闭日志 modal 时停止该插件的轮询
     const logModalEl = $("pluginLogModal");
     if (logModalEl) {
-      logModalEl.addEventListener("hidden.bs.modal", () => {
+      logModalEl.addEventListener("stx:closed", () => {
         Object.keys(POLLERS).forEach(k => stopPollingByKey(k));
       });
     }
@@ -327,52 +327,52 @@
     if (p.builtin) {
       // 内置组件：随镜像分发，物理备份引擎直接使用，不提供卸载/安装
       return `
-        <button class="btn btn-outline-secondary btn-sm" data-act="log">
+        <button class="stx-btn stx-btn--outline stx-btn--sm" data-act="log">
           <i class="bi bi-file-text"></i> 日志
         </button>
-        <button class="btn btn-outline-success btn-sm disabled" title="${esc(p.builtin_note || "平台内置组件，随镜像分发，不可卸载")}">
+        <button class="stx-btn stx-btn--outline stx-btn--sm disabled" title="${esc(p.builtin_note || "平台内置组件，随镜像分发，不可卸载")}">
           <i class="bi bi-box-seam-fill"></i> 内置
         </button>`;
     }
     if (p.server_provided) {
       // 服务器自带工具：没有"安装"这个动作，按钮只作说明，不再触发安装请求
       return `
-        <button class="btn btn-outline-success btn-sm disabled" title="${esc(p.server_provided_note || "随数据库软件安装在被管服务器上，平台经 SSH 直接调用，无需安装")}">
+        <button class="stx-btn stx-btn--outline stx-btn--sm disabled" title="${esc(p.server_provided_note || "随数据库软件安装在被管服务器上，平台经 SSH 直接调用，无需安装")}">
           <i class="bi bi-hdd-network-fill"></i> 免安装 · 服务器自带
         </button>`;
     }
     if (p.installed) {
       return `
-        <button class="btn btn-outline-secondary btn-sm" data-act="log">
+        <button class="stx-btn stx-btn--outline stx-btn--sm" data-act="log">
           <i class="bi bi-file-text"></i> 日志
         </button>
-        <button class="btn btn-outline-danger btn-sm" data-act="uninstall">
+        <button class="stx-btn stx-btn--danger-outline stx-btn--sm" data-act="uninstall">
           <i class="bi bi-trash"></i> 卸载
         </button>`;
     }
     if (p.status === "installing") {
       return `
-        <button class="btn btn-outline-primary btn-sm" data-act="log">
+        <button class="stx-btn stx-btn--outline stx-btn--sm" data-act="log">
           <i class="bi bi-file-text"></i> 查看进度
         </button>`;
     }
     if (p.status === "failed") {
       return `
-        <button class="btn btn-outline-secondary btn-sm" data-act="log">
+        <button class="stx-btn stx-btn--outline stx-btn--sm" data-act="log">
           <i class="bi bi-file-text"></i> 日志
         </button>
-        <button class="btn btn-primary btn-sm" data-act="install">
+        <button class="stx-btn stx-btn--sm" data-act="install">
           <i class="bi bi-arrow-clockwise"></i> 重试
         </button>`;
     }
     if (!p.os_supported) {
       return `
-        <button class="btn btn-outline-secondary btn-sm" disabled title="目标主机 OS 不支持该插件的自动安装">
+        <button class="stx-btn stx-btn--outline stx-btn--sm" disabled title="目标主机 OS 不支持该插件的自动安装">
           <i class="bi bi-slash-circle"></i> 不支持
         </button>`;
     }
     return `
-      <button class="btn btn-primary btn-sm" data-act="install" title="${esc(hostLabel)}">
+      <button class="stx-btn stx-btn--sm" data-act="install" title="${esc(hostLabel)}">
         <i class="bi bi-download"></i> ${esc(hostLabel)}
       </button>`;
   }
@@ -491,7 +491,7 @@
     $("logProgress").textContent = "0%";
 
     const modalEl = $("pluginLogModal");
-    const m = bootstrap.Modal.getOrCreateInstance(modalEl);
+    const m = STX.modal(modalEl);
     m.show();
 
     await refreshLog(pid);
@@ -678,28 +678,28 @@
         }).join("、");
         const userBound = bound.some((bt) => userReg[bt]);
         const badge = d.registered
-          ? '<span class="badge bg-success" title="绑定到: ' + esc(bound.join(", ")) + '">已注册'
+          ? '<span class="stx-badge stx-badge--success-outline" title="绑定到: ' + esc(bound.join(", ")) + '">已注册'
             + (boundLabel ? " · " + boundLabel : "") + "</span>"
             + (userBound
-              ? ' <button class="btn btn-sm btn-outline-secondary border-0 text-muted p-0 ms-1" data-unreg="'
+              ? ' <button class="stx-btn stx-btn--sm stx-btn--outline border-0 text-muted p-0 ms-1" data-unreg="'
                 + esc(bound.find((bt) => userReg[bt])) + '" title="解除页面注册绑定（内置库型回退内置配置）">解除</button>'
               : "")
-          : '<span class="badge bg-secondary" title="该 jar 尚未绑定数据库类型：在下方选择库型并点「注册」后即可用于 JDBC 直连测试">未注册 · 请选择库型注册</span>';
+          : '<span class="stx-badge stx-badge--outline" title="该 jar 尚未绑定数据库类型：在下方选择库型并点「注册」后即可用于 JDBC 直连测试">未注册 · 请选择库型注册</span>';
         const recommended = recommendType(d.name);
         const regCtl = d.registered ? "" :
           ' <span class="d-inline-flex gap-1 align-items-center ms-1">'
-          + '<select class="form-select form-select-sm" style="width:110px;" data-reg-sel="' + esc(d.name) + '"'
+          + '<select class="stx-select stx-select--sm" style="width:110px;" data-reg-sel="' + esc(d.name) + '"'
           + (recommended ? ' title="已根据文件名推荐：' + esc(recommended) + '"' : '') + ">"
           + tmplOpts(recommended) + "</select>"
-          + '<button class="btn btn-sm btn-outline-success" data-reg="' + esc(d.name) + '" title="把该 jar 绑定到所选数据库类型（若该类型已有绑定将替换）"><i class="bi bi-check-lg"></i> 注册</button></span>';
+          + '<button class="stx-btn stx-btn--sm stx-btn--outline" data-reg="' + esc(d.name) + '" title="把该 jar 绑定到所选数据库类型（若该类型已有绑定将替换）"><i class="bi bi-check-lg"></i> 注册</button></span>';
         return '<tr>'
           + '<td><i class="bi bi-filetype-jar text-info me-1"></i>' + esc(d.name) + "</td>"
           + "<td>" + size + "</td>"
           + '<td class="text-muted">' + (d.mtime_h || "") + "</td>"
           + "<td>" + badge + regCtl + "</td>"
           + '<td class="text-end">'
-          + '<a class="btn btn-sm btn-outline-primary" href="/api/jdbc/drivers/' + encodeURIComponent(d.name) + '/download" download title="下载 jar"><i class="bi bi-download"></i> 下载</a> '
-          + '<button class="btn btn-sm btn-outline-danger" data-del="' + encodeURIComponent(d.name) + '" title="删除 jar"><i class="bi bi-trash"></i></button>'
+          + '<a class="stx-btn stx-btn--sm stx-btn--outline" href="/api/jdbc/drivers/' + encodeURIComponent(d.name) + '/download" download title="下载 jar"><i class="bi bi-download"></i> 下载</a> '
+          + '<button class="stx-btn stx-btn--sm stx-btn--danger-outline" data-del="' + encodeURIComponent(d.name) + '" title="删除 jar"><i class="bi bi-trash"></i></button>'
           + "</td></tr>";
       }).join("");
       $$("#jdbcDriverBody button[data-del]").forEach((btn) => {
@@ -836,20 +836,20 @@
         };
         const box = $("jdbcTestResult");
         box.classList.remove("d-none");
-        box.className = "small mt-2 alert alert-light border";
+        box.className = "small mt-2 stx-alert border";
         box.textContent = "连接中…";
         try {
           const data = await api("POST", "/api/jdbc/test-connection", payload);
           if (data.success) {
-            box.className = "small mt-2 alert alert-success py-2";
+            box.className = "small mt-2 stx-alert stx-alert--success py-2";
             box.textContent = data.message
               + (data.info && data.info.latency_ms != null ? "（" + data.info.latency_ms + "ms）" : "");
           } else {
-            box.className = "small mt-2 alert alert-danger py-2";
+            box.className = "small mt-2 stx-alert stx-alert--danger py-2";
             box.textContent = data.message || "连接失败";
           }
         } catch (e) {
-          box.className = "small mt-2 alert alert-danger py-2";
+          box.className = "small mt-2 stx-alert stx-alert--danger py-2";
           box.textContent = "连接失败：" + (e.message || e);
         }
       });

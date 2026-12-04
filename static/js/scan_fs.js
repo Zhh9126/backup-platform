@@ -12,8 +12,8 @@
   // 库型徽章配色（未知库型统一灰）
   var DB_COLOR = {
     oracle: "bg-danger", mysql: "bg-primary", mariadb: "bg-primary",
-    postgresql: "bg-info text-dark", kingbase: "bg-info text-dark",
-    opengauss: "bg-info text-dark", dameng: "bg-warning text-dark",
+    postgresql: "stx-badge--info", kingbase: "stx-badge--info",
+    opengauss: "stx-badge--info", dameng: "stx-badge--warning",
     mssql: "bg-secondary", redis: "bg-danger", mongodb: "bg-success",
     sqlite: "bg-dark"
   };
@@ -42,9 +42,9 @@
   }
   function dbBadge(dbType, label) {
     if (!dbType || dbType === "unknown") {
-      return '<span class="badge bg-light text-dark border">未识别</span>';
+      return '<span class="stx-badge stx-badge--outline">未识别</span>';
     }
-    return '<span class="badge ' + (DB_COLOR[dbType] || "bg-light text-dark border") + '">' +
+    return '<span class="stx-badge ' + (DB_COLOR[dbType] ||"stx-badge--outline") + '">' +
       esc(label || dbType) + "</span>";
   }
   async function api(method, url, body) {
@@ -142,8 +142,8 @@
     $("sf_files").innerHTML = pg.list.length ? pg.list.map(function (f) {
       var checked = STATE.selected[f.path] ? " checked" : "";
       var badge = f.kind === "file"
-        ? '<span class="badge bg-light text-dark border">普通文件</span>'
-        : '<span class="badge bg-info text-dark">' + esc(KIND[f.kind] || f.kind) + "</span>";
+        ? '<span class="stx-badge stx-badge--outline">普通文件</span>'
+        : '<span class="stx-badge stx-badge--info">' + esc(KIND[f.kind] || f.kind) + "</span>";
       return '<tr><td><input type="checkbox" class="sf-sel" data-path="' +
         esc(f.path) + '"' + checked + '></td>' +
         '<td class="small" style="word-break:break-all">' + esc(f.path) + "</td>" +
@@ -247,11 +247,11 @@
       }).join("");
       box.innerHTML = '<div class="mb-2"><b>暂存目录：</b><code>' + esc(r.dest) +
         "</code> ｜ 成功 " + (r.pulled_count || 0) + " 个 ｜ 共 " + human(r.bytes) + "</div>" +
-        (rows ? '<div class="table-responsive"><table class="table table-sm"><thead class="table-light">' +
+        (rows ? '<div class="table-responsive"><table class="stx-table stx-table--compact"><thead class="">' +
           "<tr><th>源路径</th><th>平台暂存路径</th><th>大小</th><th>sha256</th></tr></thead><tbody>" +
           rows + "</tbody></table></div>"
           : '<div class="text-muted small">无成功拉回的对象</div>') +
-        (fails ? '<div class="alert alert-warning small mt-2 mb-0"><b>失败项</b><ul class="mb-0">' +
+        (fails ? '<div class="stx-alert stx-alert--warning small mt-2 mb-0"><b>失败项</b><ul class="mb-0">' +
           fails + "</ul></div>" : "");
       status("拉回完成：成功 " + (r.pulled_count || 0) + " 个对象（逐文件 sha256 已对账）");
     } catch (e) {

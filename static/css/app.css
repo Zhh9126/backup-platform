@@ -17,7 +17,10 @@
   --sidebar-hover: #F1F5F9;
   --sidebar-active: #EAF2FA;
   --sidebar-text: #334155;
-  --sidebar-text-muted: #8A9AB0;
+  /* 浅色主题侧栏是白底（--sidebar-bg: #FFFFFF），次要文字要够深才达标：
+     原 #8A9AB0 叠白底仅 2.86:1，读不清。#64748B 为 4.76:1（WCAG AA）。
+     注意方向与深色主题相反——同一色值不能跨两种底色复用。 */
+  --sidebar-text-muted: #64748B;
   --sidebar-fg: #0F172A;          /* 品牌名 / 悬停态文字 */
   --sidebar-fg-active: #0F172A;   /* 选中项文字（近黑，保证可读） */
   --sidebar-border: #E6EBF2;
@@ -26,10 +29,17 @@
   --input-bg: #FFFFFF;
   --text-primary: #0F172A;     /* slate-900 */
   --text-secondary: #475569;   /* slate-600 */
-  --text-muted: #94A3B8;       /* slate-400 */
+  /* slate-500：原 slate-400(#94A3B8) 作正文时叠白底仅 2.56:1、叠 #F8FAFC 仅 2.45:1，
+     占位符/弱化行/表单提示都读不清（WCAG AA 需 4.5）。#64748B 为 4.76 / 4.55，
+     仍是「最弱一档」的层级，但与 --text-secondary 的层次差保持可辨。 */
+  --text-muted: #64748B;
   --text-on-dark: #F1F5F9;     /* slate-100 */
   --border-base: #E2E8F0;      /* slate-200 */
   --border-strong: #CBD5E1;    /* slate-300 */
+  /* 表单控件边界：WCAG 1.4.11 要求「必要的视觉边界」≥3:1，而装饰性分隔线不要求。
+     #E2E8F0 叠白底仅 1.23:1（输入框轮廓几乎看不见），故单独一档；
+     stx 的 --stx-control-border 也回落到它，保证两种控件描边永远同色。 */
+  --control-border: #7F8EA3;
   --success: #059669;          /* emerald-600 */
   --success-light: #D1FAE5;    /* emerald-100 */
   --warning: #D97706;          /* amber-600 */
@@ -57,8 +67,10 @@
   --font-size-md: 16px; --font-size-lg: 18px; --font-size-xl: 20px; --font-size-xxl: 24px;
   --font-size-page-title: 22px;   /* 页头主标题唯一权威字号（各页统一） */
   --weight-normal: 400; --weight-medium: 500; --weight-semibold: 600; --weight-bold: 700;
-  --font-family-base: -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', sans-serif;
-  --font-family-code: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', monospace;
+  /* 中文字体：随平台自带 Noto Sans SC 子集（见 static/css/fonts.css），
+     排在最前保证字形统一精致；子集外的生僻字逐字形回退到系统字体。 */
+  --font-family-base: 'Noto Sans SC', -apple-system, BlinkMacSystemFont, 'Segoe UI', 'Microsoft YaHei', 'PingFang SC', sans-serif;
+  --font-family-code: 'JetBrains Mono', 'Fira Code', 'Cascadia Code', ui-monospace, monospace;
 
   /* 布局尺寸（4.2.1 / 7.1） */
   --sidebar-w: 240px;
@@ -151,21 +163,28 @@ i.bi { line-height: 1; }
   letter-spacing: .02em;
 }
 
-/* 社区版徽章（品牌名右侧小 pill） */
+/* 版本徽章（品牌名下方小 pill）：社区版 = 品牌青实线；
+   企业版 = 琥珀金；专业版（未授权体验）= 品牌青虚线。
+   三态必须都基于品牌色系，不要引入 indigo 之类的第三种色 —— 之前专业版
+   用紫底紫字，在白色侧栏上对比极低（看着像褪色的灰紫），和 teal 品牌也打架。 */
 .brand .brand-edition {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
   align-self: flex-start;
-  margin-top: 3px;
-  padding: 1px 8px;
-  font-size: 10px;
+  margin-top: 4px;
+  padding: 2px 9px;
+  font-size: 11px;
   font-weight: var(--weight-semibold);
-  line-height: 1.6;
-  color: #5EEAD4;
+  line-height: 1.45;
+  color: #5EEAD4;                              /* 暗色侧栏（默认深色） */
   background: rgba(94, 234, 212, .12);
   border: 1px solid rgba(94, 234, 212, .35);
   border-radius: 999px;
-  letter-spacing: .08em;
+  letter-spacing: .04em;
   white-space: nowrap;
 }
+.brand .brand-edition > .bi { font-size: 10px; opacity: .95; }
 .layout.sidebar-collapsed .brand .brand-edition { display: none; }
 .layout.sidebar-collapsed .brand .brand-text { opacity: 0; width: 0; overflow: hidden; }
 .layout.sidebar-collapsed .brand .brand-logo { width: 32px; height: 32px; font-size: 17px; }
@@ -193,7 +212,7 @@ i.bi { line-height: 1; }
   font-weight: var(--weight-semibold);
   letter-spacing: .08em;
   text-transform: uppercase;
-  opacity: .85;
+  /* 不要用 opacity 弱化：0.85 会把 4.76:1 稀释到 3.56:1，直接跌破 AA */
   padding: 0 var(--space-md);
   margin-top: 16px;          /* 分组与上一组菜单的间隔（用户反馈加大：10→16） */
   margin-bottom: 2px;
@@ -371,6 +390,70 @@ i.bi { line-height: 1; }
 .card-stat-danger  { border-left: 4px solid var(--error); }
 .card-stat-info    { border-left: 4px solid var(--primary); }
 
+/* stx 统计卡（.stx-stat）扩展：图标与标签同行，语义色沿用 --ok/--warn/--bad 左强调条 */
+.stx-stat { gap: 3px; }
+
+/* stx-card 用于存量页面时不能裁切溢出：卡片里常有下拉/浮层/日期选择器，
+   overflow:hidden（组件默认，为圆角渐变线服务）会把它们切掉——
+   历史坑：.page-card 加 overflow:hidden 曾把恢复页长表单下半段整块裁掉。 */
+.stx-card { overflow: visible; }
+
+/* ---- Bootstrap 复选/开关 → stx 视觉桥接 ------------------------------------
+ * 表单输入（.form-control/.form-select/.form-label/.form-text）已由 form.css 桥接，
+ * 只剩复选/单选/开关仍是 Bootstrap 默认外观。这里只改视觉，不动 DOM：
+ * 尺寸对齐 .stx-check（15px）/ .stx-switch（38×21）、选中色统一 --stx-primary。 */
+.form-check-input {
+  width: 15px;
+  height: 15px;
+  margin-top: .18em;
+  border: 1px solid var(--stx-border-strong);
+  cursor: pointer;
+}
+.form-check-input:checked,
+.form-check-input:indeterminate {
+  background-color: var(--stx-primary);
+  border-color: var(--stx-primary);
+}
+.form-check-input:focus {
+  border-color: var(--stx-primary);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--stx-primary) 22%, transparent);
+}
+.form-check-label {
+  font-size: var(--stx-fs-base);
+  color: var(--stx-fg);
+  cursor: pointer;
+}
+.form-check-inline { margin-right: 14px; }
+/* 开关：保留 Bootstrap 的圆点背景图，只对齐 stx 尺寸与选中色 */
+.form-switch .form-check-input {
+  width: 38px;
+  height: 21px;
+  margin-top: .05em;
+  border-radius: 999px;
+}
+.form-switch .form-check-input:checked {
+  background-color: var(--stx-primary);
+  border-color: var(--stx-primary);
+}
+.stx-stat .stat-icon {
+  font-size: 13px;
+  color: var(--stx-primary);
+  opacity: .9;
+  margin-right: 6px;
+}
+.stx-stat--warn .stat-icon { color: var(--stx-warning); }
+.stx-stat--bad  .stat-icon { color: var(--stx-danger); }
+.stx-stat--ok   .stat-icon { color: var(--stx-success); }
+.stx-stat[onclick], .stx-stat.metric-click { cursor: pointer; }
+.stx-stat[onclick]:hover, .stx-stat.metric-click:hover {
+  transform: translateY(-2px);
+  box-shadow: var(--stx-shadow-lg);
+  border-color: var(--stx-primary);
+}
+.stx-stat-meta.risk { color: #b91c1c; }
+.stx-stat-meta.ok { color: #047857; }
+.stx-stat-meta.warn { color: #b45309; }
+
 /* KPI 网格 */
 .kpi-grid {
   display: grid;
@@ -413,7 +496,28 @@ i.bi { line-height: 1; }
 .badge-fail { background: var(--error-light);   color: var(--error); }
 .badge-sim  { background: var(--warning-light); color: var(--warning); }
 .badge-run  { background: var(--primary-light); color: var(--primary-hover); }
-.badge.bg-secondary { background: var(--sidebar-text-muted); color: #fff; }
+/* 动态拼接的旧徽章（JS 里 'badge bg-' + 状态 这类无法静态迁移）：
+   Bootstrap 的 bg-* 带 !important，不压住就会出现「深灰底 + 浅灰字」看不清，
+   这里统一回落到与 stx 徽章一致的浅底深字语义色。 */
+.badge.bg-success { background: var(--success-light) !important; color: var(--success) !important; }
+.badge.bg-danger  { background: var(--error-light) !important;   color: var(--error) !important; }
+.badge.bg-warning { background: var(--warning-light) !important; color: var(--warning) !important; }
+.badge.bg-info,
+.badge.bg-primary { background: var(--primary-light) !important; color: var(--primary-hover) !important; }
+.badge.bg-secondary,
+.badge.bg-dark,
+.badge.bg-light   { background: var(--page-bg) !important; color: var(--text-primary) !important;
+                    border: 1px solid var(--border-base); }
+
+/* 迁移后的提示条里仍可能留着 Bootstrap 的 .alert-link（渲染期无法静态改）：
+   统一成可点的主色下划线，避免彩色块里再出现一个小蓝字 */
+.stx-alert .alert-link {
+  color: var(--primary-hover);
+  font-weight: var(--weight-semibold, 600);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+.stx-alert .alert-link:hover { color: var(--primary); }
 
 /* ---------- 按钮（5.1 覆盖 Bootstrap） ---------- */
 .btn {
@@ -465,14 +569,14 @@ i.bi { line-height: 1; }
   height: 36px;
   padding: 0 12px;
   background: var(--input-bg);
-  border: 1px solid var(--border-base);
+  border: 1px solid var(--control-border);
   border-radius: var(--radius-sm);
   color: var(--text-primary);
   font-size: var(--font-size-base);
   transition: border-color .15s ease, box-shadow .15s ease;
 }
 .form-control::placeholder { color: var(--text-muted); }
-.form-control:hover, .form-select:hover { border-color: var(--border-strong); }
+.form-control:hover, .form-select:hover { border-color: var(--text-muted); }
 .form-control:focus, .form-select:focus {
   border-color: var(--primary);
   box-shadow: 0 0 0 2px var(--primary-light);
@@ -1134,7 +1238,7 @@ body {
   border-radius: 999px;
   white-space: nowrap;
   cursor: pointer;
-  color: var(--text-muted, #64748b);
+  color: var(--text-muted);
   user-select: none;
 }
 .wiz-step .wiz-dot {
@@ -1144,7 +1248,7 @@ body {
   border: 2px solid var(--border-color, #cbd5e1);
   background: var(--card-bg);
   font-size: 12px; font-weight: 600;
-  color: var(--text-muted, #64748b);
+  color: var(--text-muted);
   flex: 0 0 auto;
   transition: all .15s ease;
 }
@@ -1179,7 +1283,7 @@ body {
   border-bottom: 4px solid transparent;
 }
 .wiz-confirm-grid { display: grid; grid-template-columns: 160px 1fr; gap: 6px 14px; font-size: 14px; }
-.wiz-confirm-grid .k { color: var(--text-muted, #64748b); }
+.wiz-confirm-grid .k { color: var(--text-muted); }
 .wiz-confirm-grid .v { word-break: break-all; }
 .wiz-confirm-section {
   font-weight: 600; font-size: 13px; color: var(--primary, #0f766e);
@@ -1188,47 +1292,7 @@ body {
 .wiz-confirm-section::after { content: ""; flex: 1; height: 1px; background: var(--border-color, #e2e8f0); }
 .nav-pills-sm .nav-link { padding: .25rem .85rem; font-size: 13px; }
 
-/* ---------- 任务向导铺开式弹窗（对标英方整页新建体验） ---------- */
-.modal-dialog.task-modal-full {
-  max-width: min(1500px, 96vw);
-  height: min(94vh, 1000px);
-  margin: auto;
-}
-.modal-dialog.task-modal-full .modal-content {
-  height: 100%;
-  border-radius: 14px;
-  display: flex;
-  flex-direction: column;
-}
-.modal-dialog.task-modal-full .modal-header {
-  padding: 14px 22px;
-  border-bottom: 1px solid var(--border-color, #e2e8f0);
-  flex: 0 0 auto;
-}
-.modal-dialog.task-modal-full .modal-body {
-  flex: 1 1 auto;
-  overflow-y: auto;
-  padding: 20px 26px;
-}
-.modal-dialog.task-modal-full .modal-footer {
-  flex: 0 0 auto;
-  padding: 12px 22px;
-  border-top: 1px solid var(--border-color, #e2e8f0);
-}
-/* 步骤条横向铺满：已完成步可点击，箭头弹性拉伸 */
-.task-modal-full .wiz-steps {
-  padding: 14px 20px;
-  gap: 6px;
-  margin-bottom: 22px;
-}
-.task-modal-full .wiz-step { padding: 6px 14px; }
-.task-modal-full .wiz-step .wiz-dot { width: 28px; height: 28px; font-size: 13px; }
-.task-modal-full .wiz-step .wiz-label { font-size: 14px; font-weight: 600; }
-.task-modal-full .wiz-arrow { flex: 1 1 auto; }
-/* 表单字段间距舒展 */
-.task-modal-full .modal-body .row.g-3 { row-gap: 18px; }
-.task-modal-full .form-label { font-weight: 500; margin-bottom: 6px; }
-.task-modal-full .form-text { margin-top: 4px; }
+/* 任务向导已整页化（.task-page），原 .modal-dialog.task-modal-full 铺开式弹窗样式已移除 */
 
 /* 连接测试结果：驱动报错多为多行文本（oracledb 的 DPY-xxxx、psycopg2 的 FATAL、
    mysqli 的 1045 等），必须按原文换行完整展示，不能被 nowrap/ellipsis 裁切。 */
@@ -1240,23 +1304,28 @@ body {
    （对齐「对象存储」页的全宽卡片观感），并收紧左右内边距。 */
 .task-page { margin-bottom: 20px; }
 .task-page .task-page-inner { max-width: min(1720px, 100%); margin: 0 auto; }
-.task-page .modal-content {
+.task-page .modal-content,
+.task-page .task-page-card {
   border: none;
   border-radius: 14px;
   box-shadow: 0 1px 3px rgba(15, 23, 42, .08);
   background: var(--card-bg, #fff);
 }
-.task-page .modal-header {
+.task-page .modal-header,
+.task-page .task-page-card-head {
   padding: 16px 24px;
   border-bottom: 1px solid var(--border-color, #e2e8f0);
   flex: 0 0 auto;
 }
-.task-page .modal-body { padding: 20px 22px; }
-.task-page .modal-body .row.g-3 { row-gap: 16px; }
+.task-page .modal-body,
+.task-page .task-page-card-body { padding: 20px 22px; }
+.task-page .modal-body .row.g-3,
+.task-page .task-page-card-body .row.g-3 { row-gap: 16px; }
 /* 向导内说明文字统一紧凑：长解释用 title 提示，正文只留一行，避免把整行栅格撑高 */
-.task-page .form-text { font-size: 12px; line-height: 1.45; }
-.task-page .form-label { font-weight: 500; margin-bottom: 6px; }
-.task-page .modal-footer {
+.task-page .form-text, .task-page .stx-hint { font-size: 12px; line-height: 1.45; }
+.task-page .form-label, .task-page .stx-label { font-weight: 500; margin-bottom: 6px; }
+.task-page .modal-footer,
+.task-page .task-page-card-foot {
   padding: 14px 24px;
   border-top: 1px solid var(--border-color, #e2e8f0);
   flex: 0 0 auto;
@@ -1336,7 +1405,7 @@ body {
 .content-inner .form-control, .content-inner .form-select, .content-inner .btn {
   font-size: var(--font-size-base);
 }
-.content-inner .form-text, .content-inner small, .content-inner .text-muted { font-size: var(--font-size-xs); }
+.content-inner .form-text, .content-inner .stx-hint, .content-inner small, .content-inner .text-muted { font-size: var(--font-size-xs); }
 .sidebar .nav-link { font-size: var(--font-size-sm); font-weight: var(--weight-medium); }
 .sidebar .nav-sub .nav-link { font-size: var(--font-size-xs); font-weight: var(--weight-normal); }
 
@@ -1353,7 +1422,10 @@ body {
   --sidebar-hover: #334155;
   --sidebar-active: #0D9488;
   --sidebar-text: #CBD5E1;
-  --sidebar-text-muted: #64748B;
+  /* 深色主题侧栏底是 #1E293B，次要文字要够亮：#64748B 叠深底仅 3.07:1，
+     原方案对正文级小字不达标；#94A3B8 为 5.70:1，且与主文字 #CBD5E1（9.85:1）
+     仍保持层次。 */
+  --sidebar-text-muted: #94A3B8;
   --sidebar-fg: #F1F5F9;
   --sidebar-fg-active: #FFFFFF;
   --sidebar-border: rgba(255, 255, 255, .07);
@@ -1366,6 +1438,7 @@ body {
   --text-muted: #7C93AC;
   --border-base: #1E2E44;
   --border-strong: #2A3D57;
+  --control-border: #5E7BA3;
 
   --primary-light: rgba(13, 148, 136, .22);
   --primary-bg: rgba(13, 148, 136, .12);
@@ -1416,7 +1489,7 @@ body {
   color: var(--sidebar-fg);
 }
 .sidebar .brand .brand-name { color: var(--sidebar-fg); }
-.sidebar .nav-group-label { color: var(--sidebar-text-muted); opacity: .95; }
+.sidebar .nav-group-label { color: var(--sidebar-text-muted); }
 .sidebar .nav-link i { color: inherit; }
 /* 注意：nav-link 的颜色/字号统一在基础规则里（第 229 行 + 字号统一层），
    这里不要再重复声明 —— 重复块会让「字号必须走 token」的排版门禁失效。 */
@@ -1444,11 +1517,11 @@ body {
 :root[data-theme="dark"] .sidebar .nav::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, .18); }
 :root[data-theme="dark"] .sidebar .nav { scrollbar-color: rgba(255, 255, 255, .18) transparent; }
 
-/* 版本徽章：浅色底上提高对比度 */
+/* 版本徽章：浅色主题侧栏是白底，必须用深一档的品牌青（亮青在白底上读不清） */
 .brand .brand-edition {
   color: #0F766E;
   background: rgba(13, 148, 136, .10);
-  border-color: rgba(13, 148, 136, .35);
+  border-color: rgba(13, 148, 136, .38);
 }
 :root[data-theme="dark"] .brand .brand-edition {
   color: #5EEAD4;
@@ -1508,7 +1581,6 @@ body {
 :root[data-theme="dark"] .card,
 :root[data-theme="dark"] .page-card,
 :root[data-theme="dark"] .stat-card,
-:root[data-theme="dark"] .modal-content,
 :root[data-theme="dark"] .dropdown-menu,
 :root[data-theme="dark"] .list-group-item,
 :root[data-theme="dark"] .accordion-item,
@@ -1517,8 +1589,6 @@ body {
   color: var(--text-primary);
   border-color: var(--border-base);
 }
-:root[data-theme="dark"] .modal-header,
-:root[data-theme="dark"] .modal-footer { border-color: var(--border-base); }
 :root[data-theme="dark"] .card-header,
 :root[data-theme="dark"] .card-footer { background: var(--bs-tertiary-bg); border-color: var(--border-base); }
 :root[data-theme="dark"] .table { --bs-table-color: var(--text-primary); color: var(--text-primary); }
@@ -1532,9 +1602,11 @@ body {
 :root[data-theme="dark"] .input-group-text {
   background-color: var(--input-bg);
   color: var(--text-primary);
-  border-color: var(--border-base);
+  /* 必须与 stx 控件同源：这里若回落 --border-base(#1e2e44)，
+     同页 Bootstrap 输入框与 stx 输入框的描边深浅会明显不一致，且深底上看不清轮廓。 */
+  border-color: var(--control-border);
 }
-:root[data-theme="dark"] .form-control::placeholder { color: #64748B; }
+:root[data-theme="dark"] .form-control::placeholder { color: var(--text-muted); }
 :root[data-theme="dark"] .form-control:focus,
 :root[data-theme="dark"] .form-select:focus {
   background-color: var(--input-bg);
@@ -1682,7 +1754,7 @@ body {
   border-radius: 999px;
   border: 1px solid var(--border-base, #E6EBF2);
   background: var(--card-bg, #FFFFFF);
-  color: var(--text-muted, #64748B);
+  color: var(--text-muted);
   cursor: pointer;
   transition: color .15s, border-color .15s;
 }
@@ -1762,19 +1834,19 @@ body {
 .notif-item .notif-main { flex: 1; min-width: 0; }
 .notif-item .notif-t { font-size: 12.5px; font-weight: 600; margin-bottom: 2px;
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.notif-item .notif-b { font-size: 11.5px; color: var(--text-muted, #64748B);
+.notif-item .notif-b { font-size: 11.5px; color: var(--text-muted);
   overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.notif-item .notif-meta { font-size: 11px; color: var(--text-muted, #64748B);
+.notif-item .notif-meta { font-size: 11px; color: var(--text-muted);
   margin-top: 3px; display: flex; gap: 8px; align-items: center; }
 .notif-item .notif-act { flex: 0 0 auto; display: flex; flex-direction: column;
   gap: 4px; align-items: flex-end; }
 .notif-item .notif-act button {
   font-size: 11px; padding: 0 6px; border-radius: 6px;
   border: 1px solid var(--border-base, #E6EBF2); background: transparent;
-  color: var(--text-muted, #64748B); cursor: pointer;
+  color: var(--text-muted); cursor: pointer;
 }
 .notif-empty { padding: 26px 12px; text-align: center; font-size: 12px;
-  color: var(--text-muted, #64748B); }
+  color: var(--text-muted); }
 .notif-panel-foot { padding: 8px 12px; border-top: 1px solid var(--border-base, #E6EBF2);
   display: flex; justify-content: space-between; align-items: center; font-size: 12px; }
 html[data-theme="dark"] .notif-panel { box-shadow: 0 12px 32px rgba(0, 0, 0, .5); }
@@ -1905,3 +1977,80 @@ a.btn:hover, .sidebar a:hover { text-decoration: none; }
   border-color: var(--primary) !important;
   color: var(--primary-hover) !important;
 }
+
+/* ===== stx-table 视觉桥接（由 scripts/frontend/bridge_stx_table.py 生成，勿手改） ===== */
+/* ---------- 表格 ---------- */
+.stx-table { background: var(--card-bg); border-radius: var(--radius-lg); overflow: hidden; color: var(--text-primary); font-size: var(--font-size-sm); }
+.stx-table thead th {
+  background: var(--page-bg);
+  color: var(--text-secondary);
+  font-weight: var(--weight-medium);
+  font-size: var(--font-size-sm);
+  border-bottom: 1px solid var(--border-base);
+  white-space: nowrap;
+}
+.stx-table td { color: var(--text-primary); border-color: var(--border-base); vertical-align: middle; }
+.stx-table tbody tr { transition: background .15s ease; }
+.stx-table tbody tr:hover { background: var(--primary-bg); }
+/* 表格增强：更紧凑的行高、更好的对齐 */
+.stx-table { --bs-table-cell-padding-y: 10px; --bs-table-cell-padding-x: 12px; }
+.stx-table thead th {
+  text-transform: none;
+  letter-spacing: 0;
+  position: sticky;
+  top: 0;
+  z-index: 1;
+}
+/* 表格内 badge 缩小 */
+.stx-table .badge { font-size: 0.65rem; padding: 2px 6px; }
+/* 表格操作按钮组紧凑化 */
+.stx-table .btn-group .btn,
+.stx-table + .btn-group .btn { padding: 2px 8px; font-size: var(--font-size-xs); }
+/* 日志/记录表格文字截断 */
+.stx-table td .text-truncate { max-width: 200px; }
+/* 说明列自动换行 */
+.stx-table td:nth-last-child(2) { max-width: 280px; word-break: break-word; }
+/* ---- 4. 表格 v2：表头降灰、行距呼吸、悬停中性化 ---- */
+.page-card .stx-table { background: transparent; }
+.stx-table thead th {
+  background: var(--page-bg);
+  font-size: 12px; font-weight: var(--weight-semibold);
+  color: var(--text-secondary); letter-spacing: .02em;
+  padding: 10px 14px;
+  border-bottom: 1px solid var(--border-base);
+}
+.stx-table tbody td { padding: 12px 14px; }
+.stx-table tbody tr:hover { background: var(--page-bg); }
+.stx-table td code { font-size: 12px; color: var(--text-secondary); }
+/* ---- 表格：悬停行左缘 teal 竖条；表头吸顶 ---- */
+.stx-table tbody tr:hover { background: var(--page-bg); box-shadow: inset 3px 0 0 var(--primary); }
+.page-card .stx-table thead th { position: sticky; top: 0; z-index: 1; }
+:root[data-theme="dark"] .stx-table { --bs-table-color: var(--text-primary); color: var(--text-primary); }
+:root[data-theme="dark"] .stx-table > :not(caption) > * > * { border-color: var(--border-base); }
+:root[data-theme="dark"] .stx-table thead th {
+  background: var(--bs-tertiary-bg); color: var(--text-secondary);
+}
+/* ============================================================
+   视觉统一（2026-12-04 用户反馈）
+   诉求：① 全站字体统一；② 正文/表格文字统一近黑，不要红/蓝彩色文字；
+        ③ 徽章统一「细描边 + 深色字」，成功/在线保留淡绿；
+        ④ 只保留绿色主按钮（好看），其余彩色描边按钮统一降为灰。
+   做法：一律引用 Tokens（深色主题自动适配），只在 CSS 层收口，不动业务 class。
+   ============================================================ */
+
+/* 1) 字体统一 */
+body, .main, .card, .page-card, .stx-table, .modal-content, .form-control,
+.form-select, .btn, .nav-link, .dropdown-item, .badge, .page-title, .page-sub,
+.list-group-item, .toolbar {
+  font-family: var(--font-family-base);
+}
+.stx-table, .stx-table td, .stx-table th, .stx-table strong, .card, .page-card, .list-group-item {
+  color: var(--text-primary);
+}
+.stx-table td code, .stx-table td a, .stx-table td span, .stx-table td div { color: inherit; }
+/* 单元格 padding 与 .table 完全对齐（stx 组件默认 10px 13px，现网为 10px 12px） */
+.stx-table { font-size: var(--font-size-sm); color: var(--text-primary); }
+.stx-table thead th { padding: var(--bs-table-cell-padding-y, 10px) var(--bs-table-cell-padding-x, 12px); }
+.stx-table tbody td { padding: var(--bs-table-cell-padding-y, 10px) var(--bs-table-cell-padding-x, 12px);
+  border-bottom: 1px solid var(--border-base); }
+/* ===== stx-table 视觉桥接 结束 ===== */

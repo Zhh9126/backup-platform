@@ -5,11 +5,8 @@
     <div class="page-title">备份任务监控</div>
     <div class="page-sub">作业健康总览 · 失败任务分诊（连续失败/未按计划执行/RPO 逾期）· 最近执行流</div>
   </div>
-  <label class="form-check form-switch mt-2 me-2">
-    <input class="form-check-input" type="checkbox" id="jmAuto" checked>
-    <label class="form-check-label small" for="jmAuto">30 秒自动刷新</label>
-  </label>
-  <button class="btn btn-outline-secondary btn-sm" onclick="loadJobMonitor()" title="刷新"><i class="bi bi-arrow-clockwise"></i> 刷新</button>
+  <label class="stx-check mt-2 me-2"><input class="stx-switch" type="checkbox" id="jmAuto" checked>30 秒自动刷新</label>
+  <button class="stx-btn stx-btn--outline stx-btn--sm" onclick="loadJobMonitor()" title="刷新"><i class="bi bi-arrow-clockwise"></i> 刷新</button>
 </div>
 
 <div class="row g-3 stat-cards">
@@ -48,7 +45,7 @@
 <div class="page-card mt-3">
   <div class="card-section-title"><i class="bi bi-exclamation-triangle"></i> 需要关注的任务（失败分诊）</div>
   <div class="table-responsive" style="flex:1">
-    <table class="table table-hover align-middle mb-0">
+    <table class="stx-table align-middle mb-0">
       <thead><tr>
         <th>#</th><th>任务</th><th>目标</th><th>最近执行</th><th>最近成功</th>
         <th>关注原因</th><th class="text-end">操作</th>
@@ -62,7 +59,7 @@
 <div class="page-card mt-3">
   <div class="card-section-title"><i class="bi bi-list-check"></i> 最近执行流</div>
   <div class="table-responsive" style="flex:1">
-    <table class="table table-hover align-middle mb-0">
+    <table class="stx-table align-middle mb-0">
       <thead><tr>
         <th>任务</th><th>状态</th><th>开始时间</th><th>耗时</th><th>大小</th><th>说明</th>
       </tr></thead>
@@ -90,7 +87,7 @@
     const map = { success: ["badge-ok", "成功"], failed: ["badge-fail", "失败"],
       running: ["badge-run", "运行中"] };
     const m = map[st] || ["badge-sim", st || "-"];
-    return '<span class="badge ' + m[0] + '">' + m[1] + "</span>";
+    return '<span class="stx-badge ' + m[0] + '">' + m[1] + "</span>";
   };
 
   function render(d) {
@@ -101,15 +98,15 @@
     $("jmTasks").textContent = d.enabled_total + " / " + d.task_total;
 
     const kindLabel = { consecutive_fail: ["连续失败", "bg-danger"],
-      missed: ["未按计划执行", "bg-warning text-dark"],
-      stale: ["长期未成功", "bg-warning text-dark"],
+      missed: ["未按计划执行", "stx-badge--warning"],
+      stale: ["长期未成功", "stx-badge--warning"],
       never_ran: ["从未执行", "bg-secondary"] };
     const pgAtt = Pager.slice("jmatt", d.attention, 10);
     $("jmAttentionTable").innerHTML = d.attention.length
       ? pgAtt.list.map((a, i) => {
           const badges = a.reasons.map(r => {
             const m = kindLabel[r.kind] || [r.kind, "bg-secondary"];
-            return '<span class="badge ' + m[1] + ' me-1" title="' + esc(r.note) + '">' +
+            return '<span class="stx-badge ' + m[1] + ' me-1" title="' + esc(r.note) + '">' +
               m[0] + (r.kind === "consecutive_fail" ? "×" + a.consecutive_fail : "") + "</span>";
           }).join(" ");
           return "<tr>" +
@@ -121,7 +118,7 @@
             '<td class="small text-muted">' + esc(a.last_success_at || "从未成功") + "</td>" +
             "<td>" + badges + "</td>" +
             '<td class="text-end btn-row">' +
-              '<button class="btn btn-sm btn-outline-primary" onclick="jmRun(' + a.task_id + ')">立即备份</button>' +
+              '<button class="stx-btn stx-btn--sm stx-btn--outline" onclick="jmRun(' + a.task_id + ')">立即备份</button>' +
             "</td></tr>";
         }).join("")
       : '<tr><td colspan="7" class="text-center text-muted py-4">所有任务运行正常，无需关注</td></tr>';

@@ -4,8 +4,9 @@
   /* ===== 仪表盘特有美化 ===== */
   .health-grid {
     display: grid;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 10px 18px;
+    /* 宽屏 5 项一行铺完（auto-fit 窄屏自动换行），替代原来固定 2 列×3 行的大段留白 */
+    grid-template-columns: repeat(auto-fit, minmax(186px, 1fr));
+    gap: 8px 12px;
   }
   .health-item {
     background: var(--page-bg);
@@ -41,9 +42,9 @@
     font-size: 12px;
   }
   .health-item .hd-meta b { font-size: 16px; color: var(--text-primary); }
-  .hd-good { background: linear-gradient(90deg, #34d399, #10b981); }
-  .hd-warn { background: linear-gradient(90deg, #fbbf24, #f59e0b); }
-  .hd-bad  { background: linear-gradient(90deg, #f87171, #ef4444); }
+  .hd-good { background: linear-gradient(90deg, var(--stx-success), var(--stx-success)); }
+  .hd-warn { background: linear-gradient(90deg, var(--stx-warning), var(--stx-warning)); }
+  .hd-bad  { background: linear-gradient(90deg, var(--stx-danger), var(--stx-danger)); }
 
   /* 分布卡片带百分比条 */
   .dist-row {
@@ -82,7 +83,7 @@
   /* 状态徽章（与 bkp-core.js statusBadge 视觉一致） */
   .badge-ok   { background: var(--success-light); color: var(--success); }
   .badge-fail { background: var(--error-light); color: var(--error); }
-  .badge-sim  { background: #dbeafe; color: #1e40af; }
+  .badge-sim  { background: var(--info-light, #dbeafe); color: var(--stx-info, #1e40af); }
   .badge-run  { background: var(--warning-light); color: var(--warning); }
 
   /* 模式 chip */
@@ -92,7 +93,7 @@
     border-radius: 999px;
     font-size: 12px;
     background: var(--page-bg);
-    color: #4338ca;
+    color: var(--stx-primary);
   }
   .mode-chip.physical { background: var(--warning-light); color: var(--warning); }
 
@@ -139,15 +140,15 @@
   }
   .att-row:last-child { margin-bottom: 0; }
   .att-row i { font-size: 15px; line-height: 1.3; }
-  .att-row.sev-high   { border-left: 3px solid #ef4444; }
-  .att-row.sev-high i { color: #ef4444; }
-  .att-row.sev-medium { border-left: 3px solid #f59e0b; }
-  .att-row.sev-medium i { color: #f59e0b; }
+  .att-row.sev-high   { border-left: 3px solid var(--stx-danger); }
+  .att-row.sev-high i { color: var(--stx-danger); }
+  .att-row.sev-medium { border-left: 3px solid var(--stx-warning); }
+  .att-row.sev-medium i { color: var(--stx-warning); }
   .att-row.sev-low    { border-left: 3px solid var(--text-muted); }
   .att-row.sev-low i  { color: var(--text-muted); }
   .att-title { font-size: 13px; font-weight: 600; color: var(--text-primary); }
   .att-detail { font-size: 12px; color: var(--text-secondary); }
-  .att-empty { color: #10b981; font-size: 13px; padding: 10px 0; }
+  .att-empty { color: var(--stx-success); font-size: 13px; padding: 10px 0; }
   .att-empty i { margin-right: 6px; }
 
   .cap-block { margin-bottom: 12px; }
@@ -182,8 +183,8 @@
   }
   .rt-row:last-child { border-bottom: 0; }
   .rt-dot { width: 8px; height: 8px; border-radius: 50%; flex: 0 0 8px; }
-  .rt-dot.ok { background: #10b981; }
-  .rt-dot.bad { background: #ef4444; }
+  .rt-dot.ok { background: var(--stx-success); }
+  .rt-dot.bad { background: var(--stx-danger); }
   .rt-name { color: var(--text-primary); font-weight: 600; white-space: nowrap; }
   .rt-reason {
     margin-left: auto;
@@ -218,13 +219,11 @@
     color: var(--text-secondary);
     margin-top: 2px;
   }
-  .stat-sub.risk { color: #b91c1c; }
-  .stat-sub.ok { color: #047857; }
-  .stat-sub.warn { color: #b45309; }
+  .stat-sub.risk { color: var(--stx-danger); }
+  .stat-sub.ok { color: var(--stx-success); }
+  .stat-sub.warn { color: var(--stx-warning); }
 
-  /* 可点击指标卡（点击弹出明细） */
-  .card-stat.metric-click { cursor: pointer; transition: transform .12s ease, box-shadow .12s ease; }
-  .card-stat.metric-click:hover { transform: translateY(-2px); box-shadow: 0 6px 18px rgba(15, 23, 42, .1); }
+  /* KPI 卡（stx-stat）外观与语义色统一在 app.css，本页不再重复定义 */
   .metric-table { font-size: 13px; }
   .metric-table th { background: var(--page-bg); color: var(--text-secondary); font-weight: 600; }
   .metric-kv {
@@ -237,16 +236,47 @@
   .metric-kv span { display: block; font-size: 11px; color: var(--text-secondary); }
   .metric-kv b { font-size: 15px; color: var(--text-primary); }
   .metric-hint { font-size: 12px; color: var(--text-secondary); margin-bottom: 8px; }
+
+  /* ===== 密度层（2026-12-04）=====
+     用户反馈：间距太大、每块空白太多、页面太长。本层只压留白不改信息量：
+     KPI 卡内边距 16→11px、数值 26→20px，配合行 g-2/mb-3，KPI 区高度约减 40%。 */
+  .stx-stat { padding: 11px 13px; gap: 1px; }
+  .stx-stat-value { font-size: 20px; line-height: 1.25; }
+  .stx-stat-label { font-size: 11.5px; line-height: 1.35; }
+  .stx-stat-meta { font-size: 11px; line-height: 1.35; margin-top: 2px; }
+  .stx-stat .stat-icon { font-size: 12px; opacity: .85; }
+
+  /* 区块卡：内边距收紧、标题与内容贴紧 */
+  .stx-card.p-3 { padding: 12px 14px !important; }
+  .stx-card h6 { font-size: 14px; }
+
+  /* 趋势图压低高度，去掉上下多余留白 */
+  .trend-svg { height: 112px; }
+
+  /* 健康详情：条目与指标更紧凑 */
+  .health-item { padding: 8px 10px; }
+  .health-item .hd-label { margin-bottom: 4px; }
+  .health-item .hd-meta { margin-top: 4px; }
+  .health-item .hd-meta b { font-size: 15px; }
+
+  /* 分布条：名称列收窄，条形区更长 */
+  .dist-row { padding: 5px 0; gap: 8px; }
+  .dist-row .dr-name { flex: 0 0 82px; font-size: 12.5px; }
+  .dist-row .dr-val { flex: 0 0 52px; font-size: 11.5px; }
+
+  /* 实时保护 / 即将执行 行距 */
+  .rt-row { padding: 4px 0; }
+  .nr-row { padding: 4px 0; }
 </style>
 
 <!-- 备份落点安全横幅（容器未挂卷 / 程序目录内 → 容器重建即丢备份）
      口径（2026-12-01）：只提示一次——点「知道了」后按 严重级别+目录 记住，
      除非目录/级别变化否则不再出现（设置页仍可随时查看评估结果）。 -->
-<div id="storageSafetyBanner" class="alert alert-danger d-none align-items-center mb-3" role="alert">
+<div id="storageSafetyBanner" class="stx-alert stx-alert--danger d-none align-items-center mb-3" role="alert">
   <i class="bi bi-shield-exclamation me-2"></i>
   <div class="flex-grow-1"><span id="storageSafetyText"></span></div>
-  <a class="btn btn-sm btn-danger ms-2" href="/settings#storageSafetyCard">立即处理</a>
-  <button type="button" class="btn btn-sm btn-outline-secondary ms-2"
+  <a class="stx-btn stx-btn--sm stx-btn--danger-outline ms-2" href="/settings#storageSafetyCard">立即处理</a>
+  <button type="button" class="stx-btn stx-btn--sm stx-btn--outline ms-2"
           title="永久不再提示（可在「设置 → 备份存储安全」重新开启）"
           onclick="dismissStorageSafetyBanner()">知道了</button>
 </div>
@@ -257,16 +287,16 @@
     <div class="page-sub">备份任务与记录总览</div>
   </div>
   <div class="d-flex gap-2">
-    <button class="btn btn-sm btn-outline-secondary" onclick="location.href='/tasks'">
+    <button class="stx-btn stx-btn--sm stx-btn--outline" onclick="location.href='/tasks'">
       <i class="bi bi-plus-lg"></i> 新建备份任务
     </button>
-    <button class="btn btn-sm btn-outline-primary" onclick="location.href='/restore'">
+    <button class="stx-btn stx-btn--sm stx-btn--outline" onclick="location.href='/restore'">
       <i class="bi bi-box-arrow-in-down"></i> 发起恢复
     </button>
-    <button class="btn btn-sm btn-outline-secondary" onclick="location.href='/drills'">
+    <button class="stx-btn stx-btn--sm stx-btn--outline" onclick="location.href='/drills'">
       <i class="bi bi-shield-check"></i> 恢复演练
     </button>
-    <a class="btn btn-sm btn-dark" href="/screen" target="_blank" rel="noopener"
+    <a class="stx-btn stx-btn--sm stx-btn--outline" href="/screen" target="_blank" rel="noopener"
        title="打开领导驾驶舱大屏（1920x1080 自适应，适合投屏汇报；按 F11 全屏，Esc 退出）">
       <i class="bi bi-easel2-fill"></i> 进入大屏
     </a>
@@ -274,154 +304,135 @@
 </div>
 
 <!-- 顶部 4 张统计卡 -->
-<div class="row g-3 mb-4">
+<div class="row g-2 mb-3">
   <div class="col">
-    <div class="card-stat" style="cursor:pointer" title="点击查看任务列表" onclick="location.href='/tasks'">
-      <div class="stat-icon"><i class="bi bi-database"></i></div>
-      <div class="stat-num" id="st_db_tasks">-</div>
-      <div class="stat-label">数据库备份任务</div>
+    <div class="stx-stat" style="cursor:pointer" title="点击查看任务列表" onclick="location.href='/tasks'">
+      <div class="stx-stat-label"><i class="bi bi-database stat-icon"></i>数据库备份任务</div>
+      <div class="stx-stat-value" id="st_db_tasks">-</div>
     </div>
   </div>
   <div class="col">
-    <div class="card-stat" style="cursor:pointer" title="点击查看文件备份任务" onclick="location.href='/file_backup'">
-      <div class="stat-icon"><i class="bi bi-folder2-open"></i></div>
-      <div class="stat-num" id="st_file_tasks">-</div>
-      <div class="stat-label">文件备份任务</div>
+    <div class="stx-stat" style="cursor:pointer" title="点击查看文件备份任务" onclick="location.href='/file_backup'">
+      <div class="stx-stat-label"><i class="bi bi-folder2-open stat-icon"></i>文件备份任务</div>
+      <div class="stx-stat-value" id="st_file_tasks">-</div>
     </div>
   </div>
   <div class="col">
-    <div class="card-stat">
-      <div class="stat-icon"><i class="bi bi-hdd-stack"></i></div>
-      <div class="stat-num" id="st_size">-</div>
-      <div class="stat-label">累计备份体积</div>
+    <div class="stx-stat">
+      <div class="stx-stat-label"><i class="bi bi-hdd-stack stat-icon"></i>累计备份体积</div>
+      <div class="stx-stat-value" id="st_size">-</div>
     </div>
   </div>
   <div class="col">
-    <div class="card-stat" id="card_success_rate" style="cursor:pointer" title="点击查看备份记录明细（默认筛选失败）" onclick="location.href='/records?status=failed'">
-      <div class="stat-icon"><i class="bi bi-check2-square"></i></div>
-      <div class="stat-num" id="st_success_rate">-</div>
-      <div class="stat-label">近 24h 备份成功率</div>
-      <div class="stat-sub" id="st_success_detail">-</div>
+    <div class="stx-stat" id="card_success_rate" style="cursor:pointer" title="点击查看备份记录明细（默认筛选失败）" onclick="location.href='/records?status=failed'">
+      <div class="stx-stat-label"><i class="bi bi-check2-square stat-icon"></i>近 24h 备份成功率</div>
+      <div class="stx-stat-value" id="st_success_rate">-</div>
+      <div class="stx-stat-meta" id="st_success_detail">-</div>
     </div>
   </div>
   <div class="col">
-    <div class="card-stat">
-      <div class="stat-icon"><i class="bi bi-heart-pulse"></i></div>
-      <div class="stat-num" id="st_health">-</div>
-      <div class="stat-label">综合健康评分</div>
+    <div class="stx-stat">
+      <div class="stx-stat-label"><i class="bi bi-heart-pulse stat-icon"></i>综合健康评分</div>
+      <div class="stx-stat-value" id="st_health">-</div>
     </div>
   </div>
 </div>
 
-<!-- 备份对象全景（对象存储 / 虚拟机，可下钻） -->
-<div class="row g-3 mb-4">
-  <div class="col-md-6">
-    <div class="card-stat" style="cursor:pointer" title="点击进入对象存储备份（MinIO / OSS / COS / S3 兼容）" onclick="location.href='/object_storage'">
-      <div class="stat-icon"><i class="bi bi-cloud-arrow-up"></i></div>
-      <div class="stat-num" id="st_os_tasks">-</div>
-      <div class="stat-label">对象存储备份任务</div>
-      <div class="stat-sub" id="st_os_sub">-</div>
+<!-- 保护对象 + 保护态势：5 卡等宽一行（原 2 卡半宽 + 4 卡四分宽两排，右侧大片留白） -->
+<div class="row g-2 mb-3">
+  <div class="col">
+    <div class="stx-stat" style="cursor:pointer" title="点击进入对象存储备份（MinIO / OSS / COS / S3 兼容）" onclick="location.href='/object_storage'">
+      <div class="stx-stat-label"><i class="bi bi-cloud-arrow-up stat-icon"></i>对象存储备份任务</div>
+      <div class="stx-stat-value" id="st_os_tasks">-</div>
+      <div class="stx-stat-meta" id="st_os_sub">-</div>
     </div>
   </div>
-  <div class="col-md-6">
-    <div class="card-stat" style="cursor:pointer" title="点击进入虚拟机备份（PVE / KVM 等）" onclick="location.href='/vm'">
-      <div class="stat-icon"><i class="bi bi-laptop"></i></div>
-      <div class="stat-num" id="st_vm_protected">-</div>
-      <div class="stat-label">虚拟机备份（受保护）</div>
-      <div class="stat-sub" id="st_vm_sub">-</div>
+  <div class="col">
+    <div class="stx-stat" style="cursor:pointer" title="点击进入虚拟机备份（PVE / KVM 等）" onclick="location.href='/vm'">
+      <div class="stx-stat-label"><i class="bi bi-laptop stat-icon"></i>虚拟机备份（受保护）</div>
+      <div class="stx-stat-value" id="st_vm_protected">-</div>
+      <div class="stx-stat-meta" id="st_vm_sub">-</div>
     </div>
   </div>
-</div>
-
-<!-- 保护态势 & RPO 合规（对标业界 SLA 视图：保护覆盖率 / RPO 达标率 / 待处理风险 / 恢复点） -->
-<div class="row g-3 mb-4">
-  <div class="col-md-3">
-    <div class="card-stat" style="cursor:pointer" title="点击查看任务列表" onclick="location.href='/tasks'">
-      <div class="stat-icon"><i class="bi bi-shield-check"></i></div>
-      <div class="stat-num" id="st_protected">-</div>
-      <div class="stat-label">已保护 / 启用任务</div>
-      <div class="stat-sub" id="st_coverage">-</div>
+  <div class="col">
+    <div class="stx-stat" style="cursor:pointer" title="点击查看任务列表" onclick="location.href='/tasks'">
+      <div class="stx-stat-label"><i class="bi bi-shield-check stat-icon"></i>已保护 / 启用任务</div>
+      <div class="stx-stat-value" id="st_protected">-</div>
+      <div class="stx-stat-meta" id="st_coverage">-</div>
     </div>
   </div>
-  <div class="col-md-3">
-    <div class="card-stat" style="cursor:pointer" title="超 RPO 任务见下方「需要关注」" onclick="document.getElementById('attentionCard')?.scrollIntoView({behavior:'smooth'})">
-      <div class="stat-icon"><i class="bi bi-stopwatch"></i></div>
-      <div class="stat-num" id="st_rpo_rate">-</div>
-      <div class="stat-label">RPO 合规率</div>
-      <div class="stat-sub" id="st_rpo_tail">-</div>
+  <div class="col">
+    <div class="stx-stat" style="cursor:pointer" title="超 RPO 任务见下方「需要关注」" onclick="document.getElementById('attentionCard')?.scrollIntoView({behavior:'smooth'})">
+      <div class="stx-stat-label"><i class="bi bi-stopwatch stat-icon"></i>RPO 合规率</div>
+      <div class="stx-stat-value" id="st_rpo_rate">-</div>
+      <div class="stx-stat-meta" id="st_rpo_tail">-</div>
     </div>
   </div>
-  <div class="col-md-3">
-    <div class="card-stat" style="cursor:pointer" title="点击查看待处理事项" onclick="document.getElementById('attentionCard')?.scrollIntoView({behavior:'smooth'})">
-      <div class="stat-icon"><i class="bi bi-exclamation-octagon"></i></div>
-      <div class="stat-num" id="st_risk">-</div>
-      <div class="stat-label">待处理风险</div>
-      <div class="stat-sub" id="st_risk_tail">-</div>
-    </div>
-  </div>
-  <div class="col-md-3">
-    <div class="card-stat" style="cursor:pointer" title="点击查看恢复记录明细" onclick="location.href='/restore_records'">
-      <div class="stat-icon"><i class="bi bi-clock-history"></i></div>
-      <div class="stat-num" id="st_recovery">-</div>
-      <div class="stat-label">可用恢复点</div>
-      <div class="stat-sub" id="st_recovery_tail">-</div>
+  <div class="col">
+    <div class="stx-stat" style="cursor:pointer" title="点击查看待处理事项" onclick="document.getElementById('attentionCard')?.scrollIntoView({behavior:'smooth'})">
+      <div class="stx-stat-label"><i class="bi bi-exclamation-octagon stat-icon"></i>待处理风险</div>
+      <div class="stx-stat-value" id="st_risk">-</div>
+      <div class="stx-stat-meta" id="st_risk_tail">-</div>
     </div>
   </div>
 </div>
 
-<!-- 可信度四指标（恢复演练通过率 / 副本复制成功率 / 环比 / 保护对象覆盖率）——点击查看明细 -->
-<div class="row g-3 mb-4">
-  <div class="col-md-3">
-    <div class="card-stat metric-click" data-metric="drills" title="点击查看演练明细">
-      <div class="stat-icon"><i class="bi bi-clipboard-check"></i></div>
-      <div class="stat-num" id="st_drill_rate">-</div>
-      <div class="stat-label">恢复演练通过率</div>
-      <div class="stat-sub" id="st_drill_tail">-</div>
+<!-- 可信度与恢复能力：5 卡等宽一行（恢复点 / 演练 / 复制 / 环比 / 对象覆盖率）——点击查看明细 -->
+<div class="row g-2 mb-3">
+  <div class="col">
+    <div class="stx-stat" style="cursor:pointer" title="点击查看恢复记录明细" onclick="location.href='/restore_records'">
+      <div class="stx-stat-label"><i class="bi bi-clock-history stat-icon"></i>可用恢复点</div>
+      <div class="stx-stat-value" id="st_recovery">-</div>
+      <div class="stx-stat-meta" id="st_recovery_tail">-</div>
     </div>
   </div>
-  <div class="col-md-3">
-    <div class="card-stat metric-click" data-metric="replication" title="点击查看未复制清单">
-      <div class="stat-icon"><i class="bi bi-cloud-arrow-up"></i></div>
-      <div class="stat-num" id="st_rep_rate">-</div>
-      <div class="stat-label">副本/异地复制成功率</div>
-      <div class="stat-sub" id="st_rep_tail">-</div>
+  <div class="col">
+    <div class="stx-stat metric-click" data-metric="drills" title="点击查看演练明细">
+      <div class="stx-stat-label"><i class="bi bi-clipboard-check stat-icon"></i>恢复演练通过率</div>
+      <div class="stx-stat-value" id="st_drill_rate">-</div>
+      <div class="stx-stat-meta" id="st_drill_tail">-</div>
     </div>
   </div>
-  <div class="col-md-3">
-    <div class="card-stat metric-click" data-metric="wow" title="点击查看两周对比">
-      <div class="stat-icon"><i class="bi bi-arrow-left-right"></i></div>
-      <div class="stat-num" id="st_wow">-</div>
-      <div class="stat-label">成功率环比（本周 vs 上周）</div>
-      <div class="stat-sub" id="st_wow_tail">-</div>
+  <div class="col">
+    <div class="stx-stat metric-click" data-metric="replication" title="点击查看未复制清单">
+      <div class="stx-stat-label"><i class="bi bi-cloud-arrow-up stat-icon"></i>副本/异地复制成功率</div>
+      <div class="stx-stat-value" id="st_rep_rate">-</div>
+      <div class="stx-stat-meta" id="st_rep_tail">-</div>
     </div>
   </div>
-  <div class="col-md-3">
-    <div class="card-stat metric-click" data-metric="objects" title="点击查看未保护对象">
-      <div class="stat-icon"><i class="bi bi-diagram-2"></i></div>
-      <div class="stat-num" id="st_obj_cov">-</div>
-      <div class="stat-label">保护对象覆盖率（实例/库）</div>
-      <div class="stat-sub" id="st_obj_tail">-</div>
+  <div class="col">
+    <div class="stx-stat metric-click" data-metric="wow" title="点击查看两周对比">
+      <div class="stx-stat-label"><i class="bi bi-arrow-left-right stat-icon"></i>成功率环比（本周 vs 上周）</div>
+      <div class="stx-stat-value" id="st_wow">-</div>
+      <div class="stx-stat-meta" id="st_wow_tail">-</div>
+    </div>
+  </div>
+  <div class="col">
+    <div class="stx-stat metric-click" data-metric="objects" title="点击查看未保护对象">
+      <div class="stx-stat-label"><i class="bi bi-diagram-2 stat-icon"></i>保护对象覆盖率（实例/库）</div>
+      <div class="stx-stat-value" id="st_obj_cov">-</div>
+      <div class="stx-stat-meta" id="st_obj_tail">-</div>
     </div>
   </div>
 </div>
 
 <!-- 指标明细弹窗（四张卡片共用） -->
-<div class="modal fade" id="metricModal" tabindex="-1" aria-hidden="true">
-  <div class="modal-dialog modal-lg modal-dialog-scrollable">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h6 class="modal-title" id="metricModalTitle">指标明细</h6>
-        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="关闭"></button>
+<dialog class="stx-modal stx-modal--lg" id="metricModal">
+  
+    
+      <div class="stx-modal-head">
+        <h6 class="stx-modal-title" id="metricModalTitle">指标明细</h6>
+        <button type="button" class="stx-modal-x" aria-label="关闭" data-close><i class="bi bi-x-lg"></i></button>
       </div>
-      <div class="modal-body" id="metricModalBody"></div>
-    </div>
-  </div>
-</div>
+      <div class="stx-modal-body" id="metricModalBody"></div>
+    
+  
+</dialog>
 
 <!-- 近 7 天趋势 + 需要关注 -->
-<div class="row g-3 mb-4">
+<div class="row g-2 mb-3">
   <div class="col-md-8">
-    <div class="card p-3">
+    <div class="stx-card p-3">
       <div class="d-flex align-items-center justify-content-between mb-2">
         <h6 class="mb-0"><i class="bi bi-bar-chart"></i> 近 7 天备份趋势</h6>
         <small class="text-muted">按开始时间统计</small>
@@ -430,7 +441,7 @@
     </div>
   </div>
   <div class="col-md-4">
-    <div class="card p-3">
+    <div class="stx-card p-3">
       <div class="d-flex align-items-center justify-content-between mb-2">
         <h6 class="mb-0" id="attentionCard"><i class="bi bi-exclamation-triangle"></i> 需要关注</h6>
         <div class="d-flex align-items-center gap-2">
@@ -445,15 +456,15 @@
 </div>
 
 <!-- 容量预测 + 实时保护 + 即将执行 -->
-<div class="row g-3 mb-4">
+<div class="row g-2 mb-3">
   <div class="col-md-4">
-    <div class="card p-3 h-100">
+    <div class="stx-card p-3 h-100">
       <h6 class="mb-3"><i class="bi bi-hdd-stack"></i> 容量与增长</h6>
       <div id="capacityBox"></div>
     </div>
   </div>
   <div class="col-md-4">
-    <div class="card p-3 h-100">
+    <div class="stx-card p-3 h-100">
       <div class="d-flex align-items-center justify-content-between mb-2">
         <h6 class="mb-0"><i class="bi bi-broadcast"></i> 实时保护</h6>
         <a href="/realtime" class="small text-decoration-none">详情 <i class="bi bi-arrow-right-short"></i></a>
@@ -462,7 +473,7 @@
     </div>
   </div>
   <div class="col-md-4">
-    <div class="card p-3 h-100">
+    <div class="stx-card p-3 h-100">
       <div class="d-flex align-items-center justify-content-between mb-2">
         <h6 class="mb-0"><i class="bi bi-calendar-event"></i> 正在执行 / 即将执行</h6>
         <a href="/tasks" class="small text-decoration-none">任务 <i class="bi bi-arrow-right-short"></i></a>
@@ -473,9 +484,9 @@
 </div>
 
 <!-- 健康详情（美化） -->
-<div class="row g-3 mb-4">
+<div class="row g-2 mb-3">
   <div class="col-12">
-    <div class="card p-3">
+    <div class="stx-card p-3">
       <div class="d-flex align-items-center justify-content-between mb-2">
         <h6 class="mb-0"><i class="bi bi-graph-up"></i> 健康详情</h6>
         <small class="text-muted">分项评分相加 = 综合健康分</small>
@@ -486,15 +497,15 @@
 </div>
 
 <!-- 主内容：最近记录 + 分布 -->
-<div class="row g-3">
+<div class="row g-2">
   <div class="col-md-8">
-    <div class="card p-3">
+    <div class="stx-card p-3">
       <div class="d-flex align-items-center justify-content-between mb-3">
         <h6 class="mb-0"><i class="bi bi-clock-history"></i> 最近备份记录</h6>
         <a href="/records" class="small text-decoration-none">查看全部 <i class="bi bi-arrow-right-short"></i></a>
       </div>
       <div class="table-responsive">
-        <table class="table table-sm table-hover table-dash mb-0">
+        <table class="stx-table stx-table--compact table-dash mb-0">
           <thead>
             <tr>
               <th>任务名称</th>
@@ -514,11 +525,11 @@
     </div>
   </div>
   <div class="col-md-4">
-    <div class="card p-3 mb-3">
+    <div class="stx-card p-3 mb-3">
       <h6 class="mb-2"><i class="bi bi-pie-chart"></i> 数据库类型分布</h6>
       <div id="dbDist"></div>
     </div>
-    <div class="card p-3">
+    <div class="stx-card p-3">
       <h6 class="mb-2"><i class="bi bi-clipboard-data"></i> 备份状态分布</h6>
       <div id="statusDist"></div>
     </div>

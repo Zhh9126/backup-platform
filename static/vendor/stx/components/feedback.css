@@ -1,0 +1,143 @@
+/* ============================================================================
+ * stx · Feedback (components/feedback.css)
+ * ----------------------------------------------------------------------------
+ * 覆盖：Alert 提示条 / Empty 空状态 / Skeleton 骨架屏 / Toast 通知
+ * 用法：
+ *   <div class="stx-alert stx-alert--warning"><i class="bi bi-exclamation-triangle"></i>
+ *     <div class="stx-alert-body"><b>注意</b><p>…</p></div></div>
+ *   <div class="stx-empty"><i class="bi bi-inbox"></i><p>暂无数据</p><button class="stx-btn"></button></div>
+ *   STX.toast('已保存', 'success')
+ * ========================================================================== */
+
+/* ---- Alert ---- */
+/* 布局刻意用 block 而不是 flex：
+   存量页面（约 90 处）的 alert 结构是「裸文本 + <b> + <code>」，
+   在 flex 容器里每段文本/每个内联元素都会变成独立 flex item（各自成 BFC），
+   结果是文字被拆成碎片、行高互相挤压，实测挤成完全看不清的一坨。
+   block 布局对内联内容天然友好；需要图标左挂时用 float，正文用 .stx-alert-body
+   （overflow:hidden 建立 BFC）避免文字绕到图标下方。 */
+.stx-alert {
+  display: block;
+  padding: 11px 13px;
+  border: 1px solid var(--stx-border);
+  border-left: 3px solid var(--stx-fg-subtle);
+  border-radius: var(--stx-radius);
+  background: var(--stx-bg-subtle);
+  color: var(--stx-fg-muted);
+  font-size: var(--stx-fs-sm);
+  line-height: 1.65;
+}
+.stx-alert > .bi {
+  float: left;
+  margin: 2px 8px 0 0;
+  font-size: 15px;
+  line-height: 1.35;
+}
+/* 清除浮动：只有图标 + 短文案时容器高度不能塌 */
+.stx-alert::after { content: ""; display: block; clear: both; }
+.stx-alert-body { min-width: 0; overflow: hidden; }
+.stx-alert-body > b { display: block; color: var(--stx-fg); font-weight: 600; margin-bottom: 1px; }
+.stx-alert-body > p { margin: 0; }
+.stx-alert p { margin-bottom: 0; }
+.stx-alert b, .stx-alert strong { color: var(--stx-fg); font-weight: 600; }
+.stx-alert code {
+  padding: 1px 5px;
+  border-radius: var(--stx-radius-sm);
+  background: color-mix(in srgb, var(--stx-fg) 8%, transparent);
+  color: var(--stx-fg);
+  font-size: .94em;
+}
+
+/* 变体只染强调边与图标，正文保持中性色 —— 整块彩字在长文案里对比不足 */
+.stx-alert--success { border-left-color: var(--stx-success); background: var(--stx-success-subtle); }
+.stx-alert--warning { border-left-color: var(--stx-warning); background: var(--stx-warning-subtle); }
+.stx-alert--danger  { border-left-color: var(--stx-danger);  background: var(--stx-danger-subtle); }
+.stx-alert--info    { border-left-color: var(--stx-primary); background: var(--stx-primary-subtle); }
+.stx-alert--success > .bi { color: var(--stx-success-fg); }
+.stx-alert--warning > .bi { color: var(--stx-warning-fg); }
+.stx-alert--danger  > .bi { color: var(--stx-danger-fg); }
+.stx-alert--info    > .bi { color: var(--stx-primary-fg); }
+
+/* ---- Empty ---- */
+.stx-empty {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 10px;
+  padding: 44px 20px;
+  text-align: center;
+  color: var(--stx-fg-subtle);
+}
+.stx-empty > .bi { font-size: 34px; opacity: .5; line-height: 1; }
+.stx-empty > p { margin: 0; font-size: var(--stx-fs-sm); line-height: 1.6; }
+.stx-empty-title { font-size: var(--stx-fs-base); font-weight: 600; color: var(--stx-fg-muted); }
+
+/* ---- Skeleton ---- */
+.stx-skeleton {
+  display: block;
+  border-radius: var(--stx-radius-sm);
+  background: linear-gradient(90deg,
+    var(--stx-bg-subtle) 25%,
+    color-mix(in srgb, var(--stx-border) 55%, transparent) 37%,
+    var(--stx-bg-subtle) 63%);
+  background-size: 400% 100%;
+  animation: stx-shimmer 1.4s ease infinite;
+  height: 14px;
+}
+@keyframes stx-shimmer {
+  0% { background-position: 100% 50%; }
+  100% { background-position: 0 50%; }
+}
+
+/* ---- Toast ---- */
+.stx-toast-host {
+  position: fixed;
+  top: 18px; right: 18px;
+  z-index: var(--stx-z-toast);
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  max-width: min(420px, calc(100vw - 36px));
+  pointer-events: none;
+}
+
+.stx-toast {
+  display: flex;
+  align-items: flex-start;
+  gap: 10px;
+  padding: 11px 13px;
+  background: var(--stx-bg);
+  border: 1px solid var(--stx-border);
+  border-left: 3px solid var(--stx-primary);
+  border-radius: var(--stx-radius);
+  box-shadow: var(--stx-shadow-lg);
+  font-size: var(--stx-fs-sm);
+  line-height: 1.55;
+  color: var(--stx-fg);
+  pointer-events: auto;
+  animation: stx-toast-in .18s cubic-bezier(.4, 0, .2, 1);
+}
+.stx-toast.is-leaving { animation: stx-toast-out .16s ease forwards; }
+.stx-toast > .bi { font-size: 15px; flex: 0 0 auto; margin-top: 1px; color: var(--stx-primary); }
+.stx-toast-body { flex: 1 1 auto; min-width: 0; word-break: break-word; }
+.stx-toast-close {
+  flex: 0 0 auto; background: none; border: 0; padding: 0 2px;
+  color: var(--stx-fg-subtle); cursor: pointer; font-size: 14px; line-height: 1;
+}
+.stx-toast-close:hover { color: var(--stx-fg); }
+
+.stx-toast--success { border-left-color: var(--stx-success); }
+.stx-toast--success > .bi { color: var(--stx-success); }
+.stx-toast--warning { border-left-color: var(--stx-warning); }
+.stx-toast--warning > .bi { color: var(--stx-warning); }
+.stx-toast--danger { border-left-color: var(--stx-danger); }
+.stx-toast--danger > .bi { color: var(--stx-danger); }
+
+@keyframes stx-toast-in {
+  from { opacity: 0; transform: translateX(12px); }
+  to { opacity: 1; transform: none; }
+}
+@keyframes stx-toast-out {
+  to { opacity: 0; transform: translateX(12px); }
+}

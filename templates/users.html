@@ -1,27 +1,92 @@
 {% extends "base.html" %}
 {% block title %}用户管理 · RBAC{% endblock %}
 {% block content %}
+<style>
+  /* 角色说明：长文案拆成「角色卡网格 + 注意事项」，替代原来一坨难读的纯文本 */
+  .users-guide { margin-bottom: 16px; }
+  .users-guide-head { display: flex; align-items: center; gap: 10px; padding: 11px 16px; }
+  .users-guide-head > .bi { color: var(--primary); font-size: 16px; }
+  .users-guide-title { font-weight: var(--weight-semibold, 600); color: var(--text-primary); }
+  .users-guide-body { padding: 2px 16px 14px; border-top: 1px solid var(--border-base); }
+  .users-role-grid {
+    display: grid; gap: 10px; margin-top: 12px;
+    grid-template-columns: repeat(auto-fit, minmax(232px, 1fr));
+  }
+  .users-role-item {
+    display: flex; flex-direction: column; gap: 3px;
+    padding: 10px 12px; border: 1px solid var(--border-base);
+    border-radius: 10px; background: var(--page-bg);
+  }
+  .users-role-item > code {
+    width: fit-content; padding: 1px 7px; border-radius: 6px;
+    background: var(--primary-light); color: var(--primary-hover);
+    font-size: 11.5px; font-weight: 600;
+  }
+  .users-role-name { font-size: 13px; font-weight: 600; color: var(--text-primary); }
+  .users-role-desc { font-size: 12px; color: var(--text-secondary); line-height: 1.55; }
+  .users-guide-notes { margin: 12px 0 0; padding-left: 18px; font-size: 12px; color: var(--text-secondary); line-height: 1.95; }
+  .users-guide-notes > li::marker { color: var(--text-muted); }
+  .users-guide-notes code { padding: 0 4px; border-radius: 4px; background: var(--page-bg); color: var(--text-primary); }
+  .users-guide.is-collapsed .users-guide-body { display: none; }
+  @media (max-width: 576px) { .users-guide-head { flex-wrap: wrap; } }
+</style>
 <div class="container-fluid py-3">
   <div class="d-flex align-items-center mb-3">
     <h4 class="mb-0"><i class="bi bi-people me-2"></i>用户与角色管理</h4>
-    <span class="badge bg-secondary ms-2" id="badgeCount">0</span>
+    <span class="stx-badge stx-badge--outline ms-2" id="badgeCount">0</span>
     <div class="ms-auto">
-      <button class="btn btn-primary" id="btnNew"><i class="bi bi-plus-lg me-1"></i>新增用户</button>
+      <button class="stx-btn" id="btnNew"><i class="bi bi-plus-lg me-1"></i>新增用户</button>
     </div>
   </div>
 
-  <div class="alert alert-info py-2 small">
-    角色体系：<b>admin</b>（全部权限·三员合一）/ <b>sys_admin</b>（系统管理员：业务运维全权，不能管用户与安全配置）/
-    <b>sec_admin</b>（安全保密管理员：用户管理·系统设置·安全配置）/ <b>audit_admin</b>（审计管理员：全站只读+日志审计）/
-    <b>operator</b>（备份·恢复·同步·克隆·对比·部署）/ <b>viewer</b>（只读）。三员分立满足政企三权分立要求。
-    可勾选附加权限（permissions）。删除内置 admin 或最后一个启用的 admin 会被拒绝。
-    首次部署时 admin 用户来自 <code>config.WEB_USERNAME/WEB_PASSWORD</code>，登录后会强制改密（must_change_password=1）。
+  <div class="stx-card users-guide" id="roleGuide">
+    <div class="users-guide-head">
+      <i class="bi bi-shield-lock"></i>
+      <span class="users-guide-title">角色与权限说明</span>
+      <span class="stx-badge stx-badge--outline">三员分立 · 满足政企三权分立要求</span>
+      <button class="stx-btn stx-btn--sm stx-btn--outline ms-auto" id="roleGuideToggle" aria-expanded="true">
+        <i class="bi bi-chevron-up me-1"></i><span>收起</span>
+      </button>
+    </div>
+    <div class="users-guide-body" id="roleGuideBody">
+      <div class="users-role-grid">
+        <div class="users-role-item">
+          <code>admin</code><span class="users-role-name">全部权限</span>
+          <span class="users-role-desc">三员合一，内置账号不可删除</span>
+        </div>
+        <div class="users-role-item">
+          <code>sys_admin</code><span class="users-role-name">系统管理员</span>
+          <span class="users-role-desc">业务运维全权，不能管用户与安全配置</span>
+        </div>
+        <div class="users-role-item">
+          <code>sec_admin</code><span class="users-role-name">安全保密管理员</span>
+          <span class="users-role-desc">用户管理 · 系统设置 · 安全配置</span>
+        </div>
+        <div class="users-role-item">
+          <code>audit_admin</code><span class="users-role-name">审计管理员</span>
+          <span class="users-role-desc">全站只读 + 日志审计</span>
+        </div>
+        <div class="users-role-item">
+          <code>operator</code><span class="users-role-name">操作员</span>
+          <span class="users-role-desc">备份 · 恢复 · 同步 · 克隆 · 对比 · 部署</span>
+        </div>
+        <div class="users-role-item">
+          <code>viewer</code><span class="users-role-name">只读</span>
+          <span class="users-role-desc">仅查看，不可执行任何操作</span>
+        </div>
+      </div>
+      <ul class="users-guide-notes">
+        <li>可勾选<b>附加权限</b>（<code>permissions</code>）覆盖角色默认权限。</li>
+        <li>删除内置 <code>admin</code>，或删除最后一个启用的 <code>admin</code>，会被拒绝。</li>
+        <li>首次部署的 admin 来自 <code>config.WEB_USERNAME / WEB_PASSWORD</code>，登录后强制改密。</li>
+      </ul>
+    </div>
   </div>
 
-  <div class="card">
+  <div class="stx-card">
     <div class="table-responsive">
-      <table class="table table-sm table-hover mb-0 align-middle">
-        <thead class="table-light">
+      <table class="stx-table stx-table--compact mb-0 align-middle">
+        <thead class="">
           <tr>
             <th style="width:60px">ID</th>
             <th style="width:140px">用户名</th>
@@ -40,25 +105,25 @@
 </div>
 
 <!-- 编辑/新增 模态框 -->
-<div class="modal fade" id="editModal" tabindex="-1">
-  <div class="modal-dialog modal-lg">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h5 class="modal-title" id="editTitle">新增用户</h5>
-        <button class="btn-close" data-bs-dismiss="modal"></button>
+<dialog class="stx-modal stx-modal--lg" id="editModal">
+  
+    
+      <div class="stx-modal-head">
+        <h5 class="stx-modal-title" id="editTitle">新增用户</h5>
+        <button class="stx-modal-x" data-close aria-label="关闭"><i class="bi bi-x-lg"></i></button>
       </div>
-      <div class="modal-body">
+      <div class="stx-modal-body">
         <div class="row g-3">
-          <div class="col-md-4"><label class="form-label">用户名 <span class="text-danger">*</span></label>
-            <input class="form-control" id="f_username"></div>
-          <div class="col-md-4"><label class="form-label">显示名</label>
-            <input class="form-control" id="f_display_name"></div>
-          <div class="col-md-4"><label class="form-label">邮箱</label>
-            <input class="form-control" id="f_email" type="email"></div>
-          <div class="col-md-4"><label class="form-label">密码 <span class="text-danger">*</span></label>
-            <input class="form-control" id="f_password" type="password" placeholder="≥6 位"></div>
-          <div class="col-md-4"><label class="form-label">角色</label>
-            <select class="form-select" id="f_role">
+          <div class="col-md-4"><label class="stx-label">用户名 <span class="text-danger">*</span></label>
+            <input class="stx-input" id="f_username"></div>
+          <div class="col-md-4"><label class="stx-label">显示名</label>
+            <input class="stx-input" id="f_display_name"></div>
+          <div class="col-md-4"><label class="stx-label">邮箱</label>
+            <input class="stx-input" id="f_email" type="email"></div>
+          <div class="col-md-4"><label class="stx-label">密码 <span class="text-danger">*</span></label>
+            <input class="stx-input" id="f_password" type="password" placeholder="≥6 位"></div>
+          <div class="col-md-4"><label class="stx-label">角色</label>
+            <select class="stx-select" id="f_role">
               <option value="viewer">viewer（只读）</option>
               <option value="operator">operator（备份/恢复/同步/克隆）</option>
               <option value="sys_admin">sys_admin（系统管理员·三员）</option>
@@ -66,43 +131,43 @@
               <option value="audit_admin">audit_admin（审计管理员·三员）</option>
               <option value="admin">admin（全部权限·三员合一）</option>
             </select></div>
-          <div class="col-md-2"><label class="form-check-label mt-4">
-            <input type="checkbox" class="form-check-input" id="f_enabled" checked> 启用</label></div>
-          <div class="col-md-2"><label class="form-check-label mt-4">
-            <input type="checkbox" class="form-check-input" id="f_must_change"> 首次登录须改密</label></div>
-          <div class="col-12"><label class="form-label">附加权限（逗号分隔，可覆盖角色默认）</label>
-            <input class="form-control font-monospace small" id="f_permissions"
+          <div class="col-md-2"><label class="stx-check mt-4">
+            <input type="checkbox"  id="f_enabled" checked> 启用</label></div>
+          <div class="col-md-2"><label class="stx-check mt-4">
+            <input type="checkbox"  id="f_must_change"> 首次登录须改密</label></div>
+          <div class="col-12"><label class="stx-label">附加权限（逗号分隔，可覆盖角色默认）</label>
+            <input class="stx-input font-monospace small" id="f_permissions"
                    placeholder="例如 backup.policy.manage, dr.clone.manage">
-            <div class="form-text small text-muted" id="permHints">可选权限点：</div></div>
+            <div class="stx-hint small text-muted" id="permHints">可选权限点：</div></div>
         </div>
       </div>
-      <div class="modal-footer">
-        <button class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
-        <button class="btn btn-primary" id="btnSave"><i class="bi bi-check2 me-1"></i>保存</button>
-      </div>
-    </div>
-  </div>
-</div>
+      <footer class="stx-modal-foot">
+        <button class="stx-btn stx-btn--outline" data-close>取消</button>
+        <button class="stx-btn" id="btnSave"><i class="bi bi-check2 me-1"></i>保存</button>
+      </footer>
+    
+  
+</dialog>
 
 <!-- 重置密码 -->
-<div class="modal fade" id="pwdModal" tabindex="-1">
-  <div class="modal-dialog modal-sm">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h5 class="modal-title">重置密码</h5>
-        <button class="btn-close" data-bs-dismiss="modal"></button>
+<dialog class="stx-modal stx-modal--sm" id="pwdModal">
+  
+    
+      <div class="stx-modal-head">
+        <h5 class="stx-modal-title">重置密码</h5>
+        <button class="stx-modal-x" data-close aria-label="关闭"><i class="bi bi-x-lg"></i></button>
       </div>
-      <div class="modal-body">
-        <label class="form-label">新密码（≥6 位）</label>
-        <input class="form-control" id="np_password" type="password">
+      <div class="stx-modal-body">
+        <label class="stx-label">新密码（≥6 位）</label>
+        <input class="stx-input" id="np_password" type="password">
       </div>
-      <div class="modal-footer">
-        <button class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
-        <button class="btn btn-primary" id="btnSavePwd"><i class="bi bi-check2 me-1"></i>保存</button>
-      </div>
-    </div>
-  </div>
-</div>
+      <footer class="stx-modal-foot">
+        <button class="stx-btn stx-btn--outline" data-close>取消</button>
+        <button class="stx-btn" id="btnSavePwd"><i class="bi bi-check2 me-1"></i>保存</button>
+      </footer>
+    
+  
+</dialog>
 
 {% endblock %}
 {% block scripts %}
@@ -118,15 +183,15 @@
     const tb=$("#tbody"); tb.innerHTML="";
     list.forEach((u,i)=>{
       const tr=document.createElement("tr");
-      const status=u.enabled?'<span class="badge bg-success">启用</span>':'<span class="badge bg-warning text-dark">停用</span>';
+      const status=u.enabled?'<span class="stx-badge stx-badge--success-outline">启用</span>':'<span class="stx-badge stx-badge--outline">停用</span>';
       const roleBadge={
-        admin:'<span class="badge bg-danger">admin（三员合一）</span>',
-        operator:'<span class="badge bg-warning text-dark">operator</span>',
-        viewer:'<span class="badge bg-info text-dark">viewer</span>',
-        sys_admin:'<span class="badge bg-primary">sys_admin（系统管理员）</span>',
-        sec_admin:'<span class="badge bg-success">sec_admin（安全保密）</span>',
-        audit_admin:'<span class="badge bg-dark">audit_admin（审计）</span>',
-      }[u.role]||`<span class="badge bg-secondary">${u.role}</span>`;
+        admin:'<span class="stx-badge stx-badge--outline">admin（三员合一）</span>',
+        operator:'<span class="stx-badge stx-badge--outline">operator</span>',
+        viewer:'<span class="stx-badge stx-badge--outline">viewer</span>',
+        sys_admin:'<span class="stx-badge stx-badge--outline">sys_admin（系统管理员）</span>',
+        sec_admin:'<span class="stx-badge stx-badge--success-outline">sec_admin（安全保密）</span>',
+        audit_admin:'<span class="stx-badge stx-badge--outline">audit_admin（审计）</span>',
+      }[u.role]||`<span class="stx-badge stx-badge--outline">${u.role}</span>`;
       const must=u.must_change_password?'<i class="bi bi-key text-warning ms-1" title="登录后须改密"></i>':"";
       tr.innerHTML=`
         <td>${i+1}</td>
@@ -137,9 +202,9 @@
         <td>${status}</td>
         <td><span class="text-muted small">${u.last_login_at||"—"}</span></td>
         <td class="text-end">
-          <button class="btn btn-sm btn-outline-primary me-1" data-act="edit" data-id="${u.id}">编辑</button>
-          <button class="btn btn-sm btn-outline-secondary me-1" data-act="pwd" data-id="${u.id}">密码</button>
-          <button class="btn btn-sm btn-outline-danger" data-act="del" data-id="${u.id}">删除</button>
+          <button class="stx-btn stx-btn--sm stx-btn--outline me-1" data-act="edit" data-id="${u.id}">编辑</button>
+          <button class="stx-btn stx-btn--sm stx-btn--outline me-1" data-act="pwd" data-id="${u.id}">密码</button>
+          <button class="stx-btn stx-btn--sm stx-btn--danger-outline" data-act="del" data-id="${u.id}">删除</button>
         </td>`;
       tb.appendChild(tr);
     });
@@ -161,7 +226,7 @@
     $("#f_enabled").checked=!u||!!u.enabled;
     $("#f_must_change").checked=!!(u&&u.must_change_password);
     $("#f_permissions").value=(u&&u.permissions)||"";
-    new bootstrap.Modal($("#editModal")).show();
+    STX.modal($("#editModal")).show();
   }
 
   function collect(){
@@ -185,7 +250,7 @@
     const url=editing?`/api/rbac/users/${editing.id}`:"/api/rbac/users";
     const method=editing?"PUT":"POST";
     BKP.api(method, url, data)
-      .then(()=>{BKP.toast("保存成功","success");bootstrap.Modal.getInstance($("#editModal")).hide();reload();})
+      .then(()=>{BKP.toast("保存成功","success");STX.modal($("#editModal")).close();reload();})
       .catch(e=>BKP.toast(e.message||"保存失败","danger"));
   };
   $("#tbody").addEventListener("click",(e)=>{
@@ -195,7 +260,7 @@
     if(act==="edit") openEditor(a);
     else if(act==="pwd"){
       pwdId=id; $("#np_password").value="";
-      new bootstrap.Modal($("#pwdModal")).show();
+      STX.modal($("#pwdModal")).show();
     }
     else if(act==="del"){
       if(!confirm(`删除用户 ${a.username}?`)) return;
@@ -206,9 +271,23 @@
     const p=$("#np_password").value||"";
     if(p.length<6){BKP.toast("密码 ≥6 位","warning");return;}
     BKP.api("POST", `/api/rbac/users/${pwdId}/password`, {password:p})
-      .then(()=>{BKP.toast("密码已重置","success");bootstrap.Modal.getInstance($("#pwdModal")).hide();})
+      .then(()=>{BKP.toast("密码已重置","success");STX.modal($("#pwdModal")).close();})
       .catch(er=>BKP.toast(er.message||"保存失败","danger"));
   };
+
+  // 角色说明折叠（记忆用户选择；默认展开，默认值落在 1）
+  const rg=$("#roleGuide"), rgBtn=$("#roleGuideToggle");
+  function setGuide(open){
+    rg.classList.toggle("is-collapsed",!open);
+    rgBtn.setAttribute("aria-expanded",open?"true":"false");
+    rgBtn.innerHTML=(open?'<i class="bi bi-chevron-up me-1"></i><span>收起</span>'
+                        :'<i class="bi bi-chevron-down me-1"></i><span>展开</span>');
+    try{localStorage.setItem("aidbm_users_guide",open?"1":"0");}catch(e){}
+  }
+  rgBtn.onclick=()=>setGuide(rg.classList.contains("is-collapsed"));
+  let guideOpen=true;
+  try{guideOpen=localStorage.getItem("aidbm_users_guide")!=="0";}catch(e){}
+  setGuide(guideOpen);
 
   reload().catch(e=>BKP.toast(e.message||"加载失败","danger"));
 })();

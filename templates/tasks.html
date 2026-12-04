@@ -18,21 +18,21 @@
     <div class="page-sub" data-i18n="配置数据库连接、备份类型与调度策略">配置数据库连接、备份类型与调度策略</div>
   </div>
   <div class="d-flex align-items-center gap-2 flex-wrap">
-    <button class="btn btn-outline-secondary btn-sm" id="cleanupBtn"
+    <button class="stx-btn stx-btn--outline stx-btn--sm" id="cleanupBtn"
             title="按每个任务的备份保留天数/份数，定期清理过期备份产物"><i class="bi bi-eraser"></i> <span data-i18n="定期清理">定期清理</span></button>
-    <button class="btn btn-success btn-sm" id="quickBackupBtn"
+    <button class="stx-btn stx-btn--sm" id="quickBackupBtn"
             title="一键备份：对勾选任务并行执行全量备份；未勾选时对全部启用任务"><i class="bi bi-lightning-charge"></i> <span data-i18n="一键备份">一键备份</span></button>
     <span id="taskSelCount" class="small text-muted" title="勾选任务后一键备份只跑勾选的任务"></span>
-    <button class="btn btn-outline-secondary btn-sm" onclick="refreshTasks()" title="刷新"><i class="bi bi-arrow-clockwise"></i> <span data-i18n="刷新">刷新</span></button>
-    <button class="btn btn-outline-secondary btn-sm" onclick="importTasksCsv()" title="批量导入CSV"><i class="bi bi-upload"></i> <span data-i18n="导入">导入</span></button>
-    <a class="btn btn-outline-secondary btn-sm" href="/api/tasks/template?type=db" title="下载CSV模板"><i class="bi bi-file-earmark-spreadsheet"></i> <span data-i18n="模板">模板</span></a>
-    <button class="btn btn-primary" id="newTaskBtn"><i class="bi bi-plus-lg"></i> <span data-i18n="新建任务">新建任务</span></button>
+    <button class="stx-btn stx-btn--outline stx-btn--sm" onclick="refreshTasks()" title="刷新"><i class="bi bi-arrow-clockwise"></i> <span data-i18n="刷新">刷新</span></button>
+    <button class="stx-btn stx-btn--outline stx-btn--sm" onclick="importTasksCsv()" title="批量导入：支持 Excel(.xlsx) 与 CSV，中英表头均可"><i class="bi bi-upload"></i> <span data-i18n="导入">导入</span></button>
+    <a class="stx-btn stx-btn--outline stx-btn--sm" href="/api/tasks/template?type=db" title="下载导入模板（Excel：填写说明 / 备份任务清单 / 取值参考，含 Agent 通道与示例行）"><i class="bi bi-file-earmark-spreadsheet"></i> <span data-i18n="模板">模板</span></a>
+    <button class="stx-btn" id="newTaskBtn"><i class="bi bi-plus-lg"></i> <span data-i18n="新建任务">新建任务</span></button>
   </div>
 </div>
 <div id="taskKpi" class="stat-cards d-none mb-3"></div>
 <div class="page-card">
   <div class="table-responsive" style="flex:1">
-    <table class="table table-hover align-middle mb-0">
+    <table class="stx-table align-middle mb-0">
       <thead><tr>
         <th style="width:34px"><input type="checkbox" id="taskSelAll" title="全选/取消本页任务"></th>
         <th>#</th><th data-i18n="业务系统">业务系统</th><th data-i18n="名称">名称</th><th data-i18n="类型">类型</th><th data-i18n="备份 IP">备份 IP</th><th data-i18n="端口/库">端口/库</th><th data-i18n="备份类型">备份类型</th><th data-i18n="备份模式">备份模式</th>
@@ -52,12 +52,12 @@
 <!-- 任务向导：页内整屏区块（点新建=整页展开，对标英方；关闭回到列表） -->
 <div class="task-page d-none" id="taskModal">
   <div class="task-page-inner">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h5 class="modal-title" id="taskModalTitle">新建备份任务</h5>
-        <button type="button" class="btn-close" onclick="closeTaskWizard()" title="关闭并返回任务列表"></button>
+    <div class="task-page-card">
+      <div class="task-page-card-head">
+        <h5 class="task-page-card-title" id="taskModalTitle">新建备份任务</h5>
+        <button type="button" class="stx-btn stx-btn--icon stx-btn--ghost" onclick="closeTaskWizard()" title="关闭并返回任务列表" aria-label="关闭"><i class="bi bi-x-lg"></i></button>
       </div>
-      <div class="modal-body">
+      <div class="task-page-card-body">
         <form id="taskForm" onsubmit="return false">
           <input type="hidden" id="t_id">
           <!-- 向导步骤条（对标英方：基本参数→备份内容→高级设置→确认提交） -->
@@ -74,17 +74,17 @@
             <div class="tab-pane fade show active" id="tab_basic" role="tabpanel">
               <div class="row g-3">
                 <div class="col-md-6">
-                  <label class="form-label">业务系统 *</label>
-                  <input class="form-control" id="t_biz_system" placeholder="如：OA 办公系统、核心交易库" required>
-                  <div class="form-text">用于备份/恢复记录统一展示；任务名称仅用于任务管理</div>
+                  <label class="stx-label">业务系统 *</label>
+                  <input class="stx-input" id="t_biz_system" placeholder="如：OA 办公系统、核心交易库" required>
+                  <div class="stx-hint">用于备份/恢复记录统一展示；任务名称仅用于任务管理</div>
                 </div>
                 <div class="col-md-6">
-                  <label class="form-label">任务名称 *</label>
-                  <input class="form-control" id="t_name" required>
+                  <label class="stx-label">任务名称 *</label>
+                  <input class="stx-input" id="t_name" required>
                 </div>
                 <div class="col-md-3">
-                  <label class="form-label">数据库类型 *</label>
-                  <select class="form-select" id="t_db_type">
+                  <label class="stx-label">数据库类型 *</label>
+                  <select class="stx-select" id="t_db_type">
                     {% for g in db_type_groups or [] %}
                     <optgroup label="{{ g.group }}">
                       {% for it in g['items'] %}
@@ -100,17 +100,17 @@
                   </select>
                 </div>
                 <div class="col-md-3">
-                  <label class="form-label">连接方式</label>
-                  <select class="form-select" id="t_backup_transport" onchange="toggleAgentFields()">
+                  <label class="stx-label">连接方式</label>
+                  <select class="stx-select" id="t_backup_transport" onchange="toggleAgentFields()">
                     <option value="auto">自动（有 Agent 优先走 Agent）</option>
                     <option value="lanfree">Agent 代理（选 Agent 主机，免填主机 IP）</option>
                     <option value="lan">直连（TCP/IP，不用 Agent）</option>
                   </select>
-                  <div class="form-text">Agent 代理 = 命令下发到目标机上的 Agent 执行（数据库服务器无需开 SSH）；直连 = 平台/SSH 直接连库；自动 = 有在线 Agent 时优先用 Agent。</div>
+                  <div class="stx-hint">Agent 代理 = 命令下发到目标机上的 Agent 执行（数据库服务器无需开 SSH）；直连 = 平台/SSH 直接连库；自动 = 有在线 Agent 时优先用 Agent。</div>
                 </div>
                 <div class="col-md-3">
-                  <label class="form-label">备份方式 *</label>
-                  <select class="form-select" id="t_backup_mode" onchange="toggleCustomBox()">
+                  <label class="stx-label">备份方式 *</label>
+                  <select class="stx-select" id="t_backup_mode" onchange="toggleCustomBox()">
                     <option value="logical">逻辑备份 (推荐)</option>
                     <option value="physical">物理备份</option>
                     <option value="custom">自定义脚本</option>
@@ -118,106 +118,103 @@
                   </select>
                 </div>
                 <div class="col-md-3">
-                  <label class="form-label">备份类型 *</label>
-                  <select class="form-select" id="t_backup_type">
+                  <label class="stx-label">备份类型 *</label>
+                  <select class="stx-select" id="t_backup_type">
                     <option value="full">全量备份</option>
                     <option value="incremental">增量备份</option>
                     <option value="mixed">组合（全量+增量）</option>
                   </select>
                 </div>
                 <div class="col-md-4">
-                  <label class="form-label">备份文件格式</label>
-                  <select class="form-select" id="t_dump_format"></select>
-                  <div class="form-text" id="t_dump_format_tip"></div>
+                  <label class="stx-label">备份文件格式</label>
+                  <select class="stx-select" id="t_dump_format"></select>
+                  <div class="stx-hint" id="t_dump_format_tip"></div>
                 </div>
                 <div class="col-md-6">
-                  <label class="form-label" id="t_db_name_label">数据库 / 实例名</label>
+                  <label class="stx-label" id="t_db_name_label">数据库 / 实例名</label>
                   <div class="input-group">
-                    <input class="form-control" id="t_db_name" placeholder="留空 = 全实例备份（备份实例内全部业务库；无业务库时自动含系统库）">
-                    <button class="btn btn-outline-primary" type="button" id="t_test_conn_btn"
+                    <input class="stx-input" id="t_db_name" placeholder="留空 = 全实例备份（备份实例内全部业务库；无业务库时自动含系统库）">
+                    <button class="stx-btn stx-btn--outline" type="button" id="t_test_conn_btn"
                             title="按当前表单参数真实连接一次数据库（全数据库类型通用；编辑时密码留空则用已存密码）">
                       <i class="bi bi-plug"></i> 测试连接
                     </button>
                   </div>
-                  <div class="form-text conn-msg" id="t_test_conn_msg" style="display:none"></div>
-                  <div class="form-text text-muted">全实例 = 不填库名；只备份单个库请填库名。系统库默认排除，可在「高级选项」勾选包含。</div>
-                  <div class="form-text" id="t_container_hint" style="display:none">容器化负载：目标地址填 Docker 宿主机 / K8s 管理节点（走纳管 SSH 主机或任务内 SSH 凭据）；目标端零安装——宿主机需自带 docker，管理节点需自带 kubectl 与 kubeconfig。数据库用户名/密码对该类型无意义，可留空；容器化负载没有通用块级增量，增量/差异会如实回退为全量。</div>
+                  <div class="stx-hint conn-msg" id="t_test_conn_msg" style="display:none"></div>
+                  <div class="stx-hint text-muted">全实例 = 不填库名；只备份单个库请填库名。系统库默认排除，可在「高级选项」勾选包含。</div>
+                  <div class="stx-hint" id="t_container_hint" style="display:none">容器化负载：目标地址填 Docker 宿主机 / K8s 管理节点（走纳管 SSH 主机或任务内 SSH 凭据）；目标端零安装——宿主机需自带 docker，管理节点需自带 kubectl 与 kubeconfig。数据库用户名/密码对该类型无意义，可留空；容器化负载没有通用块级增量，增量/差异会如实回退为全量。</div>
                 </div>
                 <div class="col-md-2 d-flex align-items-end">
-                  <div class="form-check">
-                    <input class="form-check-input" type="checkbox" id="t_enabled" checked>
-                    <label class="form-check-label">启用</label>
-                  </div>
+                  <label class="stx-check"><input  type="checkbox" id="t_enabled" checked>启用</label>
                 </div>
                 <div class="col-12 d-none" id="t_mixed_schedule_box">
-                  <div class="alert alert-light py-2 mb-2 small text-muted" id="t_schedule_tip">
+                  <div class="stx-alert py-2 mb-2 small text-muted" id="t_schedule_tip">
                     组合备份：分别设置「全量」与「增量」的运行星期与时间。例如全量勾选周一 02:00，增量勾选周二~周日 02:00。不勾选任何星期 = 该子任务不自动调度（可手动触发）。
                   </div>
                   <div class="row g-3">
                     <div class="col-md-6 border-end" id="t_full_schedule_col">
-                      <label class="form-label text-primary">全量调度（按天）</label>
+                      <label class="stx-label text-primary">全量调度（按天）</label>
                       <div class="d-flex flex-wrap gap-1 mb-2" id="t_full_days">
-                        <div class="form-check form-check-inline"><input class="form-check-input" type="checkbox" value="0" id="t_full_d0"><label class="form-check-label small" for="t_full_d0">一</label></div>
-                        <div class="form-check form-check-inline"><input class="form-check-input" type="checkbox" value="1" id="t_full_d1"><label class="form-check-label small" for="t_full_d1">二</label></div>
-                        <div class="form-check form-check-inline"><input class="form-check-input" type="checkbox" value="2" id="t_full_d2"><label class="form-check-label small" for="t_full_d2">三</label></div>
-                        <div class="form-check form-check-inline"><input class="form-check-input" type="checkbox" value="3" id="t_full_d3"><label class="form-check-label small" for="t_full_d3">四</label></div>
-                        <div class="form-check form-check-inline"><input class="form-check-input" type="checkbox" value="4" id="t_full_d4"><label class="form-check-label small" for="t_full_d4">五</label></div>
-                        <div class="form-check form-check-inline"><input class="form-check-input" type="checkbox" value="5" id="t_full_d5"><label class="form-check-label small" for="t_full_d5">六</label></div>
-                        <div class="form-check form-check-inline"><input class="form-check-input" type="checkbox" value="6" id="t_full_d6"><label class="form-check-label small" for="t_full_d6">日</label></div>
+                        <label class="stx-check small" for="t_full_d0"><input  type="checkbox" value="0" id="t_full_d0">一</label>
+                        <label class="stx-check small" for="t_full_d1"><input  type="checkbox" value="1" id="t_full_d1">二</label>
+                        <label class="stx-check small" for="t_full_d2"><input  type="checkbox" value="2" id="t_full_d2">三</label>
+                        <label class="stx-check small" for="t_full_d3"><input  type="checkbox" value="3" id="t_full_d3">四</label>
+                        <label class="stx-check small" for="t_full_d4"><input  type="checkbox" value="4" id="t_full_d4">五</label>
+                        <label class="stx-check small" for="t_full_d5"><input  type="checkbox" value="5" id="t_full_d5">六</label>
+                        <label class="stx-check small" for="t_full_d6"><input  type="checkbox" value="6" id="t_full_d6">日</label>
                       </div>
                       <div class="input-group input-group-sm">
                         <span class="input-group-text">时间</span>
-                        <input type="time" class="form-control" id="t_full_time" value="02:00">
+                        <input type="time" class="stx-input" id="t_full_time" value="02:00">
                       </div>
                     </div>
                     <div class="col-md-6" id="t_incremental_schedule_col">
-                      <label class="form-label text-success">增量调度（按天）</label>
+                      <label class="stx-label text-success">增量调度（按天）</label>
                       <div class="d-flex flex-wrap gap-1 mb-2" id="t_incremental_days">
-                        <div class="form-check form-check-inline"><input class="form-check-input" type="checkbox" value="0" id="t_inc_d0"><label class="form-check-label small" for="t_inc_d0">一</label></div>
-                        <div class="form-check form-check-inline"><input class="form-check-input" type="checkbox" value="1" id="t_inc_d1"><label class="form-check-label small" for="t_inc_d1">二</label></div>
-                        <div class="form-check form-check-inline"><input class="form-check-input" type="checkbox" value="2" id="t_inc_d2"><label class="form-check-label small" for="t_inc_d2">三</label></div>
-                        <div class="form-check form-check-inline"><input class="form-check-input" type="checkbox" value="3" id="t_inc_d3"><label class="form-check-label small" for="t_inc_d3">四</label></div>
-                        <div class="form-check form-check-inline"><input class="form-check-input" type="checkbox" value="4" id="t_inc_d4"><label class="form-check-label small" for="t_inc_d4">五</label></div>
-                        <div class="form-check form-check-inline"><input class="form-check-input" type="checkbox" value="5" id="t_inc_d5"><label class="form-check-label small" for="t_inc_d5">六</label></div>
-                        <div class="form-check form-check-inline"><input class="form-check-input" type="checkbox" value="6" id="t_inc_d6"><label class="form-check-label small" for="t_inc_d6">日</label></div>
+                        <label class="stx-check small" for="t_inc_d0"><input  type="checkbox" value="0" id="t_inc_d0">一</label>
+                        <label class="stx-check small" for="t_inc_d1"><input  type="checkbox" value="1" id="t_inc_d1">二</label>
+                        <label class="stx-check small" for="t_inc_d2"><input  type="checkbox" value="2" id="t_inc_d2">三</label>
+                        <label class="stx-check small" for="t_inc_d3"><input  type="checkbox" value="3" id="t_inc_d3">四</label>
+                        <label class="stx-check small" for="t_inc_d4"><input  type="checkbox" value="4" id="t_inc_d4">五</label>
+                        <label class="stx-check small" for="t_inc_d5"><input  type="checkbox" value="5" id="t_inc_d5">六</label>
+                        <label class="stx-check small" for="t_inc_d6"><input  type="checkbox" value="6" id="t_inc_d6">日</label>
                       </div>
                       <div class="input-group input-group-sm">
                         <span class="input-group-text">时间</span>
-                        <input type="time" class="form-control" id="t_incremental_time" value="02:00">
+                        <input type="time" class="stx-input" id="t_incremental_time" value="02:00">
                       </div>
                     </div>
                   </div>
                 </div>
                 <div class="col-md-6 d-none" id="t_agent_box">
-                  <label class="form-label">Agent 主机 *</label>
-                  <select class="form-select" id="t_agent_host" onchange="applyAgentHost()">
+                  <label class="stx-label">Agent 主机 *</label>
+                  <select class="stx-select" id="t_agent_host" onchange="applyAgentHost()">
                     <option value="">加载中…</option>
                   </select>
-                  <div class="form-text" id="t_agent_hint">
+                  <div class="stx-hint" id="t_agent_hint">
                     <i class="bi bi-hdd-network me-1"></i>选择目标机上已注册的 Agent：数据库地址即该 Agent 主机，无需再填 IP。
                     <a href="/agentless" target="_blank">Agent管理 · 一键安装</a>
                   </div>
                 </div>
                 <div class="col-md-6" id="t_host_box">
-                  <label class="form-label" id="t_host_label">数据库 IP 地址 *</label>
-                  <input class="form-control" id="t_host" placeholder="数据库服务器 IP 或主机名（如 192.168.1.10）">
-                  <div class="form-text" id="t_channel_hint">
+                  <label class="stx-label" id="t_host_label">数据库 IP 地址 *</label>
+                  <input class="stx-input" id="t_host" placeholder="数据库服务器 IP 或主机名（如 192.168.1.10）">
+                  <div class="stx-hint" id="t_channel_hint">
                     <i class="bi bi-plug me-1"></i>执行通道：默认 SSH（无 Agent）。目标主机安装执行器插件后自动优先走 Agent（
                     <a href="/agentless" target="_blank">Agent管理 · 一键安装</a>）
                   </div>
                 </div>
                 <div class="col-md-2">
-                  <label class="form-label">端口 *</label>
-                  <input type="number" class="form-control" id="t_port" value="3306">
+                  <label class="stx-label">端口 *</label>
+                  <input type="number" class="stx-input" id="t_port" value="3306">
                 </div>
                 <div class="col-md-2">
-                  <label class="form-label">数据库用户名</label>
-                  <input class="form-control" id="t_username" value="root">
+                  <label class="stx-label">数据库用户名</label>
+                  <input class="stx-input" id="t_username" value="root">
                 </div>
                 <div class="col-md-2">
-                  <label class="form-label">数据库密码</label>
-                  <input class="form-control" id="t_password" type="password" placeholder="留空表示不修改">
-                  <div class="form-text d-none" id="t_agent_cred_hint">Agent 只替代主机通道，数据库账号仍按实际填写；「测试连接」在平台侧探测，平台到库不通时属正常，可用「预检」验证 Agent 通道</div>
+                  <label class="stx-label">数据库密码</label>
+                  <input class="stx-input" id="t_password" type="password" placeholder="留空表示不修改">
+                  <div class="stx-hint d-none" id="t_agent_cred_hint">Agent 只替代主机通道，数据库账号仍按实际填写；「测试连接」在平台侧探测，平台到库不通时属正常，可用「预检」验证 Agent 通道</div>
                 </div>
                               </div>
 
@@ -234,28 +231,28 @@
                 </div>
                 <div class="row g-2 mb-2">
                   <div class="col-md-6">
-                    <label class="form-label">备份范围</label>
-                    <select class="form-select" id="t_custom_scope" onchange="toggleCustomTables()">
+                    <label class="stx-label">备份范围</label>
+                    <select class="stx-select" id="t_custom_scope" onchange="toggleCustomTables()">
                       <option value="full_database">全库（单库全部表）</option>
                       <option value="single_table">单表 / 多表</option>
                       <option value="full_instance">全实例（所有库）</option>
                     </select>
                   </div>
                   <div class="col-md-6" id="t_custom_tables_wrap" style="display:none">
-                    <label class="form-label">表名（逗号分隔，可点「选择表」从库里挑）</label>
+                    <label class="stx-label">表名（逗号分隔，可点「选择表」从库里挑）</label>
                     <div class="input-group">
-                      <input class="form-control font-monospace" id="t_custom_tables" placeholder="t_order,t_user">
-                      <button class="btn btn-outline-secondary" type="button" id="btnPickTables">选择表</button>
+                      <input class="stx-input font-monospace" id="t_custom_tables" placeholder="t_order,t_user">
+                      <button class="stx-btn stx-btn--outline" type="button" id="btnPickTables">选择表</button>
                     </div>
                   </div>
                   <div class="col-md-3 d-flex align-items-end">
-                    <button class="btn btn-outline-primary w-100" type="button" id="btnFillTpl">
+                    <button class="stx-btn stx-btn--outline stx-btn--block" type="button" id="btnFillTpl">
                       <i class="bi bi-magic"></i> 按范围填充脚本模板
                     </button>
                   </div>
                 </div>
-                <label class="form-label">备份脚本 (bash)</label>
-                <textarea class="form-control font-monospace" id="t_custom_script" rows="8"
+                <label class="stx-label">备份脚本 (bash)</label>
+                <textarea class="stx-textarea font-monospace" id="t_custom_script" rows="8"
                   placeholder='#!/bin/bash
 # 例：MySQL 自定义备份（平台已注入环境变量）
 mysqldump -h $PLATFORM_DB_HOST -P $PLATFORM_DB_PORT -u $PLATFORM_DB_USER -p"$PLATFORM_DB_PASSWORD" \
@@ -263,21 +260,21 @@ mysqldump -h $PLATFORM_DB_HOST -P $PLATFORM_DB_PORT -u $PLATFORM_DB_USER -p"$PLA
 echo "done"'></textarea>
                 <div class="row g-2 mt-1">
                   <div class="col-md-6">
-                    <label class="form-label">产物目录（可选，默认平台自动分配）</label>
-                    <input class="form-control font-monospace" id="t_custom_artifact_dir" placeholder="/var/tmp/platform_backup/...">
+                    <label class="stx-label">产物目录（可选，默认平台自动分配）</label>
+                    <input class="stx-input font-monospace" id="t_custom_artifact_dir" placeholder="/var/tmp/platform_backup/...">
                   </div>
                   <div class="col-md-6">
-                    <label class="form-label">超时秒数（可选，默认 7200）</label>
-                    <input class="form-control" id="t_custom_timeout" type="number" min="60" placeholder="7200">
+                    <label class="stx-label">超时秒数（可选，默认 7200）</label>
+                    <input class="stx-input" id="t_custom_timeout" type="number" min="60" placeholder="7200">
                   </div>
                 </div>
-                <label class="form-label mt-2">恢复脚本 (bash，可选)</label>
+                <label class="stx-label mt-2">恢复脚本 (bash，可选)</label>
                 <div class="small text-muted mb-1">
                   配置后恢复页可直接使用：平台自动把备份文件推送到目标主机并注入
                   <code>PLATFORM_BACKUP_FILE</code>（备份文件路径）、<code>PLATFORM_RESTORE_DB</code>（目标库名）、
                   <code>PLATFORM_RESTORE_SCOPE / PLATFORM_TABLES</code>（恢复范围与表名）。
                 </div>
-                <textarea class="form-control font-monospace" id="t_custom_restore" rows="4"
+                <textarea class="stx-textarea font-monospace" id="t_custom_restore" rows="4"
                   placeholder='#!/bin/bash
 # 例：MySQL 自定义恢复
 gunzip -c $PLATFORM_BACKUP_FILE | mysql -h $PLATFORM_DB_HOST -u $PLATFORM_DB_USER -p"$PLATFORM_DB_PASSWORD" $PLATFORM_RESTORE_DB'></textarea>
@@ -285,75 +282,72 @@ gunzip -c $PLATFORM_BACKUP_FILE | mysql -h $PLATFORM_DB_HOST -u $PLATFORM_DB_USE
             </div>
 
             <!-- 单表备份：从库中挑选表名 -->
-            <div class="modal fade" id="tablePickModal" tabindex="-1">
-              <div class="modal-dialog modal-dialog-centered">
-                <div class="modal-content">
-                  <div class="modal-header py-2">
-                    <h6 class="modal-title">选择要备份的表</h6>
-                    <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+            <dialog class="stx-modal" id="tablePickModal">
+              
+                
+                  <div class="stx-modal-head">
+                    <h6 class="stx-modal-title">选择要备份的表</h6>
+                    <button type="button" class="stx-modal-x" data-close aria-label="关闭"><i class="bi bi-x-lg"></i></button>
                   </div>
-                  <div class="modal-body" style="max-height:420px;overflow:auto">
+                  <div class="stx-modal-body" style="max-height:420px;overflow:auto">
                     <div class="small text-muted mb-2" id="tblPickHint">加载中…</div>
                     <div id="tblPickList"></div>
                   </div>
-                  <div class="modal-footer py-2">
-                    <button class="btn btn-sm btn-secondary" data-bs-dismiss="modal">取消</button>
-                    <button class="btn btn-sm btn-primary" id="btnTblPickOk">确定</button>
-                  </div>
-                </div>
-              </div>
-            </div>
+                  <footer class="stx-modal-foot">
+                    <button class="stx-btn stx-btn--sm stx-btn--outline" data-close>取消</button>
+                    <button class="stx-btn stx-btn--sm" id="btnTblPickOk">确定</button>
+                  </footer>
+                
+              
+            </dialog>
 
             <div class="tab-pane fade" id="tab_advanced" role="tabpanel">
               <div class="col-12 border rounded p-3 bg-light mb-1">
-                <div class="form-check form-switch mb-1">
-                  <input class="form-check-input" type="checkbox" id="t_ssh_same">
-                  <label class="form-check-label fw-bold" for="t_ssh_same">
+                <label class="stx-check mb-1 fw-bold" for="t_ssh_same"><input class="stx-switch" type="checkbox" id="t_ssh_same">
                     数据库服务器 SSH 执行通道（可选，推荐开启）
                   </label>
-                </div>
                 <div class="small text-muted mb-2">
                   开启后优先通过 SSH 在数据库服务器上执行备份/恢复——<b>无需纳管主机、无需安装 agent</b>。
                   SSH 地址留空 = 与上方数据库主机同机；凭据加密存储。
                 </div>
                 <div class="row g-2" id="t_ssh_fields" style="display:none">
                   <div class="col-md-3">
-                    <label class="form-label">SSH 地址</label>
-                    <input class="form-control form-control-sm" id="t_ssh_addr" placeholder="留空 = 与数据库同机">
+                    <label class="stx-label">SSH 地址</label>
+                    <input class="stx-input stx-input--sm" id="t_ssh_addr" placeholder="留空 = 与数据库同机">
                   </div>
                   <div class="col-md-2">
-                    <label class="form-label">SSH 端口</label>
-                    <input type="number" class="form-control form-control-sm" id="t_ssh_port" value="22">
+                    <label class="stx-label">SSH 端口</label>
+                    <input type="number" class="stx-input stx-input--sm" id="t_ssh_port" value="22">
                   </div>
                   <div class="col-md-3">
-                    <label class="form-label">SSH 用户名</label>
-                    <input class="form-control form-control-sm" id="t_ssh_user" placeholder="root">
+                    <label class="stx-label">SSH 用户名</label>
+                    <input class="stx-input stx-input--sm" id="t_ssh_user" placeholder="root">
                   </div>
                   <div class="col-md-4">
-                    <label class="form-label">SSH 密码</label>
-                    <input type="password" class="form-control form-control-sm" id="t_ssh_pwd" placeholder="留空表示不修改">
+                    <label class="stx-label">SSH 密码</label>
+                    <input type="password" class="stx-input stx-input--sm" id="t_ssh_pwd" placeholder="留空表示不修改">
                     <div class="small text-muted" id="t_ssh_state"></div>
                   </div>
                 </div>
                 <div class="col-12">
-                  <label class="form-label">已纳管 SSH 备份机（可选）</label>
-                  <select class="form-select form-select-sm" id="t_ssh_host"></select>
-                  <div class="form-text">
+                  <label class="stx-label">已纳管 SSH 备份机（可选）</label>
+                  <select class="stx-select stx-select--sm" id="t_ssh_host"></select>
+                  <div class="stx-hint">
                     指定在已纳管主机上执行备份 / 恢复；留空 = 自动按数据库地址匹配纳管主机，
                     匹配不到时再使用上方 SSH 凭据（未纳管也能执行）。
                   </div>
                 </div>
                 <div class="col-12 mt-2">
-                  <label class="form-label">备份命令所在目录（可选，手动兜底，全数据库类型生效）</label>
-                  <input class="form-control form-control-sm font-monospace" id="t_tool_path"
+                  <label class="stx-label">备份命令所在目录（可选，手动兜底，全数据库类型生效）</label>
+                  <input class="stx-input stx-input--sm font-monospace" id="t_tool_path"
                          placeholder="Linux 冒号分隔，如 /opt/mssql-tools/bin；Windows 分号分隔，如 D:\dmdbms\bin">
                   <div class="small text-muted">
                     平台会自动发现数据库服务器上的备份工具（运行进程 / 常见目录 / 包管理器）；探测不到时在此填写 bin 目录，将作为 PATH 前缀注入远程与本机执行。Windows 目标机请填 dexp.exe 或 sqlcmd.exe 所在的 bin 目录；填成安装目录下的 tool 目录也可以，平台会自动找同级 bin。
                   </div>
                 </div>
                 <div class="col-12 mt-2">
-                  <label class="form-label">逻辑导出通道（仅达梦）</label>
-                  <select class="form-select form-select-sm" id="t_logical_channel">
+                  <label class="stx-label">逻辑导出通道（仅达梦）</label>
+                  <select class="stx-select stx-select--sm" id="t_logical_channel">
                     <option value="">自动（优先 dexp / dimp，探测不到时改用 JDBC 逻辑导出）</option>
                     <option value="tool">仅客户端工具（dexp / dimp，需要数据库服务器可达且有客户端）</option>
                     <option value="jdbc">仅 JDBC 逻辑导出（无需 dexp/dimp，数据库服务器零安装）</option>
@@ -363,8 +357,8 @@ gunzip -c $PLATFORM_BACKUP_FILE | mysql -h $PLATFORM_DB_HOST -u $PLATFORM_DB_USE
                   </div>
                 </div>
                 <div class="col-12 mt-2">
-                  <label class="form-label">数据库 OS 用户（可选，环境适配）</label>
-                  <input class="form-control form-control-sm" id="t_db_os_user"
+                  <label class="stx-label">数据库 OS 用户（可选，环境适配）</label>
+                  <input class="stx-input stx-input--sm" id="t_db_os_user"
                          placeholder="留空 = 按纳管主机或数据库类型默认（oracle / dmdba / omm / kingbase / postgres）">
                   <div class="small text-muted">
                     Oracle、达梦、openGauss、金仓等工具链仅在数据库软件属主用户的 profile 中可见；
@@ -372,8 +366,8 @@ gunzip -c $PLATFORM_BACKUP_FILE | mysql -h $PLATFORM_DB_HOST -u $PLATFORM_DB_USE
                   </div>
                 </div>
                 <div class="col-12 mt-2">
-                  <label class="form-label">RMAN 临时备份目录（可选，仅 Oracle 物理备份）</label>
-                  <input class="form-control form-control-sm font-monospace" id="t_rman_temp_dir"
+                  <label class="stx-label">RMAN 临时备份目录（可选，仅 Oracle 物理备份）</label>
+                  <input class="stx-input stx-input--sm font-monospace" id="t_rman_temp_dir"
                          placeholder="如 /data/oracle_backup（留空 = 默认 /u01/app/oracle/backup）">
                   <div class="small text-muted">
                     默认值 /u01/app/oracle/backup 并非 Oracle 强制路径。数据文件/归档在独立挂载分区时，
@@ -382,8 +376,8 @@ gunzip -c $PLATFORM_BACKUP_FILE | mysql -h $PLATFORM_DB_HOST -u $PLATFORM_DB_USE
                   </div>
                 </div>
                 <div class="col-12 mt-2">
-                  <label class="form-label">RMAN 通道数（可选，仅 Oracle 物理备份）</label>
-                  <select class="form-select form-select-sm" id="t_rman_channels">
+                  <label class="stx-label">RMAN 通道数（可选，仅 Oracle 物理备份）</label>
+                  <select class="stx-select stx-select--sm" id="t_rman_channels">
                     <option value="">默认（单连接）</option>
                     <option value="2">2 通道</option>
                     <option value="4">4 通道</option>
@@ -397,8 +391,8 @@ gunzip -c $PLATFORM_BACKUP_FILE | mysql -h $PLATFORM_DB_HOST -u $PLATFORM_DB_USE
                   </div>
                 </div>
                 <div class="col-12 mt-2">
-                  <label class="form-label">引擎并行度（可选，单任务内部并行）</label>
-                  <select class="form-select form-select-sm" id="t_engine_parallel">
+                  <label class="stx-label">引擎并行度（可选，单任务内部并行）</label>
+                  <select class="stx-select stx-select--sm" id="t_engine_parallel">
                     <option value="">自动（按平台并发上限推算）</option>
                     <option value="1">1 路（强制串行）</option>
                     <option value="2">2 路</option>
@@ -416,8 +410,8 @@ gunzip -c $PLATFORM_BACKUP_FILE | mysql -h $PLATFORM_DB_HOST -u $PLATFORM_DB_USE
                   </div>
                 </div>
                 <div class="col-12 mt-2">
-                  <label class="form-label">在线热备表空间（可选，仅 Oracle 在线热备模式）</label>
-                  <input class="form-control form-control-sm font-monospace" id="t_hot_copy_tablespaces"
+                  <label class="stx-label">在线热备表空间（可选，仅 Oracle 在线热备模式）</label>
+                  <input class="stx-input stx-input--sm font-monospace" id="t_hot_copy_tablespaces"
                          placeholder="留空=全库；如：USERS 或 USERS,EXAMPLE">
                   <div class="small text-muted">
                     非归档应急热备（begin/end backup 文件拷贝，免开归档免 RMAN）。指定表空间时只拷该表空间数据文件（快进快出）；
@@ -425,9 +419,7 @@ gunzip -c $PLATFORM_BACKUP_FILE | mysql -h $PLATFORM_DB_HOST -u $PLATFORM_DB_USE
                   </div>
                 </div>
                 <div class="col-12 mt-2">
-                  <div class="form-check">
-                    <input class="form-check-input" type="checkbox" id="t_bad_block_check">
-                    <label class="form-check-label" for="t_bad_block_check">
+                  <label class="stx-check" for="t_bad_block_check"><input  type="checkbox" id="t_bad_block_check">
                       备份前坏块检测（A7，对标鼎甲备份前数据块校验）
                     </label>
                     <div class="small text-muted">
@@ -435,37 +427,28 @@ gunzip -c $PLATFORM_BACKUP_FILE | mysql -h $PLATFORM_DB_HOST -u $PLATFORM_DB_USE
                       Oracle fast=视图级（坏块视图/待恢复文件）、full=RMAN VALIDATE CHECK LOGICAL 全库校验（耗时长）。
                       发现坏块将阻断预检并提示处置。
                     </div>
-                  </div>
-                  <select class="form-select form-select-sm mt-1" id="t_bad_block_mode" style="max-width:260px">
+                  <select class="stx-select stx-select--sm mt-1" id="t_bad_block_mode" style="max-width:260px">
                     <option value="fast">快速模式（SQL/CHECK QUICK，秒级）</option>
                     <option value="full">全库校验（Oracle RMAN VALIDATE，读全库）</option>
                   </select>
                 </div>
                 <div class="col-12 mt-2">
-                  <div class="form-check">
-                    <input class="form-check-input" type="checkbox" id="t_stream_direct" checked>
-                    <label class="form-check-label" for="t_stream_direct">
+                  <label class="stx-check" for="t_stream_direct"><input  type="checkbox" id="t_stream_direct" checked>
                       流式直采（客户端零落盘，默认开启）
                     </label>
                     <div class="small text-muted">mysqldump / pg_dump 等逻辑备份的产物直接流到平台，被备份主机不产生中间文件——客户端磁盘小、数据量大时必开。取消勾选可回退「远端落盘 + 断点续传」（大库网络抖动时更稳，但会占用客户端磁盘）。</div>
-                  </div>
                 </div>
                 <div class="col-12 mt-2">
-                  <div class="form-check">
-                    <input class="form-check-input" type="checkbox" id="t_parallel_pull">
-                    <label class="form-check-label" for="t_parallel_pull">
+                  <label class="stx-check" for="t_parallel_pull"><input  type="checkbox" id="t_parallel_pull">
                       备份片并行拉回（多产物文件时生效）
                     </label>
                     <div class="small text-muted">
                       RMAN 多备份片 / pg_basebackup 多 tar 包时，多条独立 SSH 连接并行 SFTP 拉回
                       （任务级限速视为总带宽按线程均分，断点续传语义不变）。
                     </div>
-                  </div>
                 </div>
                 <div class="col-12 mt-2">
-                  <div class="form-check">
-                    <input class="form-check-input" type="checkbox" id="t_chunk_store">
-                    <label class="form-check-label" for="t_chunk_store">
+                  <label class="stx-check" for="t_chunk_store"><input  type="checkbox" id="t_chunk_store">
                       备份产物块化入库（产物被清理后仍可回填恢复）
                     </label>
                     <div class="small text-muted">
@@ -473,11 +456,10 @@ gunzip -c $PLATFORM_BACKUP_FILE | mysql -h $PLATFORM_DB_HOST -u $PLATFORM_DB_USE
                       产物被保留策略清理后，恢复入口会自动回填。产物超过 512MB 自动跳过
                       （纯 Python 分块吞吐约 3MB/s，不影响备份结果本身）。
                     </div>
-                  </div>
                 </div>
                 <div class="col-12 mt-2">
-                  <label class="form-label">远端暂存目录（可选，全数据库类型生效）</label>
-                  <input class="form-control form-control-sm font-monospace" id="t_backup_stage_dir"
+                  <label class="stx-label">远端暂存目录（可选，全数据库类型生效）</label>
+                  <input class="stx-input stx-input--sm font-monospace" id="t_backup_stage_dir"
                          placeholder="如 /data/aidbm_stage（留空 = 数据库服务器 /tmp/bk_stage）">
                   <div class="small text-muted">
                     备份会在数据库服务器本地写入整库大小的临时产物（mysqldump/xtrabackup/
@@ -487,105 +469,96 @@ gunzip -c $PLATFORM_BACKUP_FILE | mysql -h $PLATFORM_DB_HOST -u $PLATFORM_DB_USE
                   </div>
                 </div>
                 <div class="col-12 mt-2">
-                  <div class="form-check">
-                    <input class="form-check-input" type="checkbox" id="t_auto_discover">
-                    <label class="form-check-label" for="t_auto_discover">
+                  <label class="stx-check" for="t_auto_discover"><input  type="checkbox" id="t_auto_discover">
                       新建库自动纳管（防止管理软件新建库后忘记加入备份计划）
                     </label>
                     <div class="small text-muted">
                       每次备份前自动扫描源实例：发现新建数据库时自动为其创建同配置备份任务并通知；
                       全实例备份任务的新库天然包含在内，仅提示不重复建任务。
                     </div>
-                  </div>
                 </div>
               </div>
               <div class="row g-3">
                 <div class="col-md-4">
-                  <label class="form-label">保留天数</label>
-                  <input type="number" class="form-control" id="t_retention_days" value="30">
+                  <label class="stx-label">保留天数</label>
+                  <input type="number" class="stx-input" id="t_retention_days" value="30">
                 </div>
                 <div class="col-md-4">
-                  <label class="form-label">加密密码</label>
-                  <input class="form-control" id="t_encrypt_pwd" type="password" placeholder="可选">
+                  <label class="stx-label">加密密码</label>
+                  <input class="stx-input" id="t_encrypt_pwd" type="password" placeholder="可选">
                 </div>
                 <div class="col-md-4">
-                  <label class="form-label">存储池加密</label>
-                  <div class="form-check form-switch mt-2">
-                    <input class="form-check-input" type="checkbox" id="t_encrypt_pool">
-                    <label class="form-check-label" for="t_encrypt_pool">启用 AES-256-GCM 存储池加密</label>
-                  </div>
-                  <div class="form-text">需在服务端设置环境变量 BACKUP_POOL_KEY；否则备份时自动跳过加密</div>
+                  <label class="stx-label">存储池加密</label>
+                  <label class="stx-check mt-2" for="t_encrypt_pool"><input class="stx-switch" type="checkbox" id="t_encrypt_pool">启用 AES-256-GCM 存储池加密</label>
+                  <div class="stx-hint">需在服务端设置环境变量 BACKUP_POOL_KEY；否则备份时自动跳过加密</div>
                 </div>
                 <div class="col-md-4">
-                  <label class="form-label">流量控制（限速）</label>
+                  <label class="stx-label">流量控制（限速）</label>
                   <div class="input-group input-group-sm">
-                    <input type="number" class="form-control" id="t_bandwidth_limit" min="0" value="0">
+                    <input type="number" class="stx-input" id="t_bandwidth_limit" min="0" value="0">
                     <span class="input-group-text">KB/s</span>
                   </div>
-                  <div class="form-text">0 = 不限速；Linux 部署机需安装 pv 才能生效</div>
+                  <div class="stx-hint">0 = 不限速；Linux 部署机需安装 pv 才能生效</div>
                   <div class="input-group input-group-sm mt-1">
                     <span class="input-group-text">限速时段</span>
-                    <input type="time" class="form-control" id="t_rate_start" value="09:00">
-                    <input type="time" class="form-control" id="t_rate_end" value="21:00">
+                    <input type="time" class="stx-input" id="t_rate_start" value="09:00">
+                    <input type="time" class="stx-input" id="t_rate_end" value="21:00">
                   </div>
-                  <div class="form-text">该时段内应用限速，时段外全速（支持跨零点，如 22:00-06:00）；留空则全程限速</div>
+                  <div class="stx-hint">该时段内应用限速，时段外全速（支持跨零点，如 22:00-06:00）；留空则全程限速</div>
                 </div>
                 <div class="col-md-4">
-                  <label class="form-label">压缩级别</label>
+                  <label class="stx-label">压缩级别</label>
                   <div class="input-group input-group-sm">
-                    <input type="number" class="form-control" id="t_compress_level" min="0" max="22" value="0">
+                    <input type="number" class="stx-input" id="t_compress_level" min="0" max="22" value="0">
                     <span class="input-group-text">0=默认</span>
                   </div>
-                  <div class="form-text">0 跟随引擎默认（zstd 10）；1~22 自定义压缩级别</div>
+                  <div class="stx-hint">0 跟随引擎默认（zstd 10）；1~22 自定义压缩级别</div>
                 </div>
                 <div class="col-md-4">
-                  <label class="form-label">执行超时</label>
+                  <label class="stx-label">执行超时</label>
                   <div class="input-group input-group-sm">
-                    <input type="number" class="form-control" id="t_cmd_timeout" min="0" value="0">
+                    <input type="number" class="stx-input" id="t_cmd_timeout" min="0" value="0">
                     <span class="input-group-text">秒</span>
                   </div>
-                  <div class="form-text">0 = 不限时（大库推荐），旧版本固定 3600s 会打断大库备份</div>
+                  <div class="stx-hint">0 = 不限时（大库推荐），旧版本固定 3600s 会打断大库备份</div>
                 </div>
                 <div class="col-md-4">
-                  <label class="form-label">空闲超时</label>
+                  <label class="stx-label">空闲超时</label>
                   <div class="input-group input-group-sm">
-                    <input type="number" class="form-control" id="t_idle_timeout" min="0" value="0">
+                    <input type="number" class="stx-input" id="t_idle_timeout" min="0" value="0">
                     <span class="input-group-text">秒</span>
                   </div>
-                  <div class="form-text">0 = 默认 1800s：连续这么久没有任何数据才判失败</div>
+                  <div class="stx-hint">0 = 默认 1800s：连续这么久没有任何数据才判失败</div>
                 </div>
                 <div class="col-md-4">
-                  <label class="form-label">失败重试间隔</label>
+                  <label class="stx-label">失败重试间隔</label>
                   <div class="input-group input-group-sm">
-                    <input type="number" class="form-control" id="t_retry_interval" min="0" value="60">
+                    <input type="number" class="stx-input" id="t_retry_interval" min="0" value="60">
                     <span class="input-group-text">秒</span>
                   </div>
-                  <div class="form-text">默认 60s；配合断点续传，重试不会从头开始</div>
+                  <div class="stx-hint">默认 60s；配合断点续传，重试不会从头开始</div>
                 </div>
                 <div class="col-md-4">
-                  <label class="form-label">调度间隔（分钟）</label>
+                  <label class="stx-label">调度间隔（分钟）</label>
                   <div class="input-group input-group-sm">
-                    <input type="number" class="form-control" id="t_interval_minutes" min="1" value="60">
+                    <input type="number" class="stx-input" id="t_interval_minutes" min="1" value="60">
                     <span class="input-group-text">分钟</span>
                   </div>
-                  <div class="form-text">全备 / 增量最小间隔 60 秒（1 分钟），后端强制下限</div>
+                  <div class="stx-hint">全备 / 增量最小间隔 60 秒（1 分钟），后端强制下限</div>
                 </div>
                 <div class="col-md-6">
-                  <label class="form-label">失败重试次数</label>
-                  <input type="number" class="form-control" id="t_retry_max" min="0" value="3">
-                  <div class="form-text">0 = 不重试；仅网络/超时类错误会重试</div>
+                  <label class="stx-label">失败重试次数</label>
+                  <input type="number" class="stx-input" id="t_retry_max" min="0" value="3">
+                  <div class="stx-hint">0 = 不重试；仅网络/超时类错误会重试</div>
                 </div>
                 <div class="col-md-6">
-                  <label class="form-label">断点续传</label>
-                  <div class="form-check form-switch mt-2">
-                    <input class="form-check-input" type="checkbox" id="t_resume_enabled" checked>
-                    <label class="form-check-label" for="t_resume_enabled">中断后从已传字节继续</label>
-                  </div>
-                  <div class="form-text">大库必备：远端落盘 + 平台增量拉取，失败重试不再重跑 dump</div>
+                  <label class="stx-label">断点续传</label>
+                  <label class="stx-check mt-2" for="t_resume_enabled"><input class="stx-switch" type="checkbox" id="t_resume_enabled" checked>中断后从已传字节继续</label>
+                  <div class="stx-hint">大库必备：远端落盘 + 平台增量拉取，失败重试不再重跑 dump</div>
                 </div>
                 <div class="col-12">
-                  <label class="form-label">自定义环境变量（可选，所有数据库类型生效）</label>
-                  <textarea class="form-control form-control-sm font-monospace" id="t_env_vars" rows="3"
+                  <label class="stx-label">自定义环境变量（可选，所有数据库类型生效）</label>
+                  <textarea class="stx-textarea stx-input--sm font-monospace" id="t_env_vars" rows="3"
                             placeholder="每行一条 KEY=VALUE，例如：&#10;NLS_LANG=AMERICAN_AMERICA.AL32UTF8&#10;PGOPTIONS=-c statement_timeout=0&#10;LD_LIBRARY_PATH=/opt/database/lib"></textarea>
                   <div class="small text-muted">
                     随任务注入备份/恢复执行环境：本机命令、远程 SSH 命令、自定义脚本均生效；
@@ -595,7 +568,7 @@ gunzip -c $PLATFORM_BACKUP_FILE | mysql -h $PLATFORM_DB_HOST -u $PLATFORM_DB_USE
               </div>
             </div>
             <div class="tab-pane fade" id="tab_extra" role="tabpanel">
-              <div class="alert alert-info py-2 mb-3">
+              <div class="stx-alert stx-alert--info py-2 mb-3">
                 <small>根据所选数据库类型显示对应参数。MySQL/PG 可在下方可视化选择库/表；其他类型或高级参数请用右侧 JSON 编辑。</small><br>
                 <small><b>无需先保存任务</b>：「拉取库列表」「选择表」「测试连接」「JDBC 测试」都直接按第 1 步填写的连接参数探测；任务共 4 步，「保存」按钮在第 4 步「确认&amp;提交」，也可点击顶部该步骤直达。</small>
               </div>
@@ -604,73 +577,64 @@ gunzip -c $PLATFORM_BACKUP_FILE | mysql -h $PLATFORM_DB_HOST -u $PLATFORM_DB_USE
               <div id="t_db_picker" class="mb-3" style="display:none">
                 <div class="row g-2 align-items-end mb-2">
                   <div class="col-md-8">
-                    <label class="form-label small text-muted">数据库列表（按当前表单参数拉取，无需先保存任务）</label>
+                    <label class="stx-label small text-muted">数据库列表（按当前表单参数拉取，无需先保存任务）</label>
                     <div class="input-group">
-                      <button class="btn btn-outline-primary btn-sm" type="button" id="t_db_picker_btn"
+                      <button class="stx-btn stx-btn--outline stx-btn--sm" type="button" id="t_db_picker_btn"
                               title="按当前表单的连接参数拉取库列表，新建任务无需先保存">
                         <i class="bi bi-arrow-clockwise"></i> 拉取库列表
                       </button>
-                      <button class="btn btn-outline-secondary btn-sm" type="button" id="t_jdbc_test_btn"
+                      <button class="stx-btn stx-btn--outline stx-btn--sm" type="button" id="t_jdbc_test_btn"
                               title="通过 JDBC 驱动直连数据库测试连通性（无需 SSH / 数据库客户端）">
                         <i class="bi bi-plugin"></i> JDBC 测试
                       </button>
-                      <span class="form-control form-control-sm text-muted" id="t_db_picker_status">点击「拉取库列表」按当前表单连接数据库</span>
+                      <span class="stx-input stx-input--sm text-muted" id="t_db_picker_status">点击「拉取库列表」按当前表单连接数据库</span>
                     </div>
                   </div>
                   <div id="t_jdbc_test_result" class="col-md-8 d-none">
-                    <div class="alert alert-light border small py-2 mb-0 conn-msg" id="t_jdbc_test_msg">
+                    <div class="stx-alert border small py-2 mb-0 conn-msg" id="t_jdbc_test_msg">
                       <i class="bi bi-plug"></i> <span></span>
                     </div>
                   </div>
                 </div>
                 <div class="row g-3">
                   <div class="col-md-4">
-                    <label class="form-label">备份范围</label>
-                    <select class="form-select form-select-sm" id="t_pick_mode">
+                    <label class="stx-label">备份范围</label>
+                    <select class="stx-select stx-select--sm" id="t_pick_mode">
                       <option value="single">单库（用「数据库/实例名」）</option>
                       <option value="schemas">多库（从下面多选）</option>
                       <option value="tables">单库指定表（库和表都选）</option>
                       <option value="all">全实例（备份所有库）</option>
                     </select>
-                    <div class="form-text">决定下方多选的语义</div>
+                    <div class="stx-hint">决定下方多选的语义</div>
                   </div>
                   <div class="col-md-8">
-                    <label class="form-label">已选 <span id="t_pick_count" class="badge bg-secondary">0</span></label>
-                    <select class="form-select form-select-sm" id="t_pick_list" multiple size="6"></select>
+                    <label class="stx-label">已选 <span id="t_pick_count" class="stx-badge stx-badge--outline">0</span></label>
+                    <select class="stx-select stx-select--sm stx-select--multi" id="t_pick_list" multiple size="6"></select>
                     <div class="d-flex gap-2 mt-1">
-                      <button class="btn btn-sm btn-outline-secondary" type="button" id="t_pick_all">全选</button>
-                      <button class="btn btn-sm btn-outline-secondary" type="button" id="t_pick_none">清空</button>
+                      <button class="stx-btn stx-btn--sm stx-btn--outline" type="button" id="t_pick_all">全选</button>
+                      <button class="stx-btn stx-btn--sm stx-btn--outline" type="button" id="t_pick_none">清空</button>
                     </div>
                   </div>
                 </div>
-                <div class="mt-2 form-check form-check-inline">
-                  <input class="form-check-input" type="checkbox" id="t_schema_only">
-                  <label class="form-check-label">仅结构（不要数据）</label>
-                </div>
-                <div class="form-check form-check-inline">
-                  <input class="form-check-input" type="checkbox" id="t_data_only">
-                  <label class="form-check-label">仅数据（不要建表语句）</label>
-                </div>
-                <div class="form-check form-check-inline">
-                  <input class="form-check-input" type="checkbox" id="t_include_sys">
-                  <label class="form-check-label">全实例时包含系统库（默认仅业务库）</label>
-                </div>
+                <label class="stx-check mt-2"><input  type="checkbox" id="t_schema_only">仅结构（不要数据）</label>
+                <label class="stx-check"><input  type="checkbox" id="t_data_only">仅数据（不要建表语句）</label>
+                <label class="stx-check"><input  type="checkbox" id="t_include_sys">全实例时包含系统库（默认仅业务库）</label>
                 <div class="mt-2 row g-2" id="t_probackup_row" style="display:none">
                   <div class="col-md-4">
-                    <label class="form-label" for="t_physical_tool">物理备份工具（openGauss/磐维）</label>
-                    <select class="form-select form-select-sm" id="t_physical_tool">
+                    <label class="stx-label" for="t_physical_tool">物理备份工具（openGauss/磐维）</label>
+                    <select class="stx-select stx-select--sm" id="t_physical_tool">
                       <option value="">默认（gs_basebackup，仅全量）</option>
                       <option value="gs_probackup">gs_probackup（全量+增量）</option>
                     </select>
                   </div>
                   <div class="col-md-6">
-                    <label class="form-label" for="t_probackup_dir">probackup 目录（数据库服务器侧）</label>
-                    <input class="form-control form-control-sm font-monospace" id="t_probackup_dir"
+                    <label class="stx-label" for="t_probackup_dir">probackup 目录（数据库服务器侧）</label>
+                    <input class="stx-input stx-input--sm font-monospace" id="t_probackup_dir"
                            placeholder="/data/gs_probackup（留空=默认）">
                   </div>
                   <div class="col-md-6">
-                    <label class="form-label" for="t_probackup_pgdata">数据目录 PGDATA（可留空自动发现）</label>
-                    <input class="form-control form-control-sm font-monospace" id="t_probackup_pgdata"
+                    <label class="stx-label" for="t_probackup_pgdata">数据目录 PGDATA（可留空自动发现）</label>
+                    <input class="stx-input stx-input--sm font-monospace" id="t_probackup_pgdata"
                            placeholder="多实例主机必须显式指定">
                   </div>
                   <div class="col-12 small text-muted">
@@ -689,15 +653,15 @@ gunzip -c $PLATFORM_BACKUP_FILE | mysql -h $PLATFORM_DB_HOST -u $PLATFORM_DB_USE
               </div>
 
               <div class="mb-3">
-                <label class="form-label">类型参数 (JSON)</label>
-                <textarea class="form-control font-monospace" id="t_extra_options" rows="8" placeholder='{"key": "value"}'></textarea>
-                <div class="form-text">高级 / 透传参数，例如 <code>--set-gtid-purged=OFF</code> 填 <code>{"extra_args": "--set-gtid-purged=OFF"}</code>；自定义脚本的环境变量在「基本配置」页填写</div>
+                <label class="stx-label">类型参数 (JSON)</label>
+                <textarea class="stx-textarea font-monospace" id="t_extra_options" rows="8" placeholder='{"key": "value"}'></textarea>
+                <div class="stx-hint">高级 / 透传参数，例如 <code>--set-gtid-purged=OFF</code> 填 <code>{"extra_args": "--set-gtid-purged=OFF"}</code>；自定义脚本的环境变量在「基本配置」页填写</div>
               </div>
             </div>
 
             <!-- 步骤 4：确认&提交 -->
             <div class="tab-pane fade" id="tab_confirm" role="tabpanel">
-              <div class="alert alert-light py-2 small text-muted mb-3">
+              <div class="stx-alert py-2 small text-muted mb-3">
                 <i class="bi bi-info-circle"></i> 请核对以下配置摘要，确认无误后点击「保存」。带 <span class="text-danger">*</span> 为必填项，返回对应步骤可修改。
               </div>
               <div id="taskConfirmBody"></div>
@@ -705,79 +669,73 @@ gunzip -c $PLATFORM_BACKUP_FILE | mysql -h $PLATFORM_DB_HOST -u $PLATFORM_DB_USE
           </div>
         </form>
       </div>
-      <div class="modal-footer">
-        <button class="btn btn-secondary" onclick="closeTaskWizard()">取消</button>
-        <button class="btn btn-outline-secondary" id="taskWizPrev" type="button" style="display:none"><i class="bi bi-arrow-left"></i> 上一步</button>
-        <button class="btn btn-primary" id="taskWizNext" type="button">下一步 <i class="bi bi-arrow-right"></i></button>
-        <button class="btn btn-success" id="taskSaveBtn" style="display:none"><i class="bi bi-check-lg"></i> 保存</button>
+      <div class="task-page-card-foot">
+        <button class="stx-btn stx-btn--outline" onclick="closeTaskWizard()">取消</button>
+        <button class="stx-btn stx-btn--outline" id="taskWizPrev" type="button" style="display:none"><i class="bi bi-arrow-left"></i> 上一步</button>
+        <button class="stx-btn" id="taskWizNext" type="button">下一步 <i class="bi bi-arrow-right"></i></button>
+        <button class="stx-btn" id="taskSaveBtn" style="display:none"><i class="bi bi-check-lg"></i> 保存</button>
       </div>
     </div>
   </div>
 </div>
 
 <!-- 备份产物定期清理（按任务保留策略：保留天数 / 保留份数） -->
-<div class="modal fade" id="cleanupModal" tabindex="-1">
-  <div class="modal-dialog modal-lg modal-dialog-scrollable">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h5 class="modal-title"><i class="bi bi-eraser"></i> 备份产物定期清理</h5>
-        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+<dialog class="stx-modal stx-modal--lg" id="cleanupModal">
+  
+    
+      <div class="stx-modal-head">
+        <h5 class="stx-modal-title"><i class="bi bi-eraser"></i> 备份产物定期清理</h5>
+        <button type="button" class="stx-modal-x" data-close aria-label="关闭"><i class="bi bi-x-lg"></i></button>
       </div>
-      <div class="modal-body">
+      <div class="stx-modal-body">
         <!-- 保留策略审计：没配 retention 的任务备份永不清理，这里把风险量化 -->
-        <div class="alert alert-warning py-2 px-3 small mb-3" id="clAudit" style="display:none">
+        <div class="stx-alert stx-alert--warning py-2 px-3 small mb-3" id="clAudit" style="display:none">
           <div id="clAuditText"></div>
           <div class="mt-2 d-flex align-items-center gap-2 flex-wrap">
             <span>建议：</span>
-            <input type="number" min="1" class="form-control form-control-sm" style="width:80px" id="clAuditDays" value="30">
+            <input type="number" min="1" class="stx-input stx-input--sm" style="width:80px" id="clAuditDays" value="30">
             <span>天 /</span>
-            <input type="number" min="0" class="form-control form-control-sm" style="width:80px" id="clAuditCount" value="5">
+            <input type="number" min="0" class="stx-input stx-input--sm" style="width:80px" id="clAuditCount" value="5">
             <span>份</span>
-            <button type="button" class="btn btn-sm btn-warning" id="clAuditApply">
+            <button type="button" class="stx-btn stx-btn--sm stx-btn--outline" id="clAuditApply">
               <i class="bi bi-magic"></i> 按建议值设置到未配置任务
             </button>
           </div>
         </div>
         <div class="row g-3">
           <div class="col-md-3">
-            <label class="form-label">每日自动清理</label>
-            <div class="form-check form-switch">
-              <input class="form-check-input" type="checkbox" id="cl_enabled">
-              <label class="form-check-label">启用</label>
-            </div>
-            <div class="form-text" id="cl_last_run">上次执行：—</div>
+            <label class="stx-label">每日自动清理</label>
+            <label class="stx-check"><input class="stx-switch" type="checkbox" id="cl_enabled">启用</label>
+            <div class="stx-hint" id="cl_last_run">上次执行：—</div>
           </div>
           <div class="col-md-3">
-            <label class="form-label">清理时间（cron）</label>
-            <input class="form-control form-control-sm" id="cl_cron" placeholder="10 3 * * *">
-            <div class="form-text">5 段：分 时 日 月 周</div>
+            <label class="stx-label">清理时间（cron）</label>
+            <input class="stx-input stx-input--sm" id="cl_cron" placeholder="10 3 * * *">
+            <div class="stx-hint">5 段：分 时 日 月 周</div>
           </div>
           <div class="col-md-3">
-            <label class="form-label">每任务最少保留</label>
-            <input type="number" min="0" class="form-control form-control-sm" id="cl_keep_min" value="1">
-            <div class="form-text">兜底份数，低于它一律不删</div>
+            <label class="stx-label">每任务最少保留</label>
+            <input type="number" min="0" class="stx-input stx-input--sm" id="cl_keep_min" value="1">
+            <div class="stx-hint">兜底份数，低于它一律不删</div>
           </div>
           <div class="col-md-3">
-            <label class="form-label">清理后处理</label>
-            <div class="form-check">
-              <input class="form-check-input" type="checkbox" id="cl_purge">
-              <label class="form-check-label">同时删除备份记录</label>
-            </div>
-            <div class="form-text">不勾选则记录标记为「已清理（过期）」，保留审计轨迹</div>
+            <label class="stx-label">清理后处理</label>
+            <label class="stx-check"><input  type="checkbox" id="cl_purge">同时删除备份记录</label>
+            <div class="stx-hint">不勾选则记录标记为「已清理（过期）」，保留审计轨迹</div>
           </div>
         </div>
-        <div class="alert alert-warning mt-3 mb-2 py-2 small">
+        <div class="stx-alert stx-alert--warning mt-3 mb-2 py-2 small">
           判定依据：每个任务的<b>备份保留天数</b>（默认 30 天）与<b>保留份数</b>；两者都为空的任务<b>不会</b>被清理。
           每任务最近的「最少保留」份成功备份无条件保留，<b>永远不会把最后一个可用备份删掉</b>。
         </div>
         <div class="d-flex gap-2 mb-2 flex-wrap">
-          <button class="btn btn-sm btn-outline-primary" id="cl_scan_btn"><i class="bi bi-search"></i> 扫描预览（不删数据）</button>
-          <button class="btn btn-sm btn-danger" id="cl_run_btn"><i class="bi bi-trash"></i> 立即清理</button>
-          <button class="btn btn-sm btn-outline-secondary" id="cl_save_btn"><i class="bi bi-check2"></i> 保存设置</button>
+          <button class="stx-btn stx-btn--sm stx-btn--outline" id="cl_scan_btn"><i class="bi bi-search"></i> 扫描预览（不删数据）</button>
+          <button class="stx-btn stx-btn--sm stx-btn--danger-outline" id="cl_run_btn"><i class="bi bi-trash"></i> 立即清理</button>
+          <button class="stx-btn stx-btn--sm stx-btn--outline" id="cl_save_btn"><i class="bi bi-check2"></i> 保存设置</button>
           <span class="ms-auto small text-muted align-self-center" id="cl_summary"></span>
         </div>
         <div class="table-responsive" style="max-height:320px">
-          <table class="table table-sm align-middle mb-0">
+          <table class="stx-table stx-table--compact align-middle mb-0">
             <thead><tr>
               <th>任务</th><th>类型</th><th>策略</th>
               <th>现有成功备份</th><th>待清理</th><th>可释放</th>
@@ -788,9 +746,9 @@ gunzip -c $PLATFORM_BACKUP_FILE | mysql -h $PLATFORM_DB_HOST -u $PLATFORM_DB_USE
           </table>
         </div>
       </div>
-    </div>
-  </div>
-</div>
+    
+  
+</dialog>
 <script>
 /* 保留策略审计：让「多少任务没配保留策略、占了多少空间」可见并可一键修正 */
 (function () {

@@ -206,20 +206,24 @@ window.BKP = (function () {
 
   // ---- 状态徽章 ----
   BKP.statusBadge = function (s) {
+    // 状态徽章统一走 stx：语义色 + 前置圆点；运行中额外加呼吸动画（--pulse）
+    var DOT = "stx-badge--dot";
     var m = {
-      partial: ["bg-warning text-dark", "部分通过"],
-      success: ["badge-ok", "成功"], failed: ["badge-fail", "失败"],
-      simulated: ["badge-sim", "仿真"], running: ["badge-run", "运行中"],
-      cancelled: ["bg-secondary", "已停止"],
-      never: ["bg-secondary", "未运行"],
+      partial: ["stx-badge--warning " + DOT, "部分通过"],
+      success: ["stx-badge--success " + DOT, "成功"],
+      failed: ["stx-badge--danger " + DOT, "失败"],
+      simulated: ["stx-badge--warning " + DOT, "仿真"],
+      running: ["stx-badge--primary " + DOT + " stx-badge--pulse", "运行中"],
+      cancelled: ["stx-badge--outline " + DOT, "已停止"],
+      never: ["stx-badge--outline " + DOT, "未运行"],
       // 保留策略过期清理 / GFS 过期：留存审计轨迹（记录还在，产物已删）
-      expired: ["bg-secondary", "已清理（过期）"],
-      expired_cleanup: ["bg-secondary", "已清理（过期）"],
-      expired_gfs: ["bg-secondary", "已清理（GFS 过期）"]
+      expired: ["stx-badge--outline " + DOT, "已清理（过期）"],
+      expired_cleanup: ["stx-badge--outline " + DOT, "已清理（过期）"],
+      expired_gfs: ["stx-badge--outline " + DOT, "已清理（GFS 过期）"]
     };
-    var pair = m[s] || ["bg-secondary", s || "-"];
+    var pair = m[s] || ["stx-badge--outline " + DOT, s || "-"];
     var text = (window.I18N && I18N.lang === "en") ? I18N.t(pair[1]) : pair[1];
-    return '<span class="badge ' + pair[0] + '">' + text + '</span>';
+    return '<span class="stx-badge ' + pair[0] + '">' + text + '</span>';
   };
 
   // ---- Toast 通知 ----

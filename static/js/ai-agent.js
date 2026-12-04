@@ -296,8 +296,8 @@
     if (args) args.textContent = agentJson(pending.args);
     if (reason) reason.textContent = pending.reason || "该操作可能影响生产环境，请确认后继续。";
     const el = document.getElementById("agentConfirmModal");
-    if (!el || typeof bootstrap === "undefined") return;
-    if (!AGENT.confirmModal) AGENT.confirmModal = new bootstrap.Modal(el);
+    if (!el || !window.STX) return;
+    if (!AGENT.confirmModal) AGENT.confirmModal = STX.modal(el);
     AGENT.confirmModal.show();
   }
 
@@ -360,7 +360,7 @@
   async function submitAgentConfirm(approved) {
     const pending = AGENT.pendingConfirm;
     AGENT.pendingConfirm = null;
-    if (AGENT.confirmModal) AGENT.confirmModal.hide();
+    if (AGENT.confirmModal) AGENT.confirmModal.close();
     if (!pending || !AGENT.currentId) return;
     setAgentSending(true);
     try {
@@ -514,7 +514,7 @@
     const box = document.getElementById("autoExecResult");
     if (!box) return;
     if (!items.length) { box.innerHTML = '<span class="text-muted small">无执行结果</span>'; return; }
-    box.innerHTML = '<table class="table table-sm table-hover mb-0"><thead class="table-light">' +
+    box.innerHTML = '<table class="stx-table stx-table--compact mb-0"><thead class="">' +
       "<tr><th>发现</th><th>动作</th><th>状态</th><th>回验</th><th>说明</th></tr></thead><tbody>" +
       items.map((x) => {
         const rc = x.recheck || {};
@@ -522,7 +522,7 @@
                         needs_confirm: "warning", verify_code_required: "warning",
                         rejected: "danger", no_session: "danger" }[x.status] || "secondary";
         return "<tr><td class='small'>" + aEsc(x.finding_id) + "</td><td class='small'>" +
-          aEsc(x.action || "-") + "</td><td><span class='badge bg-" + badge + "'>" +
+          aEsc(x.action || "-") + "</td><td><span class='stx-badge stx-badge--" + (badge === "secondary" ? "neutral" : badge) + "'>" +
           aEsc(x.status) + "</span></td><td class='small'>" + aEsc(rc.status || "-") +
           "</td><td class='small'>" + aEsc(x.message || rc.note || x.error || "-") +
           "</td></tr>";
@@ -538,17 +538,17 @@
     }
     const r = AUTO.run, s = r.summary || {};
     const chips = (r.agents || []).map((a) =>
-      '<span class="badge bg-' + (a.status === "ok" ? "success" : "secondary") +
+      '<span class="stx-badge stx-badge--' + (a.status ==="ok" ? "success" : "neutral") +
       '" title="' + aEsc(a.error || "诊断完成") + '">' + aEsc(a.agent) +
       (a.status === "ok" ? " ✓" : " 跳过") + "</span>").join("");
     const rows = (r.findings || []).map((f) => {
       const can = !!f.action;
       const act = can ? ("可处理：" + (f.auto_fixable ? "低危自动" : "需确认"))
                       : ("建议：" + (f.suggestion || "人工复核"));
-      return "<tr" + (can ? "" : " class='table-light'") + ">" +
+      return "<tr" + (can ? "" : " class='is-muted'") + ">" +
         "<td>" + (can ? "<input type='checkbox' class='aa-sel' value='" +
           aEsc(f.id) + "'>" : "") + "</td>" +
-        "<td><span class='badge bg-" + (AA_SEV[f.severity] || "secondary") + "'>" +
+        "<td><span class='stx-badge stx-badge--" + (AA_SEV[f.severity] === "secondary" ? "neutral" : (AA_SEV[f.severity] || "neutral")) + "'>" +
         aEsc(f.severity) + "</span></td>" +
         "<td><b>" + aEsc(f.title) + "</b><div class='text-muted small'>" +
         aEsc(f.detail) + "</div></td>" +
@@ -559,25 +559,25 @@
         "<div><b>诊断批次 " + aEsc(r.id) + "</b> <span class='text-muted small'>" +
         aEsc(r.created_at) + "</span></div>" +
         '<div class="d-flex gap-2">' +
-          '<span class="badge bg-secondary">发现 ' + (s.findings_total || 0) + "</span>" +
-          '<span class="badge bg-danger">高危 ' + (s.high || 0) + "</span>" +
-          '<span class="badge bg-warning text-dark">中危 ' + (s.medium || 0) + "</span>" +
-          '<span class="badge bg-info text-dark">可处理 ' + (s.auto_fixable || 0) + "</span>" +
+          '<span class="stx-badge stx-badge--outline">发现 ' + (s.findings_total || 0) + "</span>" +
+          '<span class="stx-badge stx-badge--outline">高危 ' + (s.high || 0) + "</span>" +
+          '<span class="stx-badge stx-badge--outline">中危 ' + (s.medium || 0) + "</span>" +
+          '<span class="stx-badge stx-badge--outline">可处理 ' + (s.auto_fixable || 0) + "</span>" +
         "</div></div>" +
       '<div class="aa-grid">' + chips + "</div>" +
       '<div class="aa-explain"><b>结论（' +
         aEsc(AA_SRC[r.explanation_source] || r.explanation_source) + "）：</b>\n" +
         aEsc(r.explanation) +
         (r.llm_note ? "\n" + aEsc(r.llm_note) : "") + "</div>" +
-      '<div class="table-responsive"><table class="table table-sm table-hover mb-2">' +
-        '<thead class="table-light"><tr><th style="width:32px"></th><th>级别</th>' +
+      '<div class="table-responsive"><table class="stx-table stx-table--compact mb-2">' +
+        '<thead class=""><tr><th style="width:32px"></th><th>级别</th>' +
         "<th>发现</th><th>处置</th></tr></thead><tbody>" +
         (rows || '<tr><td colspan="4" class="text-muted small">本轮未发现问题</td></tr>') +
         "</tbody></table></div>" +
       '<div class="d-flex gap-2 flex-wrap mb-2">' +
-        '<button class="btn btn-sm btn-outline-secondary" data-aa="dry">预演修复（无副作用）</button>' +
-        '<button class="btn btn-sm btn-outline-danger" data-aa="exec">确认执行修复</button>' +
-        '<button class="btn btn-sm btn-outline-info" data-aa="verify">回验（重新诊断对比）</button>' +
+        '<button class="stx-btn stx-btn--sm stx-btn--outline" data-aa="dry">预演修复（无副作用）</button>' +
+        '<button class="stx-btn stx-btn--sm stx-btn--danger-outline" data-aa="exec">确认执行修复</button>' +
+        '<button class="stx-btn stx-btn--sm stx-btn--outline" data-aa="verify">回验（重新诊断对比）</button>' +
         '<span class="text-muted small align-self-center">默认只预演；高危动作另需操作验证码。平台不自动删除备份、不自动切换主备。</span>' +
       "</div><div id='autoExecResult'></div>";
   }
@@ -637,12 +637,12 @@
       });
       const box = document.getElementById("autoExecResult");
       if (box) box.innerHTML = r.ok
-        ? '<div class="alert alert-secondary small mb-0">回验：已解决 <b>' +
+        ? '<div class="stx-alert small mb-0">回验：已解决 <b>' +
           (r.resolved || []).length + "</b> 项，仍存在 <b>" + (r.persist || []).length +
           "</b> 项，新增 <b>" + (r.new || []).length + "</b> 项。" +
           ((r.resolved || []).length ? "<br>已解决：" + aEsc((r.resolved || []).join(", ")) : "") +
           "</div>"
-        : '<div class="alert alert-warning small mb-0">' + aEsc(r.error) + "</div>";
+        : '<div class="stx-alert stx-alert--warning small mb-0">' + aEsc(r.error) + "</div>";
       autoStatus("回验完成");
     } catch (e) { autoStatus("回验失败：" + (e.message || e), true); }
     finally { AUTO.busy = false; }

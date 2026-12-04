@@ -4,14 +4,49 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>登录 - AIDBM · AI原生智能数据库灾备管理平台</title>
-  <link href="/static/css/bootstrap.min.css?v=2026112915" rel="stylesheet">
-  <link href="/static/vendor/bootstrap-icons/bootstrap-icons-inline.css?v=2026112915" rel="stylesheet">
+  <link href="/static/css/fonts.css?v=2026120401" rel="stylesheet">
+  <link href="/static/css/bootstrap.min.css?v=2026120461" rel="stylesheet">
+  <link href="/static/vendor/bootstrap-icons/bootstrap-icons-inline.css?v=2026120461" rel="stylesheet">
+  <!-- stx 组件库（源码进项目）：本页按需只引入 tokens/base/form/button/feedback 五个文件，
+       不引 table/modal/badge —— 规范见 Fronted_rule.md §3.1「按需引入」 -->
+  <link href="/static/vendor/stx/core/tokens.css?v=2026120461" rel="stylesheet">
+  <link href="/static/vendor/stx/core/base.css?v=2026120461" rel="stylesheet">
+  <link href="/static/vendor/stx/components/button.css?v=2026120461" rel="stylesheet">
+  <link href="/static/vendor/stx/components/form.css?v=2026120461" rel="stylesheet">
+  <link href="/static/vendor/stx/components/feedback.css?v=2026120461" rel="stylesheet">
   <style>
+    /* 登录页不引入 app.css，此处补齐站点语义变量兜底，
+       使 stx 令牌（var(--card-bg, …) 等）与页面原有引用都能取到值。 */
+    :root {
+      --primary: #0d9488;
+      --primary-hover: #0f766e;
+      --primary-bg: #f0fdfa;
+      --card-bg: #ffffff;
+      --page-bg: #f4f7fa;
+      --input-bg: #ffffff;
+      --text-primary: #0f172a;
+      --text-secondary: #475569;
+      --text-muted: #94a3b8;
+      --border-base: #e2e8f0;
+      --border-strong: #cbd5e1;
+      --success: #059669;
+      --success-light: #d1fae5;
+      --warning: #d97706;
+      --warning-light: #fef3c7;
+      --error: #dc2626;
+      --error-hover: #b91c1c;
+      --error-light: #fee2e2;
+      --radius-sm: 4px; --radius-md: 6px; --radius-lg: 8px; --radius-xl: 12px;
+      /* 与全站一致：随平台自带的 Noto Sans SC 子集（static/css/fonts.css） */
+      --font-family-base: "Noto Sans SC", "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
+      --font-family-code: ui-monospace, "JetBrains Mono", monospace;
+    }
     * { box-sizing: border-box; }
     html, body { height: 100%; margin: 0; }
     body {
-      font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
-      background: #f4f7fa;
+      font-family: var(--font-family-base);
+      background: var(--page-bg);
+      color: var(--text-primary);
       display: flex;
     }
     /* ===== 左侧品牌区 ===== */
@@ -22,10 +57,9 @@
       flex-direction: column;
       justify-content: center;
       padding: 64px 72px;
-      /* 2026-12-04 用户反馈：深底灰字看不清 → 改浅色面板 + 近黑文字，与全站统一 */
       color: var(--text-primary);
       background: linear-gradient(135deg, var(--card-bg) 0%, var(--primary-bg) 48%, var(--page-bg) 100%);
-      border-right: 1px solid var(--border-base, #e2e8f0);
+      border-right: 1px solid var(--border-base);
       overflow: hidden;
       min-height: 100vh;
     }
@@ -51,20 +85,14 @@
       -webkit-mask-image: linear-gradient(160deg, rgba(0,0,0,.8), transparent 70%);
     }
     .brand-inner { position: relative; z-index: 2; max-width: 520px; }
-    .brand-hero {
-      display: block; width: 230px; max-width: 55%; height: auto;
-      margin: 0 0 30px;
-      filter: drop-shadow(0 14px 32px rgba(13,148,136,.22));
-    }
     .brand-logo-row { display: flex; align-items: center; gap: 14px; margin-bottom: 10px; }
     .brand-logo {
       width: 52px; height: 52px; border-radius: 14px;
       background: linear-gradient(135deg, #0D9488, #14b8a6);
       display: flex; align-items: center; justify-content: center;
       box-shadow: 0 8px 24px rgba(13,148,136,.35);
-      font-size: 26px; color: var(--card-bg); overflow: hidden;
+      font-size: 26px; color: #fff; overflow: hidden;
     }
-    /* 自定义 Logo：按容器等比contain，避免拉伸变形（透明底图也不露色块） */
     .brand-logo-img { max-width: 100%; max-height: 100%; object-fit: contain; }
     .brand-name { font-size: 21px; font-weight: 600; letter-spacing: .5px; }
     .brand-name small { display: block; font-size: 11.5px; font-weight: 400; color: #64748b; letter-spacing: 1.2px; }
@@ -90,6 +118,7 @@
       display: flex; justify-content: space-between;
       font-size: 12px; color: #94a3b8;
     }
+
     /* ===== 右侧表单区 ===== */
     .form-pane {
       flex: 1;
@@ -98,89 +127,50 @@
       display: flex;
       align-items: center;
       justify-content: center;
-      padding: 48px;
+      padding: 48px 32px;
       position: relative;
     }
-    .login-box { width: 100%; max-width: 384px; }
-    .login-box h1 { font-size: 24px; font-weight: 700; color: #0f172a; margin: 0 0 6px; }
-    .login-box .sub { color: #64748b; font-size: 13.5px; margin-bottom: 30px; }
-    .field { margin-bottom: 18px; }
-    .field label {
-      display: block; font-size: 13px; font-weight: 600;
-      color: #334155; margin-bottom: 7px;
+    .login-box { width: 100%; max-width: 394px; }
+    .login-box h1 {
+      font-size: 26px; font-weight: 700; color: var(--text-primary);
+      margin: 0 0 6px; letter-spacing: -.3px;
     }
-    .input-wrap { position: relative; }
-    .input-wrap .bi {
-      position: absolute; left: 13px; top: 50%; transform: translateY(-50%);
-      color: #94a3b8; font-size: 15px; pointer-events: none;
+    .login-box .sub { color: var(--text-muted); font-size: 13.5px; margin: 0 0 24px; }
+
+    /* 表单卡片：浅灰底上浮起，聚焦视线；内边距与 stx 字段节奏对齐 */
+    .login-card {
+      background: var(--card-bg);
+      border: 1px solid var(--border-base);
+      border-radius: var(--radius-xl);
+      padding: 26px 24px 22px;
+      box-shadow: 0 14px 34px -14px rgba(15,23,42,.16), 0 1px 2px rgba(15,23,42,.04);
     }
-    .input-wrap input {
-      width: 100%; height: 46px;
-      border: 1.5px solid #dde6ee; border-radius: 10px;
-      padding: 0 42px 0 40px;
-      font-size: 14.5px; color: #0f172a;
-      background: var(--card-bg); outline: none;
-      transition: border-color .18s, box-shadow .18s;
+    .login-card .stx-error { animation: stx-shake .36s; }
+    @keyframes stx-shake {
+      0%, 100% { transform: translateX(0); }
+      25% { transform: translateX(-4px); }
+      75% { transform: translateX(4px); }
     }
-    .input-wrap input:focus {
-      border-color: #0D9488;
-      box-shadow: 0 0 0 3.5px rgba(13,148,136,.13);
-    }
-    .input-wrap input::placeholder { color: #94a3b8; }
-    .eye-btn {
-      position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
-      border: none; background: none; color: #94a3b8;
-      width: 34px; height: 34px; border-radius: 8px; cursor: pointer;
-      display: flex; align-items: center; justify-content: center; font-size: 15px;
-    }
-    .eye-btn:hover { background: #eef3f8; color: #0D9488; }
+
     .opts-row {
       display: flex; justify-content: space-between; align-items: center;
-      margin: -4px 0 22px; font-size: 13px;
+      margin: -2px 0 20px; font-size: 13px;
     }
-    .opts-row label { display: flex; align-items: center; gap: 7px; color: #334155; cursor: pointer; }
-    .opts-row input { accent-color: #0D9488; width: 15px; height: 15px; cursor: pointer; }
-    .opts-row a { color: #0D9488; text-decoration: none; font-weight: 500; }
-    .btn-login {
-      width: 100%; height: 47px; border: none; border-radius: 10px;
-      background: linear-gradient(135deg, #0D9488, #0f766e);
-      color: var(--card-bg); font-size: 15.5px; font-weight: 600; letter-spacing: 4px;
-      cursor: pointer; position: relative;
-      box-shadow: 0 6px 18px rgba(13,148,136,.32);
-      transition: transform .15s, box-shadow .15s, opacity .15s;
-    }
-    .btn-login:hover { transform: translateY(-1px); box-shadow: 0 9px 24px rgba(13,148,136,.4); }
-    .btn-login:active { transform: translateY(0); }
-    .btn-login:disabled { opacity: .65; cursor: wait; transform: none; }
-    .btn-login .spinner {
-      display: none; width: 17px; height: 17px; margin-right: 9px;
-      border: 2px solid rgba(255,255,255,.35); border-top-color: var(--card-bg);
-      border-radius: 50%; animation: spin .7s linear infinite;
-      vertical-align: -3px;
-    }
-    .btn-login.loading .spinner { display: inline-block; }
-    @keyframes spin { to { transform: rotate(360deg); } }
-    .alert-err {
-      display: flex; gap: 9px; align-items: flex-start;
-      background: #fdf0ef; border: 1px solid #f5c6c2; color: #b42318;
-      border-radius: 10px; padding: 11px 13px; font-size: 13px; line-height: 1.5;
-      margin-bottom: 20px;
-      animation: shake .4s;
-    }
-    .alert-err .bi { margin-top: 1px; }
-    @keyframes shake {
-      0%,100% { transform: translateX(0); }
-      25% { transform: translateX(-5px); } 75% { transform: translateX(5px); }
-    }
+    .opts-row a { color: var(--primary); text-decoration: none; font-weight: 500; }
+    .opts-row a:hover { text-decoration: underline; }
+    .btn-login-submit { letter-spacing: 4px; font-weight: 600; }
+
     .form-footer {
       position: absolute; bottom: 22px; left: 0; right: 0;
-      text-align: center; font-size: 12px; color: #94a3b8;
+      text-align: center; font-size: 12px; color: var(--text-muted);
     }
+
     /* ===== 响应式 ===== */
     @media (max-width: 900px) {
       .brand-pane { display: none; }
-      .form-pane { min-width: 0; width: 100%; background: var(--card-bg); }
+      .form-pane { min-width: 0; width: 100%; background: var(--card-bg); padding: 32px 20px; }
       body { background: var(--card-bg); }
+      .login-card { border: 0; box-shadow: none; padding: 0; }
     }
   </style>
 </head>
@@ -226,46 +216,56 @@
   <div class="form-pane">
     <div class="login-box">
       <h1>欢迎登录</h1>
-      <div class="sub">请输入账号密码进入管理控制台</div>
+      <p class="sub">请输入账号密码进入管理控制台</p>
 
-      {% if error %}
-      <div class="alert-err">
-        <i class="bi bi-exclamation-circle-fill"></i>
-        <div>登录失败：{{ error }}<br>请检查用户名与密码后重试。</div>
+      <div class="login-card">
+        {% if error %}
+        <div class="stx-alert stx-alert--danger stx-mb-4" role="alert">
+          <i class="bi bi-exclamation-circle-fill"></i>
+          <div class="stx-alert-body">
+            <b>登录失败：{{ error }}</b>
+            <p>请检查用户名与密码后重试。</p>
+          </div>
+        </div>
+        {% endif %}
+
+        <form method="post" action="/login" id="loginForm" novalidate>
+          <div class="stx-field">
+            <label class="stx-label" for="username">用户名</label>
+            <div class="stx-input-wrap">
+              <div class="stx-input-wrap-inner">
+                <i class="bi bi-person stx-input-icon"></i>
+                <input id="username" name="username" class="stx-input stx-input--lg" placeholder="请输入用户名" required autofocus autocomplete="username">
+              </div>
+            </div>
+          </div>
+
+          <div class="stx-field">
+            <label class="stx-label" for="password">密码</label>
+            <div class="stx-input-wrap">
+              <div class="stx-input-wrap-inner">
+                <i class="bi bi-shield-lock stx-input-icon"></i>
+                <input id="password" name="password" type="password" class="stx-input stx-input--lg stx-input--icon-right" placeholder="请输入密码" required autocomplete="current-password">
+                <button type="button" class="stx-input-affix" id="togglePwd" tabindex="-1" title="显示/隐藏密码" aria-label="显示或隐藏密码">
+                  <i class="bi bi-eye" id="eyeIcon"></i>
+                </button>
+              </div>
+            </div>
+          </div>
+
+          <div class="opts-row">
+            <label class="stx-check"><input type="checkbox" name="remember" value="1"> 记住用户名</label>
+            <a href="#" onclick="return false;" title="请联系管理员重置密码">忘记密码？</a>
+          </div>
+
+          <button class="stx-btn stx-btn--lg stx-btn--block btn-login-submit" type="submit" id="btnLogin">登录</button>
+        </form>
       </div>
-      {% endif %}
-
-      <form method="post" action="/login" id="loginForm">
-        <div class="field">
-          <label for="username">用户名</label>
-          <div class="input-wrap">
-            <i class="bi bi-person"></i>
-            <input id="username" name="username" placeholder="请输入用户名" required autofocus autocomplete="username">
-          </div>
-        </div>
-        <div class="field">
-          <label for="password">密码</label>
-          <div class="input-wrap">
-            <i class="bi bi-shield-lock"></i>
-            <input id="password" name="password" type="password" placeholder="请输入密码" required autocomplete="current-password">
-            <button type="button" class="eye-btn" id="togglePwd" tabindex="-1" title="显示/隐藏密码">
-              <i class="bi bi-eye" id="eyeIcon"></i>
-            </button>
-          </div>
-        </div>
-        <div class="opts-row">
-          <label><input type="checkbox" name="remember" value="1"> 记住用户名</label>
-          <a href="#" onclick="return false;" title="请联系管理员重置密码">忘记密码？</a>
-        </div>
-        <button class="btn-login" type="submit" id="btnLogin">
-          <span class="spinner"></span><span class="txt">登录</span>
-        </button>
-      </form>
-
     </div>
     <div class="form-footer">v{{ platform_version }} · AIDBM · AI原生智能数据库灾备管理平台 © 2026</div>
   </div>
 
+  <script src="/static/vendor/stx/stx.js?v=2026120461"></script>
   <script>
     // 密码显示切换
     var pwd = document.getElementById("password");
@@ -280,15 +280,20 @@
       var saved = localStorage.getItem("login_username");
       if (saved && !u.value) u.value = saved;
     } catch (e) {}
-    // 提交：加载态 + 记住用户名
-    document.getElementById("loginForm").addEventListener("submit", function () {
+    // 提交：加载态（防重复提交）+ 记住用户名 + 必填前端校验
+    document.getElementById("loginForm").addEventListener("submit", function (ev) {
+      var ok = true;
+      STX.clearError(u);
+      STX.clearError(pwd);
+      if (!u.value.trim()) { STX.setError(u, "请输入用户名"); ok = false; }
+      if (!pwd.value) { STX.setError(pwd, "请输入密码"); ok = false; }
+      if (!ok) { ev.preventDefault(); (u.value.trim() ? pwd : u).focus(); return; }
+
       try {
         if (this.remember.checked) localStorage.setItem("login_username", u.value);
         else localStorage.removeItem("login_username");
       } catch (e) {}
-      var b = document.getElementById("btnLogin");
-      b.classList.add("loading"); b.disabled = true;
-      b.querySelector(".txt").textContent = "登录中...";
+      STX.setLoading(document.getElementById("btnLogin"), true);
     });
     // 错误时聚焦用户名
     {% if error %}setTimeout(function(){ u.focus(); u.select(); }, 300);{% endif %}

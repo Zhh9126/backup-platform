@@ -5,15 +5,15 @@
     <div class="page-title">文件迁移</div>
     <div class="page-sub">主机之间搬数据（旧 NAS → 新 NAS / 源端对拷）：源目录打包直送目标，落盘后逐文件校验一致性；无 SSH 的主机可走 Agent 通道</div>
   </div>
-  <button class="btn btn-primary" id="newFmJobBtn"><i class="bi bi-plus-lg"></i> 新建迁移</button>
-  <button class="btn btn-outline-secondary btn-sm" onclick="loadFmJobs()" title="刷新"><i class="bi bi-arrow-clockwise"></i> 刷新</button>
-  <a class="btn btn-outline-primary btn-sm" href="/migration" title="数据库迁移：库表结构 + 全量数据 + 校验"><i class="bi bi-arrow-repeat"></i> 数据库迁移</a>
+  <button class="stx-btn" id="newFmJobBtn"><i class="bi bi-plus-lg"></i> 新建迁移</button>
+  <button class="stx-btn stx-btn--outline stx-btn--sm" onclick="loadFmJobs()" title="刷新"><i class="bi bi-arrow-clockwise"></i> 刷新</button>
+  <a class="stx-btn stx-btn--outline stx-btn--sm" href="/migration" title="数据库迁移：库表结构 + 全量数据 + 校验"><i class="bi bi-arrow-repeat"></i> 数据库迁移</a>
 </div>
 
 <div class="page-card" id="fmJobsCard">
   <div class="card-section-title"><i class="bi bi-folder-symlink"></i> 迁移作业</div>
   <div class="table-responsive" style="flex:1">
-    <table class="table table-hover align-middle mb-0">
+    <table class="stx-table align-middle mb-0">
       <thead><tr>
         <th>#</th><th>名称</th><th>源</th><th>目标</th><th>模式</th><th>校验</th>
         <th>状态</th><th>最近运行</th><th class="text-end">操作</th>
@@ -29,7 +29,7 @@
     <span class="text-muted small">每次迁移都留记录：传输文件数 / 字节 / 校验结果 / 明细日志</span>
   </div>
   <div class="table-responsive" style="flex:1">
-    <table class="table table-hover align-middle mb-0">
+    <table class="stx-table align-middle mb-0">
       <thead><tr>
         <th>#</th><th>开始时间</th><th>作业</th><th>状态</th><th>文件数</th>
         <th>数据量</th><th>校验</th><th>耗时</th><th class="text-end">操作</th>
@@ -40,31 +40,31 @@
 </div>
 
 <!-- 新建/编辑迁移作业 -->
-<div class="modal fade" id="fmJobModal" tabindex="-1">
-  <div class="modal-dialog modal-lg modal-dialog-scrollable">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h5 class="modal-title" id="fmJobModalTitle">新建文件迁移</h5>
-        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+<dialog class="stx-modal stx-modal--lg" id="fmJobModal">
+  
+    
+      <div class="stx-modal-head">
+        <h5 class="stx-modal-title" id="fmJobModalTitle">新建文件迁移</h5>
+        <button type="button" class="stx-modal-x" data-close aria-label="关闭"><i class="bi bi-x-lg"></i></button>
       </div>
-      <div class="modal-body">
+      <div class="stx-modal-body">
         <form id="fmJobForm" onsubmit="return false">
           <input type="hidden" id="fm_id">
           <div class="row g-3">
             <div class="col-md-6">
-              <label class="form-label">作业名称 *</label>
-              <input class="form-control" id="fm_name" placeholder="如：旧 NAS 附件目录 → 新 NAS">
+              <label class="stx-label">作业名称 *</label>
+              <input class="stx-input" id="fm_name" placeholder="如：旧 NAS 附件目录 → 新 NAS">
             </div>
             <div class="col-md-3">
-              <label class="form-label">迁移模式</label>
-              <select class="form-select" id="fm_mode">
+              <label class="stx-label">迁移模式</label>
+              <select class="stx-select" id="fm_mode">
                 <option value="full">覆盖（以源为准）</option>
                 <option value="overlay">合并（保留目标多余文件）</option>
               </select>
             </div>
             <div class="col-md-3">
-              <label class="form-label">一致性校验</label>
-              <select class="form-select" id="fm_verify">
+              <label class="stx-label">一致性校验</label>
+              <select class="stx-select" id="fm_verify">
                 <option value="sha256">逐文件 SHA256（推荐）</option>
                 <option value="size">仅比对文件大小</option>
                 <option value="none">不校验</option>
@@ -72,51 +72,45 @@
             </div>
 
             <div class="col-md-6">
-              <label class="form-label">源主机</label>
-              <select class="form-select" id="fm_src_ref"></select>
+              <label class="stx-label">源主机</label>
+              <select class="stx-select" id="fm_src_ref"></select>
             </div>
             <div class="col-md-6">
-              <label class="form-label">源目录（一个，绝对路径）*</label>
-              <input class="form-control" id="fm_src_path" placeholder="/volume1/attachment">
-            </div>
-
-            <div class="col-md-6">
-              <label class="form-label">目标主机</label>
-              <select class="form-select" id="fm_dst_ref"></select>
-            </div>
-            <div class="col-md-6">
-              <label class="form-label">目标目录（绝对路径）*</label>
-              <input class="form-control" id="fm_dst_path" placeholder="/volume2/attachment_migrated">
+              <label class="stx-label">源目录（一个，绝对路径）*</label>
+              <input class="stx-input" id="fm_src_path" placeholder="/volume1/attachment">
             </div>
 
             <div class="col-md-6">
-              <label class="form-label">排除规则（每行一个，支持通配符）</label>
-              <textarea class="form-control" id="fm_excludes" rows="2" placeholder="*.tmp&#10;*.log"></textarea>
+              <label class="stx-label">目标主机</label>
+              <select class="stx-select" id="fm_dst_ref"></select>
             </div>
             <div class="col-md-6">
-              <label class="form-label">选项</label>
-              <div class="form-check form-switch mt-2">
-                <input class="form-check-input" type="checkbox" id="fm_skip_unchanged" checked>
-                <label class="form-check-label" for="fm_skip_unchanged">跳过目标侧已一致的文件（增量传输）</label>
-              </div>
-              <div class="form-check form-switch">
-                <input class="form-check-input" type="checkbox" id="fm_enabled" checked>
-                <label class="form-check-label" for="fm_enabled">启用（可手动执行）</label>
-              </div>
+              <label class="stx-label">目标目录（绝对路径）*</label>
+              <input class="stx-input" id="fm_dst_path" placeholder="/volume2/attachment_migrated">
+            </div>
+
+            <div class="col-md-6">
+              <label class="stx-label">排除规则（每行一个，支持通配符）</label>
+              <textarea class="stx-textarea" id="fm_excludes" rows="2" placeholder="*.tmp&#10;*.log"></textarea>
+            </div>
+            <div class="col-md-6">
+              <label class="stx-label">选项</label>
+              <label class="stx-check mt-2" for="fm_skip_unchanged"><input class="stx-switch" type="checkbox" id="fm_skip_unchanged" checked>跳过目标侧已一致的文件（增量传输）</label>
+              <label class="stx-check" for="fm_enabled"><input class="stx-switch" type="checkbox" id="fm_enabled" checked>启用（可手动执行）</label>
             </div>
             <div class="col-12">
-              <label class="form-label">备注</label>
-              <input class="form-control" id="fm_note" placeholder="迁移原因 / 时间窗口 / 停机说明">
-              <div class="form-text">迁移经平台中转（源 → 平台暂存 → 目标），暂存文件用完即删；大目录请确认平台磁盘余量。</div>
+              <label class="stx-label">备注</label>
+              <input class="stx-input" id="fm_note" placeholder="迁移原因 / 时间窗口 / 停机说明">
+              <div class="stx-hint">迁移经平台中转（源 → 平台暂存 → 目标），暂存文件用完即删；大目录请确认平台磁盘余量。</div>
             </div>
           </div>
         </form>
       </div>
-      <div class="modal-footer">
-        <button class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
-        <button class="btn btn-primary" id="fmJobSaveBtn">保存</button>
-      </div>
-    </div>
-  </div>
-</div>
+      <footer class="stx-modal-foot">
+        <button class="stx-btn stx-btn--outline" data-close>取消</button>
+        <button class="stx-btn" id="fmJobSaveBtn">保存</button>
+      </footer>
+    
+  
+</dialog>
 {% endblock %}

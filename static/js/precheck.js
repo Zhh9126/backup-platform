@@ -10,11 +10,11 @@
   const esc = (s) => window.BKP.esc(s);
 
   const LEVEL_BADGE = {
-    pass:   '<span class="badge bg-success">通过</span>',
-    warn:   '<span class="badge bg-warning text-dark">警告</span>',
-    fail:   '<span class="badge bg-danger">阻断</span>',
-    skip:   '<span class="badge bg-secondary">跳过</span>',
-    unknown:'<span class="badge bg-secondary">未知</span>',
+    pass:   '<span class="stx-badge stx-badge--success-outline">通过</span>',
+    warn:   '<span class="stx-badge stx-badge--outline">警告</span>',
+    fail:   '<span class="stx-badge stx-badge--outline">阻断</span>',
+    skip:   '<span class="stx-badge stx-badge--outline">跳过</span>',
+    unknown:'<span class="stx-badge stx-badge--outline">未知</span>',
   };
   const ITEM_NAMES = {
     task_config: "任务配置",
@@ -38,46 +38,46 @@
   };
 
   const HEAD_BADGE = {
-    pass:   '<span class="badge bg-success fs-6">可以执行</span>',
-    warn:   '<span class="badge bg-warning text-dark fs-6">有风险，可尝试执行</span>',
-    fail:   '<span class="badge bg-danger fs-6">存在阻断项，请先修复</span>',
-    unknown:'<span class="badge bg-secondary fs-6">无法判定</span>',
+    pass:   '<span class="stx-badge stx-badge--success-outline fs-6">可以执行</span>',
+    warn:   '<span class="stx-badge stx-badge--outline fs-6">有风险，可尝试执行</span>',
+    fail:   '<span class="stx-badge stx-badge--outline fs-6">存在阻断项，请先修复</span>',
+    unknown:'<span class="stx-badge stx-badge--outline fs-6">无法判定</span>',
   };
 
   function ensureModal() {
     let el = document.getElementById("precheckModal");
     if (!el) {
       document.body.insertAdjacentHTML("beforeend", `
-        <div class="modal fade" id="precheckModal" tabindex="-1">
-          <div class="modal-dialog modal-lg">
-            <div class="modal-content">
-              <div class="modal-header py-2">
-                <h6 class="modal-title" id="precheckTitle">预检</h6>
-                <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        <dialog class="stx-modal stx-modal--lg" id="precheckModal">
+          
+            
+              <div class="stx-modal-head">
+                <h6 class="stx-modal-title" id="precheckTitle">预检</h6>
+                <button type="button" class="stx-modal-x" data-close aria-label="关闭"><i class="bi bi-x-lg"></i></button>
               </div>
-              <div class="modal-body" id="precheckBody">
+              <div class="stx-modal-body" id="precheckBody">
                 <div class="text-center py-4"><div class="spinner-border text-primary"></div>
                 <div class="text-muted mt-2">正在准备…</div></div>
               </div>
-              <div class="modal-footer py-1">
-                <button type="button" class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">关闭</button>
-                <button type="button" class="btn btn-sm btn-primary d-none" id="precheckGo">去执行</button>
-              </div>
-            </div>
-          </div>
-        </div>`);
+              <footer class="stx-modal-foot">
+                <button type="button" class="stx-btn stx-btn--sm stx-btn--outline" data-close>关闭</button>
+                <button type="button" class="stx-btn stx-btn--sm d-none" id="precheckGo">去执行</button>
+              </footer>
+            
+          
+        </dialog>`);
     }
     // getOrCreateInstance：同一元素复用单例。反复 new Modal 会在 BS5 里产生
     // 多实例互踩（show/hide 竞态 → 背景遮罩残留 → 后续点击被透明遮罩吃掉，
     // 用户感知就是"点了没反应，多点几次才行"）。
-    return bootstrap.Modal.getOrCreateInstance(el);
+    return STX.modal(el);
   }
 
   /** 把弹窗渲染成"探测中"状态（任何显示路径都先走这里，绝不出现空壳）。 */
   function renderPending(titleText) {
     const t = document.getElementById("precheckTitle");
     const b = document.getElementById("precheckBody");
-    if (t) t.innerHTML = titleText + ' <span class="badge bg-secondary">检测中…</span>';
+    if (t) t.innerHTML = titleText + ' <span class="stx-badge stx-badge--outline">检测中…</span>';
     if (b) b.innerHTML =
       '<div class="text-center py-4"><div class="spinner-border text-primary"></div>' +
       '<div class="text-muted mt-2">正在探测：任务配置 / SSH 通道 / 源库连通 / 备份工具 / 存储空间' +
@@ -134,7 +134,7 @@
         ${head}
         <span class="text-muted small">预检=探测非演练：不落盘产物、不写目标库；通过代表当前配置的已知前置条件均满足。</span>
       </div>
-      <table class="table table-sm small mb-0">
+      <table class="stx-table stx-table--compact small mb-0">
         <thead><tr><th style="width:130px">检测项</th><th style="width:70px">结果</th><th>说明</th></tr></thead>
         <tbody>${rows}</tbody>
       </table>`;
@@ -164,8 +164,8 @@
         : (e.message || String(e));
       const t = document.getElementById("precheckTitle");
       const b = document.getElementById("precheckBody");
-      if (t) t.innerHTML = `备份预检 <span class="badge bg-danger">失败</span>`;
-      if (b) b.innerHTML = '<div class="alert alert-danger mb-0">预检失败: ' + esc(msg) + "</div>";
+      if (t) t.innerHTML = `备份预检 <span class="stx-badge stx-badge--outline">失败</span>`;
+      if (b) b.innerHTML = '<div class="stx-alert stx-alert--danger mb-0">预检失败: ' + esc(msg) + "</div>";
       showToast("预检失败: " + msg, "danger", 6000);
       return;
     }
@@ -181,7 +181,7 @@
         go.classList.toggle("d-none", !res.ok);
         go.textContent = "立即备份";
         go.onclick = () => {
-          modal.hide();
+          modal.close();
           if (typeof window.runTask === "function") window.runTask(taskId);
           else if (typeof window.runBackupNow === "function") window.runBackupNow(taskId);
         };
@@ -190,7 +190,7 @@
     } catch (renderErr) {
       console.error("[precheck] 渲染异常:", renderErr, "原始响应:", res);
       const b = document.getElementById("precheckBody");
-      if (b) b.innerHTML = '<div class="alert alert-warning mb-0 small">结果渲染异常，原始数据：</div>' +
+      if (b) b.innerHTML = '<div class="stx-alert stx-alert--warning mb-0 small">结果渲染异常，原始数据：</div>' +
         '<pre class="small mb-0" style="max-height:300px;overflow:auto">' + esc(JSON.stringify(res, null, 2)) + "</pre>";
     }
   }
@@ -216,8 +216,8 @@
       const msg = (e && e.name === "AbortError") ? "恢复预检探测超时（90 秒）" : (e.message || String(e));
       const t = document.getElementById("precheckTitle");
       const b = document.getElementById("precheckBody");
-      if (t) t.innerHTML = `恢复预检 <span class="badge bg-danger">失败</span>`;
-      if (b) b.innerHTML = '<div class="alert alert-danger mb-0">恢复预检失败: ' + esc(msg) + "</div>";
+      if (t) t.innerHTML = `恢复预检 <span class="stx-badge stx-badge--outline">失败</span>`;
+      if (b) b.innerHTML = '<div class="stx-alert stx-alert--danger mb-0">恢复预检失败: ' + esc(msg) + "</div>";
       showToast("恢复预检失败: " + msg, "danger", 6000);
       return;
     }
@@ -229,7 +229,7 @@
     go.classList.toggle("d-none", !res.ok);
     go.textContent = "去恢复";
     go.onclick = () => {
-      modal.hide();
+      modal.close();
       // 恢复入口是独立页面（/restore），此前这里调用从未定义的
       // window.openRestoreModal，点击「去恢复」后毫无反应（静默失效）。
       window.location.href = "/restore?record_id=" + encodeURIComponent(recordId);

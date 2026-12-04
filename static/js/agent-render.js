@@ -162,7 +162,7 @@
   }
 
   function renderTable(head, body) {
-    let h = '<div class="ag-table-wrap"><table class="table table-sm ag-table"><thead><tr>';
+    let h = '<div class="ag-table-wrap"><table class="stx-table stx-table--compact ag-table"><thead><tr>';
     head.forEach((c) => { h += "<th>" + inline(c) + "</th>"; });
     h += "</tr></thead><tbody>";
     body.forEach((row) => {

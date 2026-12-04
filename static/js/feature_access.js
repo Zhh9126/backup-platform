@@ -47,11 +47,11 @@
         groups[g].map(function (f) {
           var prot = !!f.protected;
           var on = prot || selected.indexOf(f.id) >= 0;
-          return '<label class="form-check form-check-inline small me-2"' +
+          return '<label class="stx-check small me-2"' +
             (prot ? ' title="系统必需功能项，不可停用"' : '') + '>' +
-            '<input class="form-check-input" type="checkbox" data-fid="' + esc(f.id) + '"' +
+            '<input class="stx-checkbox" type="checkbox" data-fid="' + esc(f.id) + '"' +
             (on ? " checked" : "") + (prot ? " disabled" : "") + '> ' +
-            esc(f.name) + (prot ? ' <span class="badge bg-secondary">必需</span>' : '') +
+            esc(f.name) + (prot ? ' <span class="stx-badge stx-badge--outline">必需</span>' : '') +
             '</label>';
         }).join("") + '</div></div>';
     }).join("");
@@ -61,33 +61,33 @@
     var box = el("faMsg");
     if (!box) return;
     box.textContent = text;
-    box.className = "alert " + (ok ? "alert-success" : "alert-danger");
+    box.className = "stx-alert " + (ok ? "stx-alert--success" : "stx-alert--danger");
   }
 
   function renderShell() {
     root.innerHTML =
       '<p class="form-text-hint mb-3">勾选本次部署需要的功能项；停用后菜单、页面与 API 同时不可访问。' +
       '再按角色或单个用户分配可用功能项，实现权限分离。未保存任何配置时全部启用，不影响存量部署。</p>' +
-      '<div id="faMsg" class="alert d-none"></div>' +
+      '<div id="faMsg" class="stx-alert d-none"></div>' +
       '<div class="row g-3"><div class="col-lg-7">' +
         '<div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">' +
           '<h6 class="mb-0">平台功能项（按需启用）</h6><div>' +
-          '<button type="button" class="btn btn-sm btn-outline-secondary" id="faAll">全选</button> ' +
-          '<button type="button" class="btn btn-sm btn-outline-secondary" id="faMin">仅保留系统项</button>' +
+          '<button type="button" class="stx-btn stx-btn--sm stx-btn--outline" id="faAll">全选</button> ' +
+          '<button type="button" class="stx-btn stx-btn--sm stx-btn--outline" id="faMin">仅保留系统项</button>' +
           '</div></div>' +
         '<div id="faPlatform" class="border rounded p-3" style="max-height:320px;overflow:auto"></div>' +
       '</div><div class="col-lg-5">' +
         '<h6>按角色分配</h6>' +
-        '<select class="form-select form-select-sm mb-2" id="faRole"></select>' +
+        '<select class="stx-select stx-select--sm mb-2" id="faRole"></select>' +
         '<div id="faRoleBox" class="border rounded p-3 mb-3" style="max-height:210px;overflow:auto"></div>' +
         '<h6>按用户覆盖（可选）</h6>' +
-        '<select class="form-select form-select-sm mb-2" id="faUser"></select>' +
+        '<select class="stx-select stx-select--sm mb-2" id="faUser"></select>' +
         '<div id="faUserBox" class="border rounded p-3 mb-2" style="max-height:180px;overflow:auto"></div>' +
-        '<button type="button" class="btn btn-sm btn-outline-secondary" id="faClearUser">清除该用户覆盖（跟随角色）</button>' +
+        '<button type="button" class="stx-btn stx-btn--sm stx-btn--outline" id="faClearUser">清除该用户覆盖（跟随角色）</button>' +
       '</div></div>' +
       '<div class="mt-3 d-flex gap-2 align-items-center flex-wrap">' +
-        '<button type="button" class="btn btn-primary btn-sm" id="faSave">保存功能与权限配置</button> ' +
-        '<button type="button" class="btn btn-outline-secondary btn-sm" id="faReset">恢复全部启用</button> ' +
+        '<button type="button" class="stx-btn stx-btn--sm" id="faSave">保存功能与权限配置</button> ' +
+        '<button type="button" class="stx-btn stx-btn--outline stx-btn--sm" id="faReset">恢复全部启用</button> ' +
         '<span class="text-muted small" id="faSummary"></span></div>';
   }
 
@@ -183,7 +183,7 @@
     lastUser = el("faUser").value;
     bind();
   }).catch(function (e) {
-    root.innerHTML = '<div class="alert alert-danger">加载功能项配置失败：' +
+    root.innerHTML = '<div class="stx-alert stx-alert--danger">加载功能项配置失败：' +
       esc((e && e.message) || e) + '</div>';
   });
 })();

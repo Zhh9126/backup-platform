@@ -10,49 +10,49 @@
     </div>
   </div>
   <div>
-    <a class="btn btn-outline-secondary btn-sm" id="rawSpec" href="{{ spec_url }}">
+    <a class="stx-btn stx-btn--outline stx-btn--sm" id="rawSpec" href="{{ spec_url }}">
       <i class="bi bi-filetype-json"></i> OpenAPI JSON
     </a>
-    <button class="btn btn-outline-primary btn-sm" onclick="loadSpec()">
+    <button class="stx-btn stx-btn--outline stx-btn--sm" onclick="loadSpec()">
       <i class="bi bi-arrow-clockwise"></i> 刷新
     </button>
   </div>
 </div>
 
 <div class="row g-3 mb-3">
-  <div class="col-md-3"><div class="card p-3"><div class="text-muted small">接口路径</div>
+  <div class="col-md-3"><div class="stx-card p-3"><div class="text-muted small">接口路径</div>
     <div class="fs-4" id="statPaths">-</div></div></div>
-  <div class="col-md-3"><div class="card p-3"><div class="text-muted small">接口操作（方法×路径）</div>
+  <div class="col-md-3"><div class="stx-card p-3"><div class="text-muted small">接口操作（方法×路径）</div>
     <div class="fs-4" id="statOps">-</div></div></div>
-  <div class="col-md-3"><div class="card p-3"><div class="text-muted small">资源分组</div>
+  <div class="col-md-3"><div class="stx-card p-3"><div class="text-muted small">资源分组</div>
     <div class="fs-4" id="statTags">-</div></div></div>
-  <div class="col-md-3"><div class="card p-3"><div class="text-muted small">业务错误码</div>
+  <div class="col-md-3"><div class="stx-card p-3"><div class="text-muted small">业务错误码</div>
     <div class="fs-4" id="statCodes">-</div></div></div>
 </div>
 
-<div class="card p-3 mb-3">
+<div class="stx-card p-3 mb-3">
   <div class="row g-2 align-items-center">
     <div class="col-md-5">
-      <input type="text" class="form-control form-control-sm" id="apiSearch"
+      <input type="text" class="stx-input stx-input--sm" id="apiSearch"
              placeholder="搜索路径 / 摘要（如 records、备份、sync）">
     </div>
     <div class="col-md-7 text-end">
-      <span class="badge text-bg-light" id="hitInfo">-</span>
+      <span class="stx-badge stx-badge--outline" id="hitInfo">-</span>
     </div>
   </div>
 </div>
 
-<div id="conventions" class="card p-3 mb-3 d-none">
+<div id="conventions" class="stx-card p-3 mb-3 d-none">
   <div class="fw-semibold mb-2"><i class="bi bi-rulers"></i> 契约约定</div>
   <div class="small" id="convBody"></div>
 </div>
 
 <div id="apiList"></div>
 
-<div class="card p-3 mt-3">
+<div class="stx-card p-3 mt-3">
   <div class="fw-semibold mb-2"><i class="bi bi-exclamation-octagon"></i> 业务错误码表</div>
   <div class="table-responsive" style="max-height:340px;overflow:auto">
-    <table class="table table-sm align-middle mb-0">
+    <table class="stx-table stx-table--compact align-middle mb-0">
       <thead><tr><th>错误码</th><th>名称</th><th>HTTP</th><th>默认原因</th></tr></thead>
       <tbody id="codeBody"></tbody>
     </table>
@@ -79,7 +79,7 @@ async function loadSpec(){
     if(!r.ok) throw new Error('HTTP ' + r.status);
     SPEC = await r.json();
   } catch(e) {
-    list.innerHTML = '<div class="alert alert-danger">规范加载失败：' + esc(e.message) + '</div>';
+    list.innerHTML = '<div class="stx-alert stx-alert--danger">规范加载失败：' + esc(e.message) + '</div>';
     return;
   }
   renderStats(); renderConventions(); renderList(''); renderCodes();
@@ -131,12 +131,12 @@ function renderList(kw){
   const tagNames = Object.keys(groups).sort();
   const html = tagNames.map(t => {
     const items = groups[t].map(it => opCard(it.p, it.m, it.op)).join('');
-    return '<div class="card p-3 mb-3"><div class="fw-semibold mb-2">' +
+    return '<div class="stx-card p-3 mb-3"><div class="fw-semibold mb-2">' +
       '<i class="bi bi-folder2"></i> ' + esc(t) + ' <span class="text-muted small">(' +
       groups[t].length + ')</span></div>' + items + '</div>';
   }).join('');
   document.getElementById('apiList').innerHTML =
-    html || '<div class="card p-3 text-muted">无匹配接口</div>';
+    html || '<div class="stx-card p-3 text-muted">无匹配接口</div>';
   document.getElementById('hitInfo').textContent = '命中 ' + hits + ' 个操作 / 共 ' +
     Object.keys(SPEC.paths || {}).length + ' 个路径';
 }
@@ -149,13 +149,13 @@ function opCard(path, method, op){
     (pa.description ? ' · ' + esc(pa.description) : '') + '</td></tr>').join('');
   return '<div class="border rounded p-2 mb-2">' +
     '<div class="d-flex align-items-center gap-2 mb-1">' +
-      '<span class="badge ' + (METHOD_CLASS[method] || 'text-bg-secondary') + '">' +
+      '<span class="stx-badge ' + (METHOD_CLASS[method] || 'text-bg-secondary') + '">' +
         esc(method.toUpperCase()) + '</span>' +
       '<code>' + esc(path) + '</code>' +
-      (op.requestBody ? '<span class="badge text-bg-light">JSON body</span>' : '') +
+      (op.requestBody ? '<span class="stx-badge stx-badge--outline">JSON body</span>' : '') +
     '</div>' +
     '<div class="small mb-1">' + esc(op.summary || '') + '</div>' +
-    (pRows ? '<div class="table-responsive"><table class="table table-sm mb-0">' +
+    (pRows ? '<div class="table-responsive"><table class="stx-table stx-table--compact mb-0">' +
       '<thead><tr><th>参数</th><th>位置</th><th>必填</th><th>说明</th></tr></thead><tbody>' +
       pRows + '</tbody></table></div>' : '') +
     '</div>';

@@ -11,7 +11,7 @@
   </div>
 </div>
 
-<div class="alert alert-danger small" role="alert">
+<div class="stx-alert stx-alert--danger small" role="alert">
   <div class="fw-bold mb-2"><i class="bi bi-exclamation-triangle-fill me-1"></i>这是「特殊恢复」，不属于常规恢复链路</div>
   <div class="row g-2">
     <div class="col-md-6">
@@ -34,49 +34,49 @@
   </div>
 </div>
 
-<div class="card mb-3">
-  <div class="card-header"><b><i class="bi bi-1-circle me-1"></i>选择扫描来源</b></div>
-  <div class="card-body">
+<div class="stx-card mb-3">
+  <div class="stx-card-head"><b><i class="bi bi-1-circle me-1"></i>选择扫描来源</b></div>
+  <div class="stx-card-body">
     <div class="row g-3">
       <div class="col-md-4">
-        <label class="form-label">复用备份任务凭据</label>
-        <select class="form-select form-select-sm" id="sf_task">
+        <label class="stx-label">复用备份任务凭据</label>
+        <select class="stx-select stx-select--sm" id="sf_task">
           <option value="">不使用任务（下方直填主机）</option>
         </select>
-        <div class="form-text">选中后 SSH 凭据复用该任务；「实例清单」也基于所选任务。</div>
+        <div class="stx-hint">选中后 SSH 凭据复用该任务；「实例清单」也基于所选任务。</div>
       </div>
       <div class="col-md-3">
-        <label class="form-label">主机 IP</label>
-        <input class="form-control form-control-sm" id="sf_host" placeholder="不选任务时必填">
+        <label class="stx-label">主机 IP</label>
+        <input class="stx-input stx-input--sm" id="sf_host" placeholder="不选任务时必填">
       </div>
       <div class="col-md-1">
-        <label class="form-label">SSH 端口</label>
-        <input class="form-control form-control-sm" id="sf_port" value="22">
+        <label class="stx-label">SSH 端口</label>
+        <input class="stx-input stx-input--sm" id="sf_port" value="22">
       </div>
       <div class="col-md-2">
-        <label class="form-label">SSH 用户</label>
-        <input class="form-control form-control-sm" id="sf_user" value="root">
+        <label class="stx-label">SSH 用户</label>
+        <input class="stx-input stx-input--sm" id="sf_user" value="root">
       </div>
       <div class="col-md-2">
-        <label class="form-label">SSH 密码</label>
-        <input class="form-control form-control-sm" type="password" id="sf_pw" placeholder="仅本次请求使用">
+        <label class="stx-label">SSH 密码</label>
+        <input class="stx-input stx-input--sm" type="password" id="sf_pw" placeholder="仅本次请求使用">
       </div>
     </div>
     <div class="row g-3 mt-1 align-items-end">
       <div class="col-md-7">
-        <label class="form-label">扫描根目录（逗号或换行分隔，须为绝对路径）</label>
-        <textarea class="form-control form-control-sm" id="sf_roots" rows="2">/u01, /opt/oracle, /oradata, /data, /var/lib/mysql, /var/lib/postgresql, /opt/Kingbase, /dm/data, /var/opt/mssql, /var/lib/redis, /var/lib/mongo</textarea>
-        <div class="form-text">最多 20 个；禁止 <code>..</code> 与 shell 元字符。不存在的目录会被跳过（已预置主流库型的默认数据目录）。</div>
+        <label class="stx-label">扫描根目录（逗号或换行分隔，须为绝对路径）</label>
+        <textarea class="stx-textarea stx-input--sm" id="sf_roots" rows="2">/u01, /opt/oracle, /oradata, /data, /var/lib/mysql, /var/lib/postgresql, /opt/Kingbase, /dm/data, /var/opt/mssql, /var/lib/redis, /var/lib/mongo</textarea>
+        <div class="stx-hint">最多 20 个；禁止 <code>..</code> 与 shell 元字符。不存在的目录会被跳过（已预置主流库型的默认数据目录）。</div>
       </div>
       <div class="col-md-2">
-        <label class="form-label">最大文件数</label>
-        <input class="form-control form-control-sm" id="sf_max" value="5000">
+        <label class="stx-label">最大文件数</label>
+        <input class="stx-input stx-input--sm" id="sf_max" value="5000">
       </div>
       <div class="col-md-3 d-flex gap-2">
-        <button class="btn btn-sm btn-primary" id="sf_scan_btn" onclick="scanFsRun()">
+        <button class="stx-btn stx-btn--sm" id="sf_scan_btn" onclick="scanFsRun()">
           <i class="bi bi-search me-1"></i>只读扫描
         </button>
-        <button class="btn btn-sm btn-outline-info" onclick="scanFsInstances()">
+        <button class="stx-btn stx-btn--sm stx-btn--outline" onclick="scanFsInstances()">
           <i class="bi bi-database me-1"></i>实例清单
         </button>
       </div>
@@ -88,22 +88,22 @@
 
 <div class="row g-3 mb-3">
   <div class="col-md-5">
-    <div class="card h-100">
-      <div class="card-header"><b><i class="bi bi-2-circle me-1"></i>卷 / 挂载点</b></div>
+    <div class="stx-card h-100">
+      <div class="stx-card-head"><b><i class="bi bi-2-circle me-1"></i>卷 / 挂载点</b></div>
       <div class="table-responsive">
-        <table class="table table-sm mb-0">
-          <thead class="table-light"><tr><th>设备</th><th>类型</th><th>容量</th><th>文件系统</th><th>挂载点</th></tr></thead>
+        <table class="stx-table stx-table--compact mb-0">
+          <thead class=""><tr><th>设备</th><th>类型</th><th>容量</th><th>文件系统</th><th>挂载点</th></tr></thead>
           <tbody id="sf_vol"><tr><td colspan="5" class="text-muted small">扫描后显示</td></tr></tbody>
         </table>
       </div>
     </div>
   </div>
   <div class="col-md-7">
-    <div class="card h-100">
-      <div class="card-header"><b>数据库实例 / 数据目录</b></div>
+    <div class="stx-card h-100">
+      <div class="stx-card-head"><b>数据库实例 / 数据目录</b></div>
       <div class="table-responsive">
-        <table class="table table-sm mb-0">
-          <thead class="table-light"><tr><th>库型</th><th>实例</th><th>数据目录 / 安装目录</th><th>端口</th><th>线索</th></tr></thead>
+        <table class="stx-table stx-table--compact mb-0">
+          <thead class=""><tr><th>库型</th><th>实例</th><th>数据目录 / 安装目录</th><th>端口</th><th>线索</th></tr></thead>
           <tbody id="sf_inst"><tr><td colspan="5" class="text-muted small">点「实例清单」查询（需选择任务）</td></tr></tbody>
         </table>
       </div>
@@ -111,16 +111,16 @@
   </div>
 </div>
 
-<div class="card mb-3">
-  <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
-    <b><i class="bi bi-3-circle me-1"></i>可恢复对象清单 <span id="sf_count" class="badge bg-secondary">0</span></b>
+<div class="stx-card mb-3">
+  <div class="stx-card-head d-flex justify-content-between align-items-center flex-wrap gap-2">
+    <b><i class="bi bi-3-circle me-1"></i>可恢复对象清单 <span id="sf_count" class="stx-badge stx-badge--outline">0</span></b>
     <div class="d-flex gap-2 align-items-center flex-wrap">
-      <input class="form-control form-control-sm" id="sf_kw" style="width:190px"
+      <input class="stx-input stx-input--sm" id="sf_kw" style="width:190px"
              placeholder="过滤路径 / 类型" oninput="scanFsFilter()">
-      <select class="form-select form-select-sm" id="sf_db" style="width:150px" onchange="scanFsFilter()">
+      <select class="stx-select stx-select--sm" id="sf_db" style="width:150px" onchange="scanFsFilter()">
         <option value="">全部库型</option>
       </select>
-      <select class="form-select form-select-sm" id="sf_kind" style="width:150px" onchange="scanFsFilter()">
+      <select class="stx-select stx-select--sm" id="sf_kind" style="width:150px" onchange="scanFsFilter()">
         <option value="">全部类型</option>
         <option value="db_data">数据文件</option>
         <option value="db_log">日志 / WAL / binlog</option>
@@ -129,30 +129,30 @@
         <option value="backup_artifact">备份产物</option>
         <option value="file">普通文件</option>
       </select>
-      <button class="btn btn-sm btn-outline-secondary" onclick="scanFsToggleAll()">全选 / 清空</button>
-      <button class="btn btn-sm btn-success" data-perm="backup.task.manage" onclick="scanFsPull()">
+      <button class="stx-btn stx-btn--sm stx-btn--outline" onclick="scanFsToggleAll()">全选 / 清空</button>
+      <button class="stx-btn stx-btn--sm" data-perm="backup.task.manage" onclick="scanFsPull()">
         <i class="bi bi-cloud-arrow-down me-1"></i>拉回选中对象
       </button>
     </div>
   </div>
   <div class="table-responsive">
-    <table class="table table-sm table-hover align-middle mb-0">
-      <thead class="table-light"><tr>
+    <table class="stx-table stx-table--compact align-middle mb-0">
+      <thead class=""><tr>
         <th style="width:36px"></th><th>路径</th><th>库型</th><th>识别类型</th><th>大小</th><th>修改时间</th>
       </tr></thead>
       <tbody id="sf_files"><tr><td colspan="6" class="text-muted small">扫描后显示</td></tr></tbody>
     </table>
   </div>
   <div id="sf_filePager"></div>
-  <div class="card-footer text-muted small" id="sf_sel">已选 0 个对象</div>
+  <div class="stx-card-foot text-muted small" id="sf_sel">已选 0 个对象</div>
 </div>
 
-<div class="card mb-3">
-  <div class="card-header"><b><i class="bi bi-4-circle me-1"></i>拉回结果（sha256 对账）</b></div>
-  <div class="card-body" id="sf_pull"><span class="text-muted small">尚未拉回。</span></div>
+<div class="stx-card mb-3">
+  <div class="stx-card-head"><b><i class="bi bi-4-circle me-1"></i>拉回结果（sha256 对账）</b></div>
+  <div class="stx-card-body" id="sf_pull"><span class="text-muted small">尚未拉回。</span></div>
 </div>
 {% endblock %}
 
 {% block scripts %}
-<script src="/static/js/scan_fs.js?v=2026112915"></script>
+<script src="/static/js/scan_fs.js?v=2026120451"></script>
 {% endblock %}

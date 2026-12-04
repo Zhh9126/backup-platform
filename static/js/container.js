@@ -25,11 +25,11 @@
   const listOf = (d) => (Array.isArray(d) ? d : (d.items || d.data || []));
 
   function badge(s) {
-    if (s === "running") return '<span class="badge bg-info text-dark">' + T("执行中") + "</span>";
-    if (s === "success") return '<span class="badge bg-success">' + T("成功") + "</span>";
-    if (s === "failed") return '<span class="badge bg-danger">' + T("失败") + "</span>";
-    if (s === "never") return '<span class="badge bg-secondary">' + T("未执行") + "</span>";
-    return '<span class="badge bg-secondary">' + esc(s || "-") + "</span>";
+    if (s === "running") return '<span class="stx-badge stx-badge--outline">' + T("执行中") + "</span>";
+    if (s === "success") return '<span class="stx-badge stx-badge--success-outline">' + T("成功") + "</span>";
+    if (s === "failed") return '<span class="stx-badge stx-badge--outline">' + T("失败") + "</span>";
+    if (s === "never") return '<span class="stx-badge stx-badge--outline">' + T("未执行") + "</span>";
+    return '<span class="stx-badge stx-badge--outline">' + esc(s || "-") + "</span>";
   }
 
   function schedText(t) {
@@ -73,11 +73,11 @@
       return "<tr>" +
         "<td>" + (i + 1) + "</td>" +
         "<td>" + esc(t.name) + '<div class="small text-muted">' + esc(t.biz_label || "-") + "</div></td>" +
-        '<td><span class="badge bg-dark">' + esc(TYPE_LABEL[t.db_type] || t.db_type) + "</span></td>" +
+        '<td><span class="stx-badge stx-badge--outline">' + esc(TYPE_LABEL[t.db_type] || t.db_type) + "</span></td>" +
         '<td><code class="small">' + esc(t.host || "-") + ":" + esc(t.port || "-") + "</code></td>" +
         "<td>" + esc(t.db_name || T("全部运行中容器")) + "</td>" +
         '<td class="small">' + schedText(t) + "</td>" +
-        "<td>" + (Number(t.enabled) === 1 ? badge(t.last_status || "never") : '<span class="badge bg-secondary">' + T("已停用") + "</span>") + "</td>" +
+        "<td>" + (Number(t.enabled) === 1 ? badge(t.last_status || "never") : '<span class="stx-badge stx-badge--outline">' + T("已停用") + "</span>") + "</td>" +
         '<td class="small">' + esc(t.last_success_at ? tm(t.last_success_at) : "-") + "</td>" +
         '<td><div class="btn-row"><button class="btn-row btn-row-primary" onclick="ctRun(' + t.id + ')"' + (running ? " disabled" : "") + '><i class="bi bi-play-circle"></i> ' + T("立即备份") + "</button>" +
         '<button class="btn-row" onclick="ctEdit(' + t.id + ')"><i class="bi bi-pencil"></i> ' + T("编辑") + "</button>" +
@@ -87,7 +87,11 @@
   }
 
   function renderRecords() {
-    $("ctRpCount").textContent = RECORDS.length + " " + T("个恢复点");
+    // 恢复点表已统一到「备份记录」页（2026-12-04 用户要求），本页不再渲染；
+    // 元素不存在时直接返回，避免写 null 打断后续初始化。
+    if (!$("ctRps")) return;
+    const _cnt = $("ctRpCount");
+    if (_cnt) _cnt.textContent = RECORDS.length + " " + T("个恢复点");
     if (!RECORDS.length) {
       $("ctRps").innerHTML = '<tr><td colspan="9" class="text-center text-muted py-4">' +
         T("暂无恢复点：先执行一次备份") + "</td></tr>";
@@ -97,7 +101,7 @@
       "<tr>" +
       "<td>" + (i + 1) + "</td>" +
       "<td>" + esc(r.task_name || ("任务 " + r.task_id)) + "</td>" +
-      '<td><span class="badge bg-dark">' + esc(TYPE_LABEL[r.db_type] || r.db_type) + "</span></td>" +
+      '<td><span class="stx-badge stx-badge--outline">' + esc(TYPE_LABEL[r.db_type] || r.db_type) + "</span></td>" +
       '<td class="small">' + esc(r.db_name || "-") + "</td>" +
       '<td class="small">' + esc(tm(r.started_at)) + "</td>" +
       '<td class="small">' + esc(dur(r.duration_sec)) + "</td>" +
@@ -140,9 +144,9 @@
     $("ctObjHint").textContent = t === "docker"
       ? T("容器名，逗号分隔；留空 = 该宿主机上全部运行中的容器")
       : T("命名空间，逗号分隔；留空 = 无法确定目标，请显式填写");
-    $("ctSaveImage").closest(".form-check").style.display = t === "docker" ? "" : "none";
-    $("ctStopFirst").closest(".form-check").style.display = t === "docker" ? "" : "none";
-    $("ctPvcData").closest(".form-check").style.display = t === "k8s" ? "" : "none";
+    $("ctSaveImage").closest(".stx-check, .form-check").style.display = t === "docker" ? "" : "none";
+    $("ctStopFirst").closest(".stx-check, .form-check").style.display = t === "docker" ? "" : "none";
+    $("ctPvcData").closest(".stx-check, .form-check").style.display = t === "k8s" ? "" : "none";
   }
 
   function openTask(task) {
@@ -168,7 +172,7 @@
     $("ctPvcData").checked = eo.k8s_pvc_data === undefined ? true : !!eo.k8s_pvc_data;
     $("ctKubeconfig").value = eo.k8s_kubeconfig || "";
     syncObjHint();
-    new bootstrap.Modal($("ctTaskModal")).show();
+    STX.modal($("ctTaskModal")).show();
   }
 
   function collect() {
@@ -216,7 +220,7 @@
       if (id) await api("/api/tasks/" + id, { method: "PUT", body: JSON.stringify(body) });
       else await api("/api/tasks", { method: "POST", body: JSON.stringify(body) });
       toast(T("已保存"), "success");
-      bootstrap.Modal.getInstance($("ctTaskModal")).hide();
+      STX.modal($("ctTaskModal")).close();
       await loadAll();
     } catch (e) { toast(String(e.message || e), "danger"); }
   }
@@ -250,7 +254,7 @@
   window.ctManifest = async (recordId) => {
     const body = $("ctManifestBody");
     body.innerHTML = '<div class="text-muted">' + T("解析产物的 MANIFEST.json 与成员清单…") + "</div>";
-    new bootstrap.Modal($("ctManifestModal")).show();
+    STX.modal($("ctManifestModal")).show();
     try {
       const d = await api("/api/container/records/" + recordId + "/manifest");
       const m = d.manifest || {};
@@ -263,7 +267,7 @@
         ["创建时间", m.created_at || "-"],
         ["备份对象", (m.targets || []).join(", ") || "-"],
       ];
-      let html = '<table class="table table-sm mb-3"><tbody>' +
+      let html = '<table class="stx-table stx-table--compact mb-3"><tbody>' +
         kv.map((x) => '<tr><th style="width:120px">' + esc(x[0]) + "</th><td>" + esc(x[1]) + "</td></tr>").join("") +
         "</tbody></table>";
       const opt = m.options || {};
@@ -287,14 +291,14 @@
       }
       body.innerHTML = html;
     } catch (e) {
-      body.innerHTML = '<div class="alert alert-danger mb-0">' + esc(String(e.message || e)) + "</div>";
+      body.innerHTML = '<div class="stx-alert stx-alert--danger mb-0">' + esc(String(e.message || e)) + "</div>";
     }
   };
 
   function tbl(rows, cols) {
     if (!rows || !rows.length) return '<div class="text-muted small">' + T("无") + "</div>";
     const head = { name: T("名称"), files: T("文件数"), bytes_human: T("大小"), namespace: T("命名空间") };
-    return '<div class="table-responsive"><table class="table table-sm mb-0"><thead><tr>' +
+    return '<div class="table-responsive"><table class="stx-table stx-table--compact mb-0"><thead><tr>' +
       cols.map((c) => "<th>" + esc(head[c] || c) + "</th>").join("") + "</tr></thead><tbody>" +
       rows.map((r) => "<tr>" + cols.map((c) => "<td>" + esc(r[c] == null ? "-" : r[c]) + "</td>").join("") + "</tr>").join("") +
       "</tbody></table></div>";
@@ -314,6 +318,10 @@
         if (hk.split("@")[0]) $("ctUser").value = hk.split("@")[0];
       }
     };
-    loadAll();
+    loadAll().then(() => {
+      // 深链：/container?record=<id> —— 从「备份记录」页点「明细」进来时直接打开产物清单
+      const want = Number(new URLSearchParams(location.search).get("record") || 0);
+      if (want) window.ctManifest(want);
+    });
   });
 })();

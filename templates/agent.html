@@ -1,7 +1,7 @@
 {% extends "base.html" %}
 {% block content %}
-<link rel="stylesheet" href="/static/css/agent.css?v=2026112915">
-<link rel="stylesheet" href="/static/css/agent-render.css?v=2026112915">
+<link rel="stylesheet" href="/static/css/agent.css?v=2026120451">
+<link rel="stylesheet" href="/static/css/agent-render.css?v=2026120451">
 <style>
   .agent-autobar { display:flex; flex-wrap:wrap; align-items:center; gap:8px;
     padding:8px 12px; border-bottom:1px solid var(--border, var(--border-base)); background:var(--page-bg); }
@@ -20,10 +20,10 @@
     <div class="agent-side-head">
       <span class="agent-side-title">会话</span>
       <div class="agent-side-actions">
-        <button class="btn btn-sm btn-outline-primary" type="button" id="agentNewBtn" title="新建对话">
+        <button class="stx-btn stx-btn--sm stx-btn--outline" type="button" id="agentNewBtn" title="新建对话">
           <i class="bi bi-plus"></i>
         </button>
-        <button class="btn btn-sm btn-outline-secondary" type="button" id="agentRefreshBtn" title="刷新会话列表">
+        <button class="stx-btn stx-btn--sm stx-btn--outline" type="button" id="agentRefreshBtn" title="刷新会话列表">
           <i class="bi bi-arrow-clockwise"></i>
         </button>
       </div>
@@ -51,9 +51,9 @@
 
     <!-- 7 个自治 Agent：自动诊断 → 修复 → 回验 -->
     <div class="agent-autobar">
-      <button class="btn btn-sm btn-outline-info" type="button" id="autoToggleBtn"
+      <button class="stx-btn stx-btn--sm stx-btn--outline" type="button" id="autoToggleBtn"
               title="展开 / 收起自治诊断面板"><i class="bi bi-robot"></i> 自治诊断（7 Agent）</button>
-      <select class="form-select form-select-sm" id="autoDomain" style="width:200px">
+      <select class="stx-select stx-select--sm" id="autoDomain" style="width:200px">
         <option value="">全部 7 个领域</option>
         <option value="backup_job">备份作业健康</option>
         <option value="record_integrity">备份产物完整性</option>
@@ -66,7 +66,7 @@
       <label class="small text-muted d-flex align-items-center gap-1 mb-0">
         <input type="checkbox" id="autoUseLlm"> 用已配置大模型解释结论
       </label>
-      <button class="btn btn-sm btn-primary" type="button" id="autoRunBtn">
+      <button class="stx-btn stx-btn--sm" type="button" id="autoRunBtn">
         <i class="bi bi-search"></i> 开始诊断
       </button>
       <span class="small text-muted" id="autoStatus">未运行</span>
@@ -112,14 +112,14 @@
 </div>
 
 <!-- ============ 危险操作确认弹窗 ============ -->
-<div class="modal fade" id="agentConfirmModal" tabindex="-1">
-  <div class="modal-dialog modal-dialog-centered">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h5 class="modal-title"><i class="bi bi-shield-exclamation me-2"></i>确认执行危险操作</h5>
-        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+<dialog class="stx-modal" id="agentConfirmModal">
+  
+    
+      <div class="stx-modal-head">
+        <h5 class="stx-modal-title"><i class="bi bi-shield-exclamation me-2"></i>确认执行危险操作</h5>
+        <button type="button" class="stx-modal-x" data-close aria-label="关闭"><i class="bi bi-x-lg"></i></button>
       </div>
-      <div class="modal-body">
+      <div class="stx-modal-body">
         <div class="agent-confirm-row">
           <span class="agent-confirm-label">工具</span>
           <span class="agent-confirm-tool" id="agentConfirmTool">-</span>
@@ -133,13 +133,13 @@
           <span class="agent-confirm-reason" id="agentConfirmReason">-</span>
         </div>
       </div>
-      <div class="modal-footer">
-        <button class="btn btn-secondary" type="button" id="agentConfirmReject">取消</button>
-        <button class="btn btn-danger" type="button" id="agentConfirmApprove">确认执行</button>
-      </div>
-    </div>
-  </div>
-</div>
+      <footer class="stx-modal-foot">
+        <button class="stx-btn stx-btn--outline" type="button" id="agentConfirmReject">取消</button>
+        <button class="stx-btn stx-btn--danger-outline" type="button" id="agentConfirmApprove">确认执行</button>
+      </footer>
+    
+  
+</dialog>
 
 <script>
   /*
@@ -165,5 +165,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="/static/js/agent-render.js?v=2026112915"></script>
+<script src="/static/js/agent-render.js?v=2026120451"></script>
 {% endblock %}

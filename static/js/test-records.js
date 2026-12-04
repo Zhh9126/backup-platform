@@ -8,7 +8,7 @@
   const levels = {external_real:"外部实机测试",platform_real:"平台实机测试",contract:"接口 / 模拟契约",regression:"自动化回归"};
   const colors = {passed:"success",partial:"warning",failed:"danger",skipped:"secondary",running:"info"};
   let page = 1, pages = 1, timer, requestId = 0;
-  const badge = status => '<span class="badge bg-' + (colors[status] || "secondary") + '">' + esc(labels[status] || status) + '</span>';
+  const badge = status => '<span class="stx-badge bg-' + (colors[status] ||"secondary") + '">' + esc(labels[status] || status) + '</span>';
   async function read(url) {
     const response = await fetch(url,{credentials:"same-origin"});
     const data = await response.json();
@@ -29,7 +29,7 @@
         '</div></td><td>' + esc(levels[row.evidence_level] || row.evidence_level) +
         '</td><td>' + badge(row.status) + '</td><td class="small">' + esc(row.finished_at || row.started_at || row.recorded_at) +
         '</td><td class="small" style="max-width:360px;white-space:normal">' + esc(row.summary) +
-        '</td><td><button class="btn btn-sm btn-outline-primary" data-test-detail="' + row.id + '">查看证据</button></td></tr>').join("") :
+        '</td><td><button class="stx-btn stx-btn--sm stx-btn--outline" data-test-detail="' + row.id + '">查看证据</button></td></tr>').join("") :
         '<tr><td colspan="6" class="text-muted text-center">暂无匹配的测试记录</td></tr>';
       $("testRecordPage").textContent = "共 " + result.total + " 条 · 第 " + page + " / " + pages + " 页";
       $("testRecordPrev").disabled = page <= 1; $("testRecordNext").disabled = page >= pages;
@@ -39,12 +39,12 @@
   }
   async function detail(id) {
     $("testRecordDetail").textContent = "正在读取测试记录…";
-    bootstrap.Modal.getOrCreateInstance($("testRecordModal")).show();
+    STX.modal($("testRecordModal")).show();
     try {
       const row = (await read("/api/test-records/" + id)).record;
       const evidence = row.evidence || {};
       $("testRecordDetail").innerHTML = '<h5>' + esc(row.title) + ' ' + badge(row.status) + '</h5><p>' + esc(row.summary) +
-        '</p><div class="alert alert-info">' + esc(row.boundary || levels[row.evidence_level]) +
+        '</p><div class="stx-alert stx-alert--info">' + esc(row.boundary || levels[row.evidence_level]) +
         '</div><p class="small text-muted">测试时间：' + esc(row.started_at) + ' → ' + esc(row.finished_at) +
         ' · 登记时间：' + esc(row.recorded_at) + '</p><h6>校验项</h6><div style="max-height:340px;overflow:auto">' +
         (evidence.checks || []).map(check => '<div class="border-bottom py-2">' + badge(check.status) + ' <strong>' + esc(check.name) + '</strong><div class="small text-muted">' + esc(check.detail || "") + '</div></div>').join("") +
@@ -52,7 +52,7 @@
           '<div class="border rounded p-2 my-2 small"><div style="overflow-wrap:anywhere">' + esc(file.path) + '</div>' +
           (file.sha256 ? '<div style="overflow-wrap:anywhere">SHA256: ' + esc(file.sha256) + '</div>' : '') +
           (file.size_bytes ? '<div>' + esc(file.size_bytes) + ' bytes</div>' : '') +
-          (["log","report"].includes(file.kind) ? '<button class="btn btn-sm btn-link" data-test-evidence="' + id + '/' + index + '">读取日志 / 报告</button>' : '') +
+          (["log","report"].includes(file.kind) ? '<button class="stx-btn stx-btn--sm stx-btn--link" data-test-evidence="' + id + '/' + index + '">读取日志 / 报告</button>' : '') +
           '</div>').join("") + '<pre id="testRecordLog" class="bg-light p-3 mt-3 small" style="white-space:pre-wrap;overflow-wrap:anywhere"></pre>';
     } catch (error) { $("testRecordDetail").textContent = error.message; }
   }

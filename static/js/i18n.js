@@ -1894,6 +1894,7 @@ window.I18N = (function () {
     "被清理。\n          每任务最近的「最少保留」份成功备份无条件保留，": " Cleaned. The most recent \"minimum keep\" successful backups per task are always kept unconditionally, ",
     "请联系管理员重置密码": "Contact an administrator to reset the password",
     "请输入密码": "Enter password",
+    "显示或隐藏密码": "Show or hide password",
     "请输入用户名": "Enter username",
     "输入业务系统名称或 IP 搜索（如 交易库 / 192.168.220.133）": "Search by business system name or IP (e.g. trading DB / 192.168.220.133)",
     "输入关键字搜索：任务名 / 实例 / ID / 类型": "Search keyword: task name / instance / ID / type",
@@ -6243,6 +6244,38 @@ window.I18N = (function () {
       "The Agent only replaces the host channel; the database account is still required. \"Test connection\" probes from the platform host, so it may fail while the Agent channel is fine — use Precheck to verify the Agent channel.",
     "（= Agent 主机）": "(= Agent host)",
     "统一查看": "View all",
+    "磁带介质": "Tape media",
+    "去备份记录查看": "Open backup records",
+    "查看配置": "View config",
+    "备份记录已统一到「备份记录」页": "Backup records now live on the Backup records page",
+    "恢复点已统一到「备份记录」页": "Recovery points now live on the Backup records page",
+    "配置备份记录已统一到「备份记录」页": "Config backup records now live on the Backup records page",
+    "历史备份记录、产物大小、对象清单与恢复入口统一在「备份记录」页按类型「对象存储」查看，避免同一份记录在多处维护、状态不一致。":
+      "History, artifact size, object list and restore entries are all on the Backup records page under the Object storage type, so a record is maintained in one place only.",
+    "历史配置备份、产物文件名、大小与下载入口都在「备份记录」页按类型「网络设备」查看，避免同一份记录在多处维护。":
+      "Config backup history, artifact file names, sizes and downloads are all on the Backup records page under the Network devices type.",
+    "操作系统备份/恢复的历史记录、产物大小与 SHA256 都在「备份记录」页按类型「操作系统」查看；在记录行点「恢复」可回到本页执行整机恢复（自动选中该记录）。":
+      "OS backup/restore history, artifact size and SHA256 are on the Backup records page under the Operating system type; click Restore there to run bare-metal restore here with the record preselected.",
+    "虚拟机的全部恢复点（含时刻/一致性/校验/大小）都在「备份记录」页按类型「虚机平台」查看；在记录行点「恢复」可进入统一恢复中心做原位还原、克隆为新虚机或隔离网络验证。":
+      "All VM recovery points (time, consistency, verification, size) are on the Backup records page under the Virtualization type; click Restore there to open the restore center for in-place restore, clone to a new VM or isolated-network verification.",
+    "容器集群的历史恢复点（产物大小/状态/下载/恢复）都在「备份记录」页按类型「容器集群」查看。":
+      "Container cluster recovery points (size, status, download, restore) are on the Backup records page under the Container cluster type.",
+    "查看对象存储的全部备份记录（含对象级恢复 / 整包恢复 / 下载）":
+      "View all object storage backup records (object-level restore / whole restore / download)",
+    "查看操作系统备份的全部记录": "View all OS backup records",
+    "查看网络设备配置备份的全部记录": "View all network device config backup records",
+    "查看虚机平台的全部恢复点": "View all virtualization recovery points",
+    "查看容器集群的全部恢复点": "View all container cluster recovery points",
+    "数据库 · 文件 · 对象存储 · 操作系统 · 虚拟化 · 网络设备 · AI 的统一备份记录目录；支持 PITR / 对象级 / 副本克隆":
+      "Unified backup record catalog for databases, files, object storage, operating systems, virtualization, network devices and AI models; supports PITR, object-level restore and clone copies",
+    "去原页": "Open source page",
+    "该记录来自": "This record comes from",
+    "来自其它记录表，不能参与本页批量操作":
+      "Comes from another record table and cannot take part in bulk actions here",
+    "该记录不在最近 100 条内或已删除，请在下方记录表中查找":
+      "This record is not among the latest 100 or has been deleted; please look it up in the record table below",
+    "到操作系统备份页执行整机恢复（已自动选中该记录）":
+      "Go to the OS backup page to run bare-metal restore (the record is preselected)",
     "国内少有的AI原生智能数据库灾备管理平台：以AI赋能备份、迁移、容灾全场景，\n        让备份失效可提前发现、故障分钟级定位、异构库自动适配。": "A rare AI-native database disaster recovery platform: AI powers backup, migration and DR; failing backups are detected early, incidents located in minutes and heterogeneous engines adapted automatically.",
     "登录 - AIDBM · AI原生智能数据库灾备管理平台":
       "Sign in - AIDBM · AI-native database disaster recovery platform",
@@ -6400,6 +6433,44 @@ window.I18N = (function () {
     "接口对接": "Integrations",
     "Agent 管理": "Agent management",
     "支持 SSH 与 Agent 两条通道，仅装 Agent 未开 SSH 也能下发。": "Supports both the SSH and Agent channels; hosts with only an Agent (no SSH) can be hardened too.",
+  });
+
+  Object.assign(EN, {
+  // 用户与角色管理：角色说明改成结构化角色卡（2026-12-04）
+    "角色与权限说明": "Roles and permissions",
+    "三员分立 · 满足政企三权分立要求": "Three-admin separation · satisfies enterprise separation-of-duties requirements",
+    "全部权限": "Full access",
+    "三员合一，内置账号不可删除": "All three admin roles in one; the built-in account cannot be deleted",
+    "系统管理员": "System administrator",
+    "业务运维全权，不能管用户与安全配置": "Full operations authority; cannot manage users or security settings",
+    "安全保密管理员": "Security administrator",
+    "用户管理 · 系统设置 · 安全配置": "User management · system settings · security configuration",
+    "审计管理员": "Audit administrator",
+    "全站只读 + 日志审计": "Read-only across the site + log audit",
+    "操作员": "Operator",
+    "备份 · 恢复 · 同步 · 克隆 · 对比 · 部署": "Backup · restore · sync · clone · compare · deploy",
+    "只读": "Read-only",
+    "仅查看，不可执行任何操作": "View only; no operations allowed",
+    "可勾选": "Optional:",
+    "附加权限": "extra permissions",
+    "）覆盖角色默认权限。": ") to override the role defaults.",
+    "删除内置": "Deleting the built-in",
+    "，或删除最后一个启用的": ", or deleting the last enabled",
+    "，会被拒绝。": ", is rejected.",
+    "首次部署的 admin 来自": "The first admin comes from",
+    "，登录后强制改密。": " and must change its password after login.",
+    "收起": "Collapse",
+    "展开": "Expand",
+    "未配置站点地域": "No site region configured",
+    "未填写主备站点": "No primary/standby site set",
+    "下载导入模板（Excel：填写说明 / 备份任务清单 / 取值参考，含 Agent 通道与示例行）": "Download the import template (Excel: instructions / task list / value reference, including the Agent channel and example rows)",
+    "批量导入：支持 Excel(.xlsx) 与 CSV，中英表头均可": "Bulk import: supports Excel (.xlsx) and CSV, with Chinese or English headers",
+  });
+
+  Object.assign(EN, {
+  // 版本徽章三态（社区 / 专业体验 / 企业永久）2026-12-04
+    "已解除限额": "Limits lifted",
+    "未授权体验：限额已解除，但徽标会标明未授权；正式对外请在下方录入商业授权码": "Unlicensed trial: limits are lifted but the badge still marks it as unlicensed; enter a commercial license code below before going live",
   });
 
   return {

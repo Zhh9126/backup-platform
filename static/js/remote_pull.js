@@ -14,8 +14,8 @@
   function fail(e) { toast(errMsg(e), "danger"); }
   function fmt(t) { return t ? String(t).replace("T", " ").slice(0, 19) : "-"; }
   function bool(v) { return v === 1 || v === true || v === "1"; }
-  function badge(t, cls) { return '<span class="badge ' + (cls || "bg-secondary") + '">' + esc(t) + "</span>"; }
-  function modal(id) { return window.bootstrap.Modal.getOrCreateInstance($(id)); }
+  function badge(t, cls) { return '<span class="stx-badge ' + (cls ||"bg-secondary") + '">' + esc(t) + "</span>"; }
+  function modal(id) { return window.STX.modal($(id)); }
   function page(key, rows, size, render, anchor) {
     const P = window.Pager;
     if (!P || typeof P.slice !== "function") { render(rows, 1); return; }
@@ -38,7 +38,7 @@
       return "<tr><td>" + (startNo + i) + "</td>" +
         "<td><strong>" + esc(s.name) + "</strong>" +
           (s.remark ? '<div class="text-muted small">' + esc(s.remark) + "</div>" : "") +
-          (s.enabled ? "" : " " + badge("已停用", "bg-warning text-dark")) + "</td>" +
+          (s.enabled ? "" : " " + badge("已停用", "stx-badge--warning")) + "</td>" +
         "<td><code>" + esc(s.endpoint) + "</code>" +
           '<div class="text-muted small">桶 ' + esc(s.bucket) +
           (s.prefix ? " / " + esc(s.prefix) : "") +
@@ -52,11 +52,11 @@
             esc(String(s.last_error).slice(0, 32)) + "</div>" : "") +
           (s.last_run_at ? '<div class="text-muted small">' + fmt(s.last_run_at) + "</div>" : "") + "</td>" +
         '<td class="d-flex flex-wrap gap-1">' +
-          '<button class="btn btn-sm btn-outline-primary" data-act="test" data-id="' + s.id + '">探活</button>' +
-          '<button class="btn btn-sm btn-outline-secondary" data-act="preview" data-id="' + s.id + '">预览</button>' +
-          '<button class="btn btn-sm btn-outline-secondary" data-act="pull" data-id="' + s.id + '">拉取</button>' +
-          '<button class="btn btn-sm btn-outline-secondary" data-act="edit" data-id="' + s.id + '">编辑</button>' +
-          '<button class="btn btn-sm btn-outline-danger" data-act="del" data-id="' + s.id + '">删除</button>' +
+          '<button class="stx-btn stx-btn--sm stx-btn--outline" data-act="test" data-id="' + s.id + '">探活</button>' +
+          '<button class="stx-btn stx-btn--sm stx-btn--outline" data-act="preview" data-id="' + s.id + '">预览</button>' +
+          '<button class="stx-btn stx-btn--sm stx-btn--outline" data-act="pull" data-id="' + s.id + '">拉取</button>' +
+          '<button class="stx-btn stx-btn--sm stx-btn--outline" data-act="edit" data-id="' + s.id + '">编辑</button>' +
+          '<button class="stx-btn stx-btn--sm stx-btn--danger-outline" data-act="del" data-id="' + s.id + '">删除</button>' +
         "</td></tr>";
     }).join("");
   }
@@ -122,7 +122,7 @@
     try {
       if (id) await api("PUT", BASE + "/sources/" + id, p);
       else await api("POST", BASE + "/sources", p);
-      modal("rpSourceModal").hide();
+      modal("rpSourceModal").close();
       toast("拉取来源已保存");
       await loadSources();
     } catch (e) { fail(e); }
@@ -138,7 +138,7 @@
       ["时间", esc(out.checked_at || "-")],
     ];
     if (out.warning) rows.push(["提示", '<span class="text-warning">' + esc(out.warning) + "</span>"]);
-    $("rpProbeBody").innerHTML = '<table class="table table-sm mb-0"><tbody>' +
+    $("rpProbeBody").innerHTML = '<table class="stx-table stx-table--compact mb-0"><tbody>' +
       rows.map(r => "<tr><th style='width:120px'>" + r[0] + "</th><td>" + r[1] + "</td></tr>").join("") +
       "</tbody></table>";
     modal("rpProbeModal").show();
@@ -171,7 +171,7 @@
       if (silent) return out;
       const rows = (out.pending || []).map(p =>
         "<li><code>" + esc(p.package_key) + "</code></li>").join("");
-      showResult('<div class="alert alert-light border py-2 mb-0"><strong>待拉取 ' +
+      showResult('<div class="stx-alert border py-2 mb-0"><strong>待拉取 ' +
         out.count + " 个包</strong>（已处理跳过 " + out.skipped_done + " 个）" +
         (rows ? "<ul class='mb-0 small'>" + rows + "</ul>" : "") +
         "<div class='text-muted'>仅列举对象，未下载、未登记。</div></div>");
@@ -182,7 +182,7 @@
   async function pull(id) {
     try {
       const out = await api("POST", BASE + "/sources/" + id + "/pull", { limit: 50 });
-      showResult('<div class="alert ' + (out.failed ? "alert-warning" : "alert-success") +
+      showResult('<div class="stx-alert ' + (out.failed ? "stx-alert--warning" : "stx-alert--success") +
         ' py-2 mb-0">发现 ' + out.found + " 个包：成功登记 <strong>" + out.pulled +
         "</strong> 条，跳过已处理 " + out.skipped + " 个，失败 " + out.failed + " 个。" +
         (out.record_ids && out.record_ids.length
@@ -201,7 +201,7 @@
     if (!id || !rid) { toast("请选择来源并填写备份记录 ID", "danger"); return; }
     try {
       const out = await api("POST", BASE + "/sources/" + id + "/push/" + rid, {});
-      showResult('<div class="alert alert-success py-2 mb-0">已推送到远端：' +
+      showResult('<div class="stx-alert stx-alert--success py-2 mb-0">已推送到远端：' +
         "<div class='small'><code>" + esc(out.package_key) + "</code></div>" +
         "<div class='small'><code>" + esc(out.manifest_key) + "</code></div>" +
         "<div class='small text-muted'>SHA256 " + esc(out.sha256.slice(0, 16)) +
@@ -245,7 +245,7 @@
         (s.requires || []).map(x => "<li>" + esc(x) + "</li>").join("") + "</ul></div>" +
         '<div class="col-md-6"><strong class="small">不承诺</strong><ul class="small text-muted mb-0">' +
         (s.not_promised || []).map(x => "<li>" + esc(x) + "</li>").join("") + "</ul></div></div>" +
-        '<div class="alert alert-light border mt-3 mb-0 small">' + esc(s.offline || "") +
+        '<div class="stx-alert border mt-3 mb-0 small">' + esc(s.offline || "") +
         "；本通道 <strong>不是 P2P 反向隧道</strong>。</div>";
     } catch (e) {
       $("rpScenarios").innerHTML = '<div class="text-danger small">' + esc(errMsg(e)) + "</div>";

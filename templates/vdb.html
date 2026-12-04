@@ -9,12 +9,12 @@
     <div class="page-title">虚拟数据库（VDB / 测试库管理）</div>
     <div class="page-sub">从备份快速拉起隔离的测试库实例，一份副本 1:N 多场景复用</div>
   </div>
-  <button class="btn btn-outline-secondary btn-sm" onclick="loadVdbs()" title="刷新"><i class="bi bi-arrow-clockwise"></i> 刷新</button>
+  <button class="stx-btn stx-btn--outline stx-btn--sm" onclick="loadVdbs()" title="刷新"><i class="bi bi-arrow-clockwise"></i> 刷新</button>
 </div>
 
 <div class="page-card">
   <div class="table-responsive" style="flex:1">
-    <table class="table table-hover align-middle mb-0">
+    <table class="stx-table align-middle mb-0">
       <thead><tr>
         <th>#</th><th>实例名</th><th>类型</th><th>源记录</th>
         <th>端口</th><th>连接串</th><th>状态</th>
@@ -25,36 +25,36 @@
   </div>
 </div>
 
-<div class="alert alert-info mt-3" role="alert">
+<div class="stx-alert stx-alert--info mt-3" role="alert">
   <i class="bi bi-info-circle"></i> <strong>使用说明</strong>：在「备份记录」页选中某条成功记录 → 点击「克隆」按钮 → 填实例名和 TTL → 系统将自动创建新库并导入数据。
   过期后系统自动 DROP 清理。
 </div>
 
 <!-- VDB 快照弹窗 -->
-<div class="modal fade" id="vdbSnapModal" tabindex="-1">
-  <div class="modal-dialog modal-lg modal-dialog-scrollable">
-    <div class="modal-content">
-      <div class="modal-header py-2">
-        <h6 class="modal-title">VDB 快照 <span id="vdbSnapLabel" class="text-muted small"></span></h6>
-        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+<dialog class="stx-modal stx-modal--lg" id="vdbSnapModal">
+  
+    
+      <div class="stx-modal-head">
+        <h6 class="stx-modal-title">VDB 快照 <span id="vdbSnapLabel" class="text-muted small"></span></h6>
+        <button type="button" class="stx-modal-x" data-close aria-label="关闭"><i class="bi bi-x-lg"></i></button>
       </div>
-      <div class="modal-body">
+      <div class="stx-modal-body">
         <div class="d-flex align-items-end flex-wrap gap-2 mb-2">
           <div>
-            <label class="form-label small mb-0">快照名称</label>
-            <input class="form-control form-control-sm" id="vdbSnapName" style="width:180px" placeholder="留空自动命名">
+            <label class="stx-label small mb-0">快照名称</label>
+            <input class="stx-input stx-input--sm" id="vdbSnapName" style="width:180px" placeholder="留空自动命名">
           </div>
           <div>
-            <label class="form-label small mb-0">快照类型</label>
-            <select class="form-select form-select-sm" id="vdbSnapKind" style="width:230px">
+            <label class="stx-label small mb-0">快照类型</label>
+            <select class="stx-select stx-select--sm" id="vdbSnapKind" style="width:230px">
               <option value="auto">自动（优先标准备份产物）</option>
               <option value="native">标准备份产物（含 DDL）</option>
               <option value="logical">数据级快照（不含 DDL）</option>
             </select>
           </div>
-          <button class="btn btn-sm btn-primary" id="vdbSnapCreate">
+          <button class="stx-btn stx-btn--sm" id="vdbSnapCreate">
             <i class="bi bi-camera me-1"></i>创建快照</button>
-          <button class="btn btn-sm btn-outline-secondary ms-auto" id="vdbSnapRefresh">
+          <button class="stx-btn stx-btn--sm stx-btn--outline ms-auto" id="vdbSnapRefresh">
             <i class="bi bi-arrow-clockwise me-1"></i>刷新</button>
         </div>
         <div class="small text-muted mb-2">
@@ -63,8 +63,8 @@
           数据级快照是平台自研的 gzip JSON（仅数据，不含表结构）。
         </div>
         <div class="table-responsive">
-          <table class="table table-sm align-middle mb-0">
-            <thead class="table-light"><tr>
+          <table class="stx-table stx-table--compact align-middle mb-0">
+            <thead class=""><tr>
               <th style="width:50px">#</th><th>名称</th><th>类型</th><th>表数</th>
               <th>大小</th><th>创建时间</th><th class="text-end">操作</th>
             </tr></thead>
@@ -72,10 +72,10 @@
           </table>
         </div>
       </div>
-      <div class="modal-footer py-2">
-        <button class="btn btn-sm btn-outline-secondary" data-bs-dismiss="modal">关闭</button>
-      </div>
-    </div>
-  </div>
-</div>
+      <footer class="stx-modal-foot">
+        <button class="stx-btn stx-btn--sm stx-btn--outline" data-close>关闭</button>
+      </footer>
+    
+  
+</dialog>
 {% endblock %}

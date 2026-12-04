@@ -20,8 +20,16 @@ def list_restores():
         db_types = recovery_catalog.types_for_category(category)
         if not db_types:
             return jsonify([])
-    return jsonify(models.list_restores(limit=200, keyword=keyword,
-                                        db_types=db_types))
+    rows = models.list_restores(limit=200, keyword=keyword, db_types=db_types)
+    # 统一恢复记录目录（2026-12-04 用户要求）：操作系统备份页的记录表已收敛到
+    # 「备份记录」页，其恢复作业（os_backup_records.kind='restore'）不写 restore_records，
+    # 若不并进来这些恢复轨迹就再也查不到。异源行带 is_unified/source，前端降级渲染。
+    source = (request.args.get("source") or "").strip().lower()
+    if source in ("", "all", "os") and not category:
+        from core import records_union
+        rows = rows + records_union.list_os_restores(keyword=keyword)
+        rows.sort(key=lambda r: str(r.get("started_at") or ""), reverse=True)
+    return jsonify(rows)
 
 
 @api_bp.route("/records/enriched", methods=["GET"])

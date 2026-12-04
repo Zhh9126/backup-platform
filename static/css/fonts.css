@@ -1,0 +1,37 @@
+/* ============================================================================
+ * 全站中文字体：Noto Sans SC（思源黑体同源，SIL OFL 1.1，可商用再分发）
+ * ----------------------------------------------------------------------------
+ * 为什么自带字体：CSS 只能调用本机已装字体，Windows/Linux/信创终端的默认中文
+ * 往往落到「文泉驿正黑 / 宋体」等字形偏旧、笔画粗细不匀的字体上，投屏放大后
+ * 观感明显差。这里把字体随平台一起交付（平台侧静态资源），浏览器直接加载，
+ * 不依赖访问端是否装过字体、不联网。
+ *
+ * 体量与子集：三个字重（Regular 400 / Medium 500 / Bold 700），已用 fontTools
+ * 子集化为 woff2，覆盖 GB2312 全集（6763 汉字）+ 全部界面实际用字 + 常用
+ * 标点/箭头/符号，合计约 3.2MB。子集之外的生僻字按 font-family 回退到系统字体
+ * （浏览器逐字形回退，不会出现方框）。
+ *
+ * 维护：文件带版本后缀（.20261204.woff2），升字体时换文件名并同步本文件，
+ * 避免浏览器长期缓存旧字形。许可证见 static/fonts/noto-sans-sc/OFL.txt。
+ * ========================================================================== */
+@font-face {
+  font-family: 'Noto Sans SC';
+  font-style: normal;
+  font-weight: 400;
+  font-display: swap;
+  src: url('/static/fonts/noto-sans-sc/NotoSansSC-Regular.20261204.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Noto Sans SC';
+  font-style: normal;
+  font-weight: 500;
+  font-display: swap;
+  src: url('/static/fonts/noto-sans-sc/NotoSansSC-Medium.20261204.woff2') format('woff2');
+}
+@font-face {
+  font-family: 'Noto Sans SC';
+  font-style: normal;
+  font-weight: 700;
+  font-display: swap;
+  src: url('/static/fonts/noto-sans-sc/NotoSansSC-Bold.20261204.woff2') format('woff2');
+}

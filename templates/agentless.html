@@ -14,7 +14,7 @@
     </div>
   </div>
   <div class="toolbar-actions">
-    <button class="btn btn-sm btn-outline-success" onclick="loadAll()">
+    <button class="stx-btn stx-btn--sm stx-btn--outline" onclick="loadAll()">
       <i class="bi bi-arrow-repeat me-1"></i>刷新
     </button>
   </div>
@@ -23,16 +23,16 @@
 <!-- 汇总 -->
 <div class="row g-3 mb-3">
   <div class="col-md-3">
-    <div class="card h-100">
-      <div class="card-body">
+    <div class="stx-card h-100">
+      <div class="stx-card-body">
         <div class="text-muted small">任务总数</div>
         <div class="h3 mb-0" id="s_total">-</div>
       </div>
     </div>
   </div>
   <div class="col-md-3">
-    <div class="card h-100">
-      <div class="card-body">
+    <div class="stx-card h-100">
+      <div class="stx-card-body">
         <div class="text-muted small">最高侵入等级（全部任务）</div>
         <div class="h3 mb-0" id="s_worst">-</div>
         <div class="text-muted small" id="s_worst_desc"></div>
@@ -40,8 +40,8 @@
     </div>
   </div>
   <div class="col-md-3">
-    <div class="card h-100">
-      <div class="card-body">
+    <div class="stx-card h-100">
+      <div class="stx-card-body">
         <div class="text-muted small">含临时二进制（A2）的任务</div>
         <div class="h3 mb-0" id="s_temp">-</div>
         <div class="text-muted small">执行期推送、用完即删</div>
@@ -49,12 +49,12 @@
     </div>
   </div>
   <div class="col-md-3">
-    <div class="card h-100">
-      <div class="card-body">
+    <div class="stx-card h-100">
+      <div class="stx-card-body">
         <div class="text-muted small">目标端零残留取证</div>
         <div class="input-group input-group-sm mt-1">
-          <select class="form-select" id="a_host"></select>
-          <button class="btn btn-outline-success" onclick="runAudit()">取证</button>
+          <select class="stx-select" id="a_host"></select>
+          <button class="stx-btn stx-btn--outline" onclick="runAudit()">取证</button>
         </div>
       </div>
     </div>
@@ -62,10 +62,10 @@
 </div>
 
 <!-- 取证结论 -->
-<div id="auditBox" class="alert alert-secondary d-none">
+<div id="auditBox" class="stx-alert d-none">
   <div class="d-flex align-items-center mb-2">
     <b class="me-2">取证结论</b>
-    <span id="a_verdict" class="badge">-</span>
+    <span id="a_verdict" class="stx-badge">-</span>
     <span class="text-muted small ms-2" id="a_meta"></span>
   </div>
   <div id="a_findings" class="small"></div>
@@ -73,24 +73,24 @@
 </div>
 
 <!-- 执行器插件（Agent 模式） -->
-<div class="card mb-3" id="agentPluginCard">
-  <div class="card-header d-flex justify-content-between align-items-center">
+<div class="stx-card mb-3" id="agentPluginCard">
+  <div class="stx-card-head d-flex justify-content-between align-items-center">
     <b><i class="bi bi-plug me-2"></i>执行器插件（有 Agent 模式）</b>
     <span class="text-muted small">备份/恢复任务添加时可选：SSH 通道（无 Agent）· Agent 通道（本插件在主机本地执行）
       · <a href="/plugins" title="数据库备份依赖插件（xtrabackup / mariabackup / pg 工具等，多库型）">数据库备份插件管理 <i class="bi bi-box-arrow-up-right"></i></a></span>
   </div>
-  <div class="card-body">
+  <div class="stx-card-body">
     <div class="row g-3">
       <div class="col-lg-7">
         <div class="table-responsive">
-          <table class="table table-sm table-hover align-middle mb-2">
+          <table class="stx-table stx-table--compact align-middle mb-2">
             <thead><tr>
               <th>主机</th><th>端口</th><th>通道模式</th><th>状态</th><th>版本/加密</th><th>能力</th><th>最后检查</th><th>操作</th>
             </tr></thead>
             <tbody id="agentRows"><tr><td colspan="7" class="text-muted small">加载中…</td></tr></tbody>
           </table>
         </div>
-        <button class="btn btn-sm btn-outline-secondary" onclick="loadAgents()">
+        <button class="stx-btn stx-btn--sm stx-btn--outline" onclick="loadAgents()">
           <i class="bi bi-arrow-repeat me-1"></i>刷新列表
         </button>
       </div>
@@ -99,17 +99,17 @@
           <div class="fw-bold mb-2"><i class="bi bi-download me-1"></i>一键安装插件到主机</div>
           <div class="input-group input-group-sm mb-2">
             <span class="input-group-text">纳管主机</span>
-            <select class="form-select" id="ai_host"></select>
+            <select class="stx-select" id="ai_host"></select>
           </div>
           <div class="input-group input-group-sm mb-3">
             <span class="input-group-text">Agent 端口</span>
-            <input class="form-control" id="ai_port" value="8466" style="max-width:110px">
-            <button class="btn btn-outline-secondary" data-agent-deploy onclick="remoteInstall('precheck')">预检</button>
-            <button class="btn btn-outline-primary" data-agent-deploy onclick="remoteInstall('stage')">暂存</button>
-            <button class="btn btn-success" data-agent-deploy id="aiBtn" onclick="remoteInstall('install')">
+            <input class="stx-input" id="ai_port" value="8466" style="max-width:110px">
+            <button class="stx-btn stx-btn--outline" data-agent-deploy onclick="remoteInstall('precheck')">预检</button>
+            <button class="stx-btn stx-btn--outline" data-agent-deploy onclick="remoteInstall('stage')">暂存</button>
+            <button class="stx-btn" data-agent-deploy id="aiBtn" onclick="remoteInstall('install')">
               <i class="bi bi-play-fill me-1"></i>安装并启动
             </button>
-            <button class="btn btn-outline-dark" onclick="showInstallCmd()" title="生成手工安装命令：Linux(systemd) / Windows(计划任务)">
+            <button class="stx-btn stx-btn--outline" onclick="showInstallCmd()" title="生成手工安装命令：Linux(systemd) / Windows(计划任务)">
               <i class="bi bi-terminal me-1"></i>安装命令
             </button>
           </div>
@@ -120,8 +120,8 @@
             <div>能力以目标机实际自报为准，缺项与原因在「能力」列如实展示</div>
             <div class="input-group input-group-sm mt-2">
               <span class="input-group-text">回连平台地址</span>
-              <input class="form-control" id="ai_platform_url" placeholder="留空=自动探测平台出口 IP">
-              <button class="btn btn-outline-secondary" onclick="savePlatformUrl()">保存</button>
+              <input class="stx-input" id="ai_platform_url" placeholder="留空=自动探测平台出口 IP">
+              <button class="stx-btn stx-btn--outline" onclick="savePlatformUrl()">保存</button>
             </div>
             <div class="text-muted mt-1">Agent 自更新要回连平台取新版本；浏览器在本机打开时自动探测到的地址可能目标机不可达，可在此显式指定</div>
             <div id="agentPackageInfo" class="mt-2"></div>
@@ -132,7 +132,7 @@
     <div class="mt-3 border-top pt-3">
       <div class="d-flex justify-content-between align-items-center mb-2">
         <div class="fw-bold"><i class="bi bi-puzzle me-1"></i>统一插件能力（一个 Agent 支撑多块能力）</div>
-        <button class="btn btn-sm btn-outline-info" onclick="loadAgentPlugins()">刷新插件能力</button>
+        <button class="stx-btn stx-btn--sm stx-btn--outline" onclick="loadAgentPlugins()">刷新插件能力</button>
       </div>
       <div id="agentPluginList" class="small text-muted">点击「刷新插件能力」查看各 Agent 的 block-cdp / bmr / app-dr 支持状态。</div>
     </div>
@@ -140,17 +140,17 @@
 </div>
 
 <!-- Agent 版本与自动升级（2026-11-29） -->
-<div class="card mb-3" id="agentUpgradeCard">
-  <div class="card-body">
+<div class="stx-card mb-3" id="agentUpgradeCard">
+  <div class="stx-card-body">
     <div class="d-flex flex-wrap justify-content-between align-items-center mb-2">
       <div class="card-section-title mb-0">
         <i class="bi bi-arrow-up-circle"></i> <span data-i18n="Agent 版本与自动升级">Agent 版本与自动升级</span>
       </div>
       <div class="d-flex flex-wrap gap-2">
-        <button class="btn btn-sm btn-outline-secondary" onclick="AU.load()">
+        <button class="stx-btn stx-btn--sm stx-btn--outline" onclick="AU.load()">
           <i class="bi bi-arrow-repeat"></i> <span data-i18n="检查版本">检查版本</span>
         </button>
-        <button class="btn btn-sm btn-primary" onclick="AU.upgradeAll()" id="auUpgradeAllBtn">
+        <button class="stx-btn stx-btn--sm" onclick="AU.upgradeAll()" id="auUpgradeAllBtn">
           <i class="bi bi-cloud-arrow-up"></i> <span data-i18n="升级全部待升级">升级全部待升级</span>
         </button>
       </div>
@@ -158,41 +158,38 @@
 
     <div class="row g-2 align-items-end mb-3">
       <div class="col-md-2">
-        <label class="form-label mb-1" data-i18n="自动升级">自动升级</label>
-        <select class="form-select form-select-sm" id="auMode">
+        <label class="stx-label mb-1" data-i18n="自动升级">自动升级</label>
+        <select class="stx-select stx-select--sm" id="auMode">
           <option value="off" data-i18n="关闭（只手动）">关闭（只手动）</option>
           <option value="manual" data-i18n="只检查不升级">只检查不升级</option>
           <option value="auto" data-i18n="窗口内自动升级">窗口内自动升级</option>
         </select>
       </div>
       <div class="col-md-2">
-        <label class="form-label mb-1" data-i18n="维护窗口">维护窗口</label>
-        <input class="form-control form-control-sm font-monospace" id="auWindow"
+        <label class="stx-label mb-1" data-i18n="维护窗口">维护窗口</label>
+        <input class="stx-input stx-input--sm font-monospace" id="auWindow"
                placeholder="02:00-05:00">
       </div>
       <div class="col-md-2">
-        <label class="form-label mb-1" data-i18n="每批台数">每批台数</label>
-        <input class="form-control form-control-sm" id="auBatch" type="number" min="1" max="20">
+        <label class="stx-label mb-1" data-i18n="每批台数">每批台数</label>
+        <input class="stx-input stx-input--sm" id="auBatch" type="number" min="1" max="20">
       </div>
       <div class="col-md-2">
-        <button class="btn btn-sm btn-outline-primary" onclick="AU.saveCfg()">
+        <button class="stx-btn stx-btn--sm stx-btn--outline" onclick="AU.saveCfg()">
           <i class="bi bi-save"></i> <span data-i18n="保存策略">保存策略</span>
         </button>
       </div>
       <div class="col-md-2 d-flex align-items-end">
-        <div class="form-check">
-          <input class="form-check-input" type="checkbox" id="auWithPlugins" checked>
-          <label class="form-check-label small" for="auWithPlugins"
-                 data-i18n="同时升级依赖插件">同时升级依赖插件</label>
-        </div>
+        <label class="stx-check small" for="auWithPlugins"
+                 data-i18n="同时升级依赖插件"><input  type="checkbox" id="auWithPlugins" checked>同时升级依赖插件</label>
       </div>
       <div class="col-md-2 small text-muted" id="auCfgHint"></div>
     </div>
 
     <div class="small text-muted mb-2" id="auPluginHint"></div>
     <div class="table-responsive">
-      <table class="table table-sm align-middle mb-2">
-        <thead class="table-light"><tr>
+      <table class="stx-table stx-table--compact align-middle mb-2">
+        <thead class=""><tr>
           <th data-i18n="Agent">Agent</th><th data-i18n="主机">主机</th>
           <th data-i18n="当前版本">当前版本</th><th data-i18n="最新版本">最新版本</th>
           <th data-i18n="状态">状态</th><th class="text-end" data-i18n="操作">操作</th>
@@ -204,8 +201,8 @@
     <details class="small">
       <summary class="text-muted" data-i18n="升级历史（最近 20 条）">升级历史（最近 20 条）</summary>
       <div class="table-responsive mt-2">
-        <table class="table table-sm mb-0">
-          <thead class="table-light"><tr>
+        <table class="stx-table stx-table--compact mb-0">
+          <thead class=""><tr>
             <th data-i18n="时间">时间</th><th data-i18n="Agent">Agent</th>
             <th data-i18n="版本变化">版本变化</th><th data-i18n="结果">结果</th>
             <th data-i18n="操作人">操作人</th><th data-i18n="说明">说明</th>
@@ -218,32 +215,32 @@
 </div>
 
 <!-- 备份插件能力自报与传输协商 -->
-<div class="card mb-3">
-  <div class="card-header d-flex justify-content-between align-items-center flex-wrap gap-2">
+<div class="stx-card mb-3">
+  <div class="stx-card-head d-flex justify-content-between align-items-center flex-wrap gap-2">
     <b><i class="bi bi-cpu me-2"></i>备份插件能力与传输协商</b>
     <div class="d-flex gap-2 align-items-center">
-      <select class="form-select form-select-sm" id="ac_agent" style="width:260px">
+      <select class="stx-select stx-select--sm" id="ac_agent" style="width:260px">
         <option value="">选择已注册执行器…</option>
       </select>
-      <button class="btn btn-sm btn-outline-primary" onclick="loadAgentCaps()">
+      <button class="stx-btn stx-btn--sm stx-btn--outline" onclick="loadAgentCaps()">
         <i class="bi bi-arrow-repeat me-1"></i>读取能力自报
       </button>
     </div>
   </div>
-  <div class="card-body" id="ac_caps">
+  <div class="stx-card-body" id="ac_caps">
     <span class="text-muted small">选择执行器后点击「读取能力自报」：平台按插件<b>实际自报</b>的能力决定是否启用 gzip 传输压缩、断点续传与端到端 sha256 对账；插件未自报的能力不会被乐观假设。</span>
   </div>
 </div>
 
 <!-- 任务 × 通道 -->
-<div class="card mb-3">
-  <div class="card-header d-flex justify-content-between align-items-center">
+<div class="stx-card mb-3">
+  <div class="stx-card-head d-flex justify-content-between align-items-center">
     <span><i class="bi bi-diagram-3 me-1"></i>任务本次通道与侵入等级</span>
-    <input id="kw" class="form-control form-control-sm" style="width:200px" placeholder="过滤任务名/类型" oninput="render()">
+    <input id="kw" class="stx-input stx-input--sm" style="width:200px" placeholder="过滤任务名/类型" oninput="render()">
   </div>
   <div class="table-responsive">
-    <table class="table table-sm table-hover align-middle mb-0">
-      <thead class="table-light">
+    <table class="stx-table stx-table--compact align-middle mb-0">
+      <thead class="">
         <tr>
           <th>任务</th>
           <th>类型 / 模式</th>
@@ -257,39 +254,39 @@
       <tbody id="tb"></tbody>
     </table>
   </div>
-  <div class="card-footer text-muted small" id="empty_hint">加载中…</div>
+  <div class="stx-card-foot text-muted small" id="empty_hint">加载中…</div>
 </div>
 
 <!-- 通道说明书 -->
 <div class="row g-3">
   <div class="col-md-8">
-    <div class="card h-100">
-      <div class="card-header">通道清单与侵入等级定义</div>
-      <div class="card-body p-0">
-        <table class="table table-sm mb-0">
-          <thead class="table-light"><tr><th style="width:150px">通道</th><th style="width:70px">等级</th><th>实现位置 / 说明</th></tr></thead>
+    <div class="stx-card h-100">
+      <div class="stx-card-head">通道清单与侵入等级定义</div>
+      <div class="stx-card-body p-0">
+        <table class="stx-table stx-table--compact mb-0">
+          <thead class=""><tr><th style="width:150px">通道</th><th style="width:70px">等级</th><th>实现位置 / 说明</th></tr></thead>
           <tbody id="chanTb"></tbody>
         </table>
       </div>
     </div>
   </div>
   <div class="col-md-4">
-    <div class="card h-100">
-      <div class="card-header">等级含义与红线</div>
-      <div class="card-body small" id="levelBox"></div>
+    <div class="stx-card h-100">
+      <div class="stx-card-head">等级含义与红线</div>
+      <div class="stx-card-body small" id="levelBox"></div>
     </div>
   </div>
 </div>
 {% endblock %}
 
 {% block scripts %}
-<script src="/static/js/agent-upgrade.js?v=2026112915"></script>
+<script src="/static/js/agent-upgrade.js?v=2026120451"></script>
 <script>
 (function () {
   "use strict";
   let ROWS = [], LEVELS = {};
 
-  const LEVEL_CLASS = { A0: "bg-success", A1: "bg-success", A2: "bg-warning text-dark", A3: "bg-info text-dark", X: "bg-danger" };
+  const LEVEL_CLASS = { A0: "bg-success", A1: "bg-success", A2: "stx-badge--warning", A3: "stx-badge--info", X: "bg-danger" };
 
   async function api(method, url, body) {
     const opt = { method, headers: { "Content-Type": "application/json" } };
@@ -313,8 +310,8 @@
       box.innerHTML = agents.map(a => {
         const plugins = (a.plugins || []).map(p => {
           const badge = p.supported
-            ? '<span class="badge bg-success">支持</span>'
-            : '<span class="badge bg-secondary" title="' + esc(p.reason) + '">不支持</span>';
+            ? '<span class="stx-badge stx-badge--success-outline">支持</span>'
+            : '<span class="stx-badge stx-badge--outline" title="' + esc(p.reason) + '">不支持</span>';
           return '<div class="mb-1">' + badge + ' <b>' + esc(p.name) + '</b> v' +
             esc(p.version) + ' <span class="text-muted">(' + esc((p.actions || []).join(", ")) + ')</span>' +
             (p.supported ? '' : ' <span class="text-muted">' + esc(p.reason) + '</span>') + '</div>';
@@ -342,37 +339,35 @@
       `<option value="${a.id}">${esc(a.name || a.hostname)}（${esc(a.hostname)}:${esc(a.port)}）</option>`
     ).join("");
     const html = `
-      <div class="modal fade" id="installCmdModal" tabindex="-1">
-        <div class="modal-dialog modal-xl"><div class="modal-content">
-          <div class="modal-header py-2">
-            <h6 class="modal-title"><i class="bi bi-terminal me-1"></i>安装命令（手工部署）</h6>
-            <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      <dialog class="stx-modal stx-modal--xl" id="installCmdModal">
+          <div class="stx-modal-head">
+            <h3 class="stx-modal-title"><i class="bi bi-terminal"></i>安装命令（手工部署）</h3>
+            <button type="button" class="stx-modal-x" data-close aria-label="关闭"><i class="bi bi-x-lg"></i></button>
           </div>
-          <div class="modal-body">
+          <div class="stx-modal-body">
             <div class="row g-2 align-items-end mb-3">
-              <div class="col-md-5"><label class="form-label">Agent 记录</label>
-                <select class="form-select form-select-sm" id="ic_agent">${opts}</select></div>
-              <div class="col-md-4"><label class="form-label">目标系统</label>
-                <select class="form-select form-select-sm" id="ic_os">
+              <div class="col-md-5"><label class="stx-label">Agent 记录</label>
+                <select class="stx-select stx-select--sm" id="ic_agent">${opts}</select></div>
+              <div class="col-md-4"><label class="stx-label">目标系统</label>
+                <select class="stx-select stx-select--sm" id="ic_os">
                   <option value="linux">Linux（systemd 托管）</option>
                   <option value="windows">Windows（计划任务托管）</option>
                 </select></div>
-              <div class="col-md-3"><button class="btn btn-sm btn-primary w-100" onclick="genInstallCmd()">生成命令</button></div>
+              <div class="col-md-3"><button class="stx-btn stx-btn--sm stx-btn--block" onclick="genInstallCmd()">生成命令</button></div>
             </div>
-            <div class="alert alert-info small py-2" id="ic_tip">
+            <div class="stx-alert stx-alert--info small py-2" id="ic_tip">
               Linux 输出 systemd 部署脚本（需 root）；Windows 输出可直接粘贴到
               <b>管理员 PowerShell</b> 的脚本（下载发布物 → 注册开机自启计划任务 → 放行端口 → 探活）。
             </div>
             <pre id="ic_out" class="bg-light border rounded p-2 small" style="max-height:420px;overflow:auto;white-space:pre-wrap"></pre>
-            <button class="btn btn-sm btn-outline-secondary" id="ic_copy" disabled onclick="copyInstallCmd()">
+            <button class="stx-btn stx-btn--sm stx-btn--outline" id="ic_copy" disabled onclick="copyInstallCmd()">
               <i class="bi bi-clipboard me-1"></i>复制脚本
             </button>
           </div>
-        </div></div>
-      </div>`;
+      </dialog>`;
     document.getElementById("installCmdModal")?.remove();
     document.body.insertAdjacentHTML("beforeend", html);
-    new bootstrap.Modal(document.getElementById("installCmdModal")).show();
+    STX.modal(document.getElementById("installCmdModal")).show();
   };
 
   window.genInstallCmd = async function () {
@@ -407,18 +402,18 @@
     LEVELS = caps.invasion_levels || {};
     const s = tasks.summary || {};
     document.getElementById("s_total").textContent = s.total ?? ROWS.length;
-    document.getElementById("s_worst").innerHTML = '<span class="badge ' + (LEVEL_CLASS[s.worst_level] || "bg-secondary") + '">' + esc(s.worst_level || "-") + "</span>";
+    document.getElementById("s_worst").innerHTML = '<span class="stx-badge ' + (LEVEL_CLASS[s.worst_level] ||"bg-secondary") + '">' + esc(s.worst_level || "-") + "</span>";
     document.getElementById("s_worst_desc").textContent = s.worst_level_desc || "";
     document.getElementById("s_temp").textContent = s.temp_binary_tasks ?? 0;
 
     document.getElementById("chanTb").innerHTML = (caps.channels || []).map((c) =>
       "<tr><td>" + esc(c.name) + '<div class="text-muted small">' + esc(c.id) + "</div></td>" +
-      '<td><span class="badge ' + (LEVEL_CLASS[c.invasiveness] || "bg-secondary") + '">' + esc(c.invasiveness) + "</span></td>" +
+      '<td><span class="stx-badge ' + (LEVEL_CLASS[c.invasiveness] ||"bg-secondary") + '">' + esc(c.invasiveness) + "</span></td>" +
       "<td><code class='small'>" + esc(c.impl) + "</code><div class='text-muted small'>" + esc(c.note) + "</div></td></tr>").join("");
 
     document.getElementById("levelBox").innerHTML =
       Object.entries(LEVELS).map(([k, v]) =>
-        '<div class="mb-2"><span class="badge ' + (LEVEL_CLASS[k] || "bg-secondary") + '">' + esc(k) + "</span> " + esc(v) + "</div>").join("") +
+        '<div class="mb-2"><span class="stx-badge ' + (LEVEL_CLASS[k] ||"bg-secondary") + '">' + esc(k) + "</span> " + esc(v) + "</div>").join("") +
       '<div class="mt-3 text-danger"><b>红线（任何流程都不允许）</b><ul class="mb-0 mt-1">' +
       (caps.forbidden || []).map((f) => "<li>" + esc(f) + "</li>").join("") + "</ul></div>";
 
@@ -431,16 +426,16 @@
     const pg = Pager.slice("agentlessTasks", rows);
     document.getElementById("tb").innerHTML = pg.list.map((r) => {
       const chans = (r.channels || []).map((c) =>
-        '<span class="badge bg-light text-dark border me-1" title="' + esc(c.reason || "") + '">' + esc(c.name) + " · " + esc(c.invasiveness) + "</span>").join("");
+        '<span class="stx-badge stx-badge--outline me-1" title="' + esc(c.reason || "") + '">' + esc(c.name) + " · " + esc(c.invasiveness) + "</span>").join("");
       const reqs = (r.requires_target_config || []).map((x) => esc(x.item)).join("；") || (r.realtime ? "（实时链路已启用，见该库型 CDC 前置要求）" : "无");
       return "<tr><td>" + esc(r.task_name) + '<div class="text-muted small">任务 ID ' + esc(r.task_id) + "</div></td>" +
-        "<td>" + esc(r.db_type) + " / " + esc(r.backup_mode) + (r.realtime ? ' <span class="badge bg-info text-dark">实时</span>' : "") + "</td>" +
+        "<td>" + esc(r.db_type) + " / " + esc(r.backup_mode) + (r.realtime ? ' <span class="stx-badge stx-badge--outline">实时</span>' : "") + "</td>" +
         '<td class="small">' + esc(r.target) + "</td>" +
         "<td>" + (chans || '<span class="text-muted">-</span>') + "</td>" +
-        '<td><span class="badge ' + (LEVEL_CLASS[r.max_level] || "bg-secondary") + '">' + esc(r.max_level) + "</span>" +
+        '<td><span class="stx-badge ' + (LEVEL_CLASS[r.max_level] ||"bg-secondary") + '">' + esc(r.max_level) + "</span>" +
         (r.temp_binary ? '<div class="small text-warning">临时二进制</div>' : "") + "</td>" +
         '<td class="small">' + reqs + "</td>" +
-        '<td class="text-end text-nowrap"><button class="btn btn-sm btn-outline-info" onclick="BKP.runBackupPrecheck(' + esc(r.task_id) + ')" title="备份预检：先探测该任务能否成功备份"><i class="bi bi-clipboard-check"></i> 预检</button></td></tr>';
+        '<td class="text-end text-nowrap"><button class="stx-btn stx-btn--sm stx-btn--outline" onclick="BKP.runBackupPrecheck(' + esc(r.task_id) + ')" title="备份预检：先探测该任务能否成功备份"><i class="bi bi-clipboard-check"></i> 预检</button></td></tr>';
     }).join("");
     Pager.attach("agentlessTasks", document.getElementById("tb"), pg.page, pg.pages, pg.total, window.render);
     document.getElementById("empty_hint").textContent = rows.length ? ("共 " + rows.length + " 个任务（等级为本次执行通道推导值，目标端残留以取证为准）") : "无匹配任务";
@@ -493,21 +488,21 @@
         const online = raw.startsWith("online");
         const refused = /refused|Errno 111|连接失败|timed out/i.test(raw);
         let st;
-        if (online) st = '<span class="badge bg-success">在线</span>';
-        else if (refused) st = '<span class="badge bg-danger">服务未启动</span>';
-        else if (raw) st = '<span class="badge bg-secondary">离线/未知</span>';
-        else st = '<span class="badge bg-light text-dark border">未检查</span>';
+        if (online) st = '<span class="stx-badge stx-badge--success-outline">在线</span>';
+        else if (refused) st = '<span class="stx-badge stx-badge--outline">服务未启动</span>';
+        else if (raw) st = '<span class="stx-badge stx-badge--outline">离线/未知</span>';
+        else st = '<span class="stx-badge stx-badge--outline">未检查</span>';
         const reason = (!online && raw)
           ? '<div class="small text-muted mt-1" style="max-width:230px;word-break:break-all" title="' +
             esc(raw) + '">' + esc(raw.slice(0, 80)) + "</div>" : "";
         return "<tr><td>" + esc(a.hostname) + "</td><td>" + esc(a.port) + "</td>" +
-          '<td><span class="badge bg-light text-dark border">' + esc((a.transport || "auto").toUpperCase()) + "</span></td>" +
+          '<td><span class="stx-badge stx-badge--outline">' + esc((a.transport || "auto").toUpperCase()) + "</span></td>" +
           "<td>" + st + reason + "</td><td class='small text-muted'>" + esc(a.agent_version || "-") + " / " + esc(a.enc_algo || "-") + "</td>" +
           "<td>" + capBadge(a.cap_matrix) + "</td>" +
           "<td class='small text-muted'>" + esc((a.last_check_at || "-").replace("T", " ").slice(0, 19)) + "</td>" +
           '<td class="text-nowrap">' +
-          '<button class="btn btn-sm btn-outline-success me-1" onclick="probeAgent(' + a.id + ')" title="探活">探活</button>' +
-          '<button class="btn btn-sm btn-outline-danger" onclick="delAgent(' + a.id + ')" title="删除注册记录">删除</button></td></tr>';
+          '<button class="stx-btn stx-btn--sm stx-btn--outline me-1" onclick="probeAgent(' + a.id + ')" title="探活">探活</button>' +
+          '<button class="stx-btn stx-btn--sm stx-btn--danger-outline" onclick="delAgent(' + a.id + ')" title="删除注册记录">删除</button></td></tr>';
       }).join("");
     } catch (e) {
       tb.innerHTML = '<tr><td colspan="8" class="text-danger small">加载失败: ' + esc(String(e.message || e)) + "</td></tr>";
@@ -516,11 +511,11 @@
 
   // 能力徽章：平台期望能力 vs Agent 实际自报（缺项带原因，不虚报）
   window.capBadge = function (m) {
-    if (!m || !m.total) return '<span class="badge bg-light text-dark border">未采集</span>';
+    if (!m || !m.total) return '<span class="stx-badge stx-badge--outline">未采集</span>';
     const full = m.ok >= m.total;
     const cls = full ? "bg-success" : (m.ok > 0 ? "bg-warning" : "bg-danger");
     const miss = (m.missing || []).map((x) => x.label + "（" + x.reason + "）").join("；");
-    return '<span class="badge ' + cls + '" title="' + esc(miss || "全部能力就绪") + '">' +
+    return '<span class="stx-badge ' + cls + '" title="' + esc(miss || "全部能力就绪") + '">' +
       esc(m.ok) + "/" + esc(m.total) + " 能力</span>" +
       (full ? "" : '<div class="small text-muted mt-1" style="max-width:200px">' +
         esc((m.missing || []).map((x) => x.label).join("、")) + "</div>");
@@ -535,9 +530,9 @@
     try {
       const r = await api("GET", "/api/v1/agents/" + id + "/capabilities");
       const n = r.negotiation || {};
-      const yn = (v, t, f) => '<span class="badge bg-' + (v ? "success" : "secondary") + '">' + (v ? t : f) + "</span>";
+      const yn = (v, t, f) => '<span class="stx-badge bg-' + (v ?"success" : "secondary") + '">' + (v ? t : f) + "</span>";
       const feats = (n.features || []).map((f) =>
-        '<span class="badge bg-light text-dark border me-1">' + esc(f) + "</span>").join("") || "-";
+        '<span class="stx-badge stx-badge--outline me-1">' + esc(f) + "</span>").join("") || "-";
       const dirs = (n.allow_dirs || []).map((d) => "<code>" + esc(d) + "</code>").join("、") || "-";
       const mb = Math.round((n.digest_max_bytes || 0) / 1024 / 1024);
       const hasResume = (n.features || []).indexOf("resume") >= 0;
@@ -555,7 +550,7 @@
             '<div class="small">' + dirs + "</div></div>" +
         "</div>" +
         '<div class="mb-2"><span class="text-muted small me-2">自报特性：</span>' + feats + "</div>" +
-        '<table class="table table-sm mb-0"><thead class="table-light"><tr>' +
+        '<table class="stx-table stx-table--compact mb-0"><thead class=""><tr>' +
           "<th>能力</th><th>插件自报</th><th>平台实际决策</th></tr></thead><tbody>" +
           "<tr><td>传输压缩</td><td>" + esc((n.compress || []).join(", ") || "-") + "</td><td>" +
             yn(n.transport_gzip, "全新下载启用 gzip", "不启用") +
@@ -584,13 +579,12 @@
       rows.push([p.label || k, p.supported ? "已具备" : "不适用", p.reason || ""]);
     });
     const body = rows.map((r) =>
-      "<tr><td>" + esc(r[0]) + '</td><td><span class="badge bg-' +
-      (r[1] === "已具备" ? "success" : "secondary") + '">' + esc(r[1]) + "</span></td><td class='small text-muted'>" +
+      "<tr><td>" + esc(r[0]) + '</td><td><span class="stx-badge bg-' + (r[1] ==="已具备" ? "success" : "secondary") + '">' + esc(r[1]) + "</span></td><td class='small text-muted'>" +
       esc(r[2] || "-") + "</td></tr>").join("");
     return '<div class="mt-3 border-top pt-2">' +
       '<div class="d-flex align-items-center gap-2 mb-1"><b class="small">能力矩阵（平台期望 vs 目标机自报）</b>' +
       capBadge(m) + "</div>" +
-      '<table class="table table-sm mb-0"><thead class="table-light"><tr>' +
+      '<table class="stx-table stx-table--compact mb-0"><thead class=""><tr>' +
       "<th>能力项</th><th>状态</th><th>说明</th></tr></thead><tbody>" + body +
       "</tbody></table></div>";
   }
@@ -752,7 +746,7 @@
           } else {
             element.innerHTML = '<span class="text-warning">平台暂无 Agent 二进制发布包。</span>' +
               '<div class="text-muted mt-1">' + esc(reason) + '</div>' +
-              '<button type="button" class="btn btn-sm btn-outline-secondary mt-1" ' +
+              '<button type="button" class="stx-btn stx-btn--sm stx-btn--outline mt-1" ' +
               'onclick="dismissAgentPkgNotice()">知道了</button>';
           }
         }

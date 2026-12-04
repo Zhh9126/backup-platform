@@ -12,7 +12,7 @@
     <div class="page-card">
       <h6 style="font-size:var(--font-size-base);font-weight:600;color:var(--text-primary);margin-bottom:var(--space-md)">调度器</h6>
       <div id="schedInfo" class="small"></div>
-      <button class="btn btn-sm btn-outline-primary mt-2" id="reloadSchedBtn">
+      <button class="stx-btn stx-btn--sm stx-btn--outline mt-2" id="reloadSchedBtn">
         <i class="bi bi-arrow-repeat"></i> 重新加载调度
       </button>
     </div>
@@ -40,7 +40,7 @@
   .brand-set-hint { color: #8b97a6; font-size: .76rem; line-height: 1.6; margin-top: 8px; }
   .brand-counter { position: absolute; right: 10px; top: 50%; transform: translateY(-50%); color: #aab4c0; font-size: .74rem; pointer-events: none; }
   .brand-text-wrap { position: relative; }
-  .brand-text-wrap .form-control { padding-right: 56px; }
+  .brand-text-wrap .stx-input { padding-right: 56px; }
 </style>
 <div class="page-card mb-3" id="brandCard">
   <div class="d-flex justify-content-between align-items-center mb-3">
@@ -59,8 +59,8 @@
         <div class="brand-set-hint">支持 PNG / JPG / WEBP，单张不超过 2MB<br>建议宽度 ≤ 320px，高度自适应</div>
         <div class="d-flex gap-2 mt-2">
           <input type="file" id="brandLoginFile" class="d-none" accept="image/png,image/jpeg,image/webp">
-          <button class="btn btn-sm btn-primary" type="button" data-brand-pick="login"><i class="bi bi-upload"></i> 上传 Logo</button>
-          <button class="btn btn-sm btn-outline-secondary" type="button" data-brand-reset="login" id="brandLoginReset" disabled>恢复默认</button>
+          <button class="stx-btn stx-btn--sm" type="button" data-brand-pick="login"><i class="bi bi-upload"></i> 上传 Logo</button>
+          <button class="stx-btn stx-btn--sm stx-btn--outline" type="button" data-brand-reset="login" id="brandLoginReset" disabled>恢复默认</button>
         </div>
       </div>
     </div>
@@ -74,8 +74,8 @@
         <div class="brand-set-hint">支持 PNG / JPG / WEBP，单张不超过 2MB<br>建议正方形 1:1，显示尺寸 36px</div>
         <div class="d-flex gap-2 mt-2">
           <input type="file" id="brandSidebarFile" class="d-none" accept="image/png,image/jpeg,image/webp">
-          <button class="btn btn-sm btn-primary" type="button" data-brand-pick="sidebar"><i class="bi bi-upload"></i> 上传 Logo</button>
-          <button class="btn btn-sm btn-outline-secondary" type="button" data-brand-reset="sidebar" id="brandSidebarReset" disabled>恢复默认</button>
+          <button class="stx-btn stx-btn--sm" type="button" data-brand-pick="sidebar"><i class="bi bi-upload"></i> 上传 Logo</button>
+          <button class="stx-btn stx-btn--sm stx-btn--outline" type="button" data-brand-reset="sidebar" id="brandSidebarReset" disabled>恢复默认</button>
         </div>
       </div>
     </div>
@@ -83,22 +83,22 @@
 
   <div class="row g-3 mt-1">
     <div class="col-md-6">
-      <label class="form-label small">侧栏品牌名称</label>
+      <label class="stx-label small">侧栏品牌名称</label>
       <div class="brand-text-wrap">
-        <input class="form-control" id="brandNameInput" maxlength="32" placeholder="默认 AIDBM" autocomplete="off">
+        <input class="stx-input" id="brandNameInput" maxlength="32" placeholder="默认 AIDBM" autocomplete="off">
         <span class="brand-counter" id="brandNameCount">0 / 32</span>
       </div>
     </div>
     <div class="col-md-6">
-      <label class="form-label small">首页大标题</label>
+      <label class="stx-label small">首页大标题</label>
       <div class="brand-text-wrap">
-        <input class="form-control" id="brandTitleInput" maxlength="32" placeholder="默认 仪表看板" autocomplete="off">
+        <input class="stx-input" id="brandTitleInput" maxlength="32" placeholder="默认 仪表看板" autocomplete="off">
         <span class="brand-counter" id="brandTitleCount">0 / 32</span>
       </div>
     </div>
     <div class="col-12 d-flex align-items-center gap-2">
-      <button class="btn btn-sm btn-primary" type="button" id="brandSaveTextBtn"><i class="bi bi-check2"></i> 保存文字</button>
-      <button class="btn btn-sm btn-outline-secondary" type="button" id="brandResetTextBtn">恢复默认文字</button>
+      <button class="stx-btn stx-btn--sm" type="button" id="brandSaveTextBtn"><i class="bi bi-check2"></i> 保存文字</button>
+      <button class="stx-btn stx-btn--sm stx-btn--outline" type="button" id="brandResetTextBtn">恢复默认文字</button>
       <span class="small text-muted" id="brandMsg"></span>
     </div>
   </div>
@@ -110,7 +110,7 @@
     <div class="card-section-title mb-0">
       <i class="bi bi-shield-lock-fill text-warning"></i> 系统商业授权与纳管配额
     </div>
-    <span id="licBadgeTop" class="badge bg-secondary">检测中...</span>
+    <span id="licBadgeTop" class="stx-badge stx-badge--outline">检测中...</span>
   </div>
   <p class="form-text-hint mb-3">
     社区免费版默认各项备份与纳管功能（网络设备、数据库、文件、对象存储、虚拟机、AI 模型）每类最多支持纳管 <b id="licFreeQuotaHint">100</b> 个设备/任务。
@@ -123,7 +123,7 @@
       <div class="p-3 border rounded" style="background: rgba(255,255,255,0.03);">
         <div class="d-flex justify-content-between align-items-center mb-2">
           <span class="text-muted small">服务器物理网卡 MAC 地址（用于生成授权）</span>
-          <button class="btn btn-sm btn-outline-primary py-0 px-2" type="button" id="copyMacBtn">
+          <button class="stx-btn stx-btn--sm stx-btn--outline py-0 px-2" type="button" id="copyMacBtn">
             <i class="bi bi-clipboard"></i> 复制 MAC 地址
           </button>
         </div>
@@ -140,7 +140,7 @@
         <div class="text-muted small mb-1">当前运行授权模式</div>
         <div class="d-flex align-items-center gap-2">
           <span class="fs-5 fw-bold" id="licEditionText">社区免费版</span>
-          <span id="licEditionPill" class="badge bg-secondary small">每类限额 {{ license_info.get('quota_limit', 100) if license_info else 100 }} 台</span>
+          <span id="licEditionPill" class="stx-badge stx-badge--outline small">每类限额 {{ license_info.get('quota_limit', 100) if license_info else 100 }} 台</span>
         </div>
         <div class="text-muted small mt-2" id="licCustomerText">
           未激活商业授权 · 各项备份任务与网络设备每类上限为 {{ license_info.get('quota_limit', 100) if license_info else 100 }} 个
@@ -156,16 +156,16 @@
         <div class="text-muted small mb-2">版本选择（未授权环境生效）</div>
         <div class="row g-2 align-items-end">
           <div class="col-md-8">
-            <select class="form-select form-select-sm" id="licEditionSelect">
+            <select class="stx-select stx-select--sm" id="licEditionSelect">
               <option value="community" {% if not (license_info and license_info.get('edition') == 'professional_trial') %}selected{% endif %}>社区版（每类受控功能受上限限制）</option>
               <option value="professional" {% if license_info and license_info.get('edition') == 'professional_trial' %}selected{% endif %}>专业版（解除限额 · 未授权体验）</option>
             </select>
           </div>
           <div class="col-md-4">
-            <button class="btn btn-sm btn-primary w-100" type="button" id="licEditionSave">保存版本</button>
+            <button class="stx-btn stx-btn--sm stx-btn--block" type="button" id="licEditionSave">保存版本</button>
           </div>
         </div>
-        <div class="form-text" id="licEditionHint">已录入商业授权码时版本恒为企业永久版，此开关不生效。专业版为「未授权体验」：解除限额但徽标会标明未授权，正式对外请录入授权码。</div>
+        <div class="stx-hint" id="licEditionHint">已录入商业授权码时版本恒为企业永久版，此开关不生效。专业版为「未授权体验」：解除限额但徽标会标明未授权，正式对外请录入授权码。</div>
       </div>
     </div>
   </div>
@@ -174,7 +174,7 @@
   <div class="page-card mb-3" id="securityCard">
     <div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">
       <div class="card-section-title mb-0"><i class="bi bi-shield-exclamation"></i> 数据安全</div>
-      <a class="btn btn-sm btn-outline-primary" href="/ransomware">打开完整面板 <i class="bi bi-arrow-right"></i></a>
+      <a class="stx-btn stx-btn--sm stx-btn--outline" href="/ransomware">打开完整面板 <i class="bi bi-arrow-right"></i></a>
     </div>
     <div class="small text-muted mb-2">平台级防线：对所有任务、所有备份产物、所有恢复入口自动生效，无需逐任务开启。</div>
     <div class="row g-2 small" id="secSummary">
@@ -207,7 +207,7 @@
       </div></div>
     </div>
     <div class="table-responsive">
-      <table class="table table-sm table-hover align-middle mb-0">
+      <table class="stx-table stx-table--compact align-middle mb-0">
         <thead><tr><th style="width:45px">#</th><th>主机</th><th>来源</th><th>备份任务数</th><th>库型</th><th>计入授权</th></tr></thead>
         <tbody id="licServerTable"><tr><td colspan="6" class="text-muted">加载中…</td></tr></tbody>
       </table>
@@ -217,29 +217,29 @@
   <!-- 激活区域 -->
   <div class="border-top pt-3 mt-3" id="licActivateArea">
     <div class="d-flex justify-content-between align-items-center mb-2">
-      <label class="form-label fw-bold mb-0">
+      <label class="stx-label fw-bold mb-0">
         <i class="bi bi-key-fill text-warning"></i> 录入永久企业授权码
       </label>
       <span class="text-muted small">格式：<code>AIDBM-LIC1-...</code></span>
     </div>
     <div class="input-group mb-2">
-      <input type="text" class="form-control font-monospace" id="licCodeInput" placeholder="在此粘贴从授权发号平台生成的完整授权码...">
-      <button class="btn btn-primary" id="licActivateBtn" type="button">
+      <input type="text" class="stx-input font-monospace" id="licCodeInput" placeholder="在此粘贴从授权发号平台生成的完整授权码...">
+      <button class="stx-btn" id="licActivateBtn" type="button">
         <i class="bi bi-patch-check"></i> 验证并激活永久授权
       </button>
     </div>
-    <div id="licActiveDetails" class="alert alert-success d-none mb-2">
+    <div id="licActiveDetails" class="stx-alert stx-alert--success d-none mb-2">
       <div class="d-flex justify-content-between align-items-center">
         <div>
           <strong><i class="bi bi-check-circle-fill"></i> 企业永久授权已生效！</strong>
           <div class="small mt-1" id="licDetailText">已全量解锁，所有备份与网络设备无上限纳管。</div>
         </div>
-        <button class="btn btn-sm btn-outline-danger" id="licDeactivateBtn" type="button">
+        <button class="stx-btn stx-btn--sm stx-btn--danger-outline" id="licDeactivateBtn" type="button">
           <i class="bi bi-x-circle"></i> 注销当前授权
         </button>
       </div>
     </div>
-    <div id="licMsg" class="form-text"></div>
+    <div id="licMsg" class="stx-hint"></div>
   </div>
 </div>
 
@@ -283,8 +283,8 @@ document.addEventListener("DOMContentLoaded", function () {
     const brandBadge = document.getElementById("brandEditionBadge");
 
     if (isCurrentlyLicensed) {
-      badgeTop.className = "badge bg-warning text-dark";
-      badgeTop.innerHTML = '<i class="bi bi-shield-fill-check"></i> 企业永久版';
+      badgeTop.className = "badge stx-badge--warning";
+      badgeTop.innerHTML = '<i class="bi bi-shield-fill-check"></i>企业永久版';
       edText.textContent = "企业永久版 (终身)";
       edText.className = "fs-5 fw-bold text-warning";
       edPill.className = "badge bg-success";
@@ -299,24 +299,33 @@ document.addEventListener("DOMContentLoaded", function () {
 
       if (brandBadge) {
         brandBadge.className = "brand-edition brand-edition-enterprise";
-        brandBadge.innerHTML = '<i class="bi bi-shield-fill-check"></i> 企业永久版';
+        brandBadge.innerHTML = '<i class="bi bi-shield-fill-check"></i>企业永久版';
       }
     } else {
-      badgeTop.className = "badge bg-info text-dark";
-      badgeTop.innerHTML = '<i class="bi bi-box"></i> 社区免费版';
-      edText.textContent = "社区免费版";
+      // 未授权分两态：社区版（有配额上限）与专业版体验（解除限额但未授权）。
+      // 之前这里一律渲染成「社区版」，切到专业版后侧栏徽章与实际版本不符。
+      const isProTrial = (lic && lic.edition === "professional_trial");
+      badgeTop.className = "badge stx-badge--info";
+      badgeTop.innerHTML = isProTrial
+        ? '<i class="bi bi-star-fill"></i>专业版（未授权体验）'
+        : '<i class="bi bi-box"></i>社区免费版';
+      edText.textContent = isProTrial ? "专业版（解除限额 · 未授权体验）" : "社区免费版";
       edText.className = "fs-5 fw-bold text-info";
       edPill.className = "badge bg-secondary";
-      edPill.textContent = "每类限额 " + freeQuota + " 台";
-      custText.textContent = "未激活商业授权 · 各项备份任务与网络设备每类上限为 " + freeQuota + " 个";
+      edPill.textContent = isProTrial ? "已解除限额" : ("每类限额 " + freeQuota + " 台");
+      custText.textContent = isProTrial
+        ? "未授权体验：限额已解除，但徽标会标明未授权；正式对外请在下方录入商业授权码"
+        : ("未激活商业授权 · 各项备份任务与网络设备每类上限为 " + freeQuota + " 个");
 
       actInput.classList.remove("d-none");
       actBtn.classList.remove("d-none");
       activeDetails.classList.add("d-none");
 
       if (brandBadge) {
-        brandBadge.className = "brand-edition";
-        brandBadge.innerHTML = '<i class="bi bi-box"></i> 社区版';
+        brandBadge.className = isProTrial ? "brand-edition brand-edition-pro" : "brand-edition";
+        brandBadge.innerHTML = isProTrial
+          ? '<i class="bi bi-star-fill"></i>专业版'
+          : '<i class="bi bi-box"></i>社区版';
       }
     }
 
@@ -354,7 +363,7 @@ document.addEventListener("DOMContentLoaded", function () {
           <div class="p-2 border rounded" style="background: rgba(255,255,255,0.02);">
             <div class="d-flex justify-content-between align-items-center mb-1">
               <span class="small fw-semibold"><i class="bi ${icon} me-1"></i> ${escapeHtml(q.label)}</span>
-              <span class="badge ${licensed ? 'bg-success' : (full ? 'bg-danger' : 'bg-secondary')} small">
+              <span class="stx-badge ${licensed ? 'bg-success' : (full ? 'bg-danger' : 'bg-secondary')} small">
                 ${used} / ${limit}
               </span>
             </div>
@@ -393,7 +402,7 @@ document.addEventListener("DOMContentLoaded", function () {
     const code = document.getElementById("licCodeInput").value.trim();
     const msg = document.getElementById("licMsg");
     if (!code) {
-      msg.className = "form-text text-danger";
+      msg.className = "stx-hint text-danger";
       msg.textContent = "请输入授权码后再执行激活";
       return;
     }
@@ -411,16 +420,16 @@ document.addEventListener("DOMContentLoaded", function () {
       });
       const res = await resp.json();
       if (res.code === 0) {
-        msg.className = "form-text text-success";
+        msg.className = "stx-hint text-success";
         msg.textContent = "✓ " + res.msg;
         alert("🎉 永久企业版授权激活成功！\n\n已解除网络设备、数据库、文件、对象存储、虚拟机、AI 模型全部模块的纳管限制。");
         renderLicenseUI(res.data, res.quotas);
       } else {
-        msg.className = "form-text text-danger";
+        msg.className = "stx-hint text-danger";
         msg.textContent = "激活失败: " + (res.error || res.message || "未知错误");
       }
     } catch (e) {
-      msg.className = "form-text text-danger";
+      msg.className = "stx-hint text-danger";
       msg.textContent = "激活请求异常: " + e;
     } finally {
       btn.disabled = false;
@@ -484,8 +493,8 @@ document.addEventListener("DOMContentLoaded", function () {
         + '<td>' + s.task_count + '</td>'
         + '<td class="small">' + escapeHtml((s.db_types || []).join("、") || "-") + '</td>'
         + '<td>' + (s.is_platform_self
-            ? '<span class="badge bg-secondary">平台自身 · 不计</span>'
-            : '<span class="badge bg-info">计入</span>') + '</td></tr>';
+            ? '<span class="stx-badge stx-badge--outline">平台自身 · 不计</span>'
+            : '<span class="stx-badge stx-badge--outline">计入</span>') + '</td></tr>';
     }).join("");
   }
 
@@ -498,65 +507,53 @@ document.addEventListener("DOMContentLoaded", function () {
   <p class="form-text-hint mb-3">备份/同步失败、巡检异常时，通过以下渠道第一时间告警。邮件渠道使用 SMTP 发送。</p>
   <div class="row g-3">
     <div class="col-12">
-      <div class="form-check form-check-inline">
-        <input class="form-check-input" type="checkbox" id="n_enabled">
-        <label class="form-check-label">启用通知</label>
-      </div>
-      <div class="form-check form-check-inline">
-        <input class="form-check-input" type="checkbox" id="n_on_success">
-        <label class="form-check-label">成功时通知</label>
-      </div>
-      <div class="form-check form-check-inline">
-        <input class="form-check-input" type="checkbox" id="n_on_failure" checked>
-        <label class="form-check-label">失败时通知</label>
-      </div>
+      <label class="stx-check"><input  type="checkbox" id="n_enabled">启用通知</label>
+      <label class="stx-check"><input  type="checkbox" id="n_on_success">成功时通知</label>
+      <label class="stx-check"><input  type="checkbox" id="n_on_failure" checked>失败时通知</label>
     </div>
-    <div class="col-md-4"><label class="form-label">SMTP 主机</label>
-      <input class="form-control" id="n_smtp_host" placeholder="如 smtp.qq.com / smtp.163.com / smtp.gmail.com">
-      <div class="form-text">注意是 SMTP <b>服务器地址</b>，不是邮箱地址本身</div>
+    <div class="col-md-4"><label class="stx-label">SMTP 主机</label>
+      <input class="stx-input" id="n_smtp_host" placeholder="如 smtp.qq.com / smtp.163.com / smtp.gmail.com">
+      <div class="stx-hint">注意是 SMTP <b>服务器地址</b>，不是邮箱地址本身</div>
     </div>
-    <div class="col-md-2"><label class="form-label">端口</label>
-      <input class="form-control" id="n_smtp_port" type="number" value="465">
-      <div class="form-text">QQ/163/Gmail: 465(SSL) 或 587(STARTTLS)</div>
+    <div class="col-md-2"><label class="stx-label">端口</label>
+      <input class="stx-input" id="n_smtp_port" type="number" value="465">
+      <div class="stx-hint">QQ/163/Gmail: 465(SSL) 或 587(STARTTLS)</div>
     </div>
-    <div class="col-md-3"><label class="form-label">SMTP 用户</label><input class="form-control" id="n_smtp_user" placeholder="完整邮箱地址"></div>
-    <div class="col-md-3"><label class="form-label">SMTP 密码 / 授权码</label>
-      <input class="form-control" id="n_smtp_password" type="password" placeholder="留空表示不修改">
-      <div class="form-text">
+    <div class="col-md-3"><label class="stx-label">SMTP 用户</label><input class="stx-input" id="n_smtp_user" placeholder="完整邮箱地址"></div>
+    <div class="col-md-3"><label class="stx-label">SMTP 密码 / 授权码</label>
+      <input class="stx-input" id="n_smtp_password" type="password" placeholder="留空表示不修改">
+      <div class="stx-hint">
         <span class="text-danger">QQ/163/Gmail 必须用「<b>授权码</b>」，不是登录密码。</span>
         <span class="text-muted d-block" id="n_pw_status">已保存（页面不回显明文，留在 DB 加密）</span>
       </div>
     </div>
-    <div class="col-md-4"><label class="form-label">发件人</label><input class="form-control" id="n_from_addr" placeholder="backup@your.com"></div>
-    <div class="col-md-5"><label class="form-label">收件人（逗号分隔）</label><input class="form-control" id="n_to" placeholder="ops@your.com, dba@your.com"></div>
+    <div class="col-md-4"><label class="stx-label">发件人</label><input class="stx-input" id="n_from_addr" placeholder="backup@your.com"></div>
+    <div class="col-md-5"><label class="stx-label">收件人（逗号分隔）</label><input class="stx-input" id="n_to" placeholder="ops@your.com, dba@your.com"></div>
     <div class="col-md-3 d-flex align-items-end">
-      <div class="form-check">
-        <input class="form-check-input" type="checkbox" id="n_use_tls" checked>
-        <label class="form-check-label">使用 TLS/SSL（推荐）</label>
-      </div>
+      <label class="stx-check"><input  type="checkbox" id="n_use_tls" checked>使用 TLS/SSL（推荐）</label>
     </div>
-    <div class="col-12"><hr class="my-2"><label class="form-label fw-bold mb-0"><i class="bi bi-phone"></i> 短信渠道（通用 HTTP 短信网关）</label>
-      <div class="form-text">适配企业内自建短信网关（短信猫/运营商行业网关）：URL 与参数模板中用 <code>{phone}</code> <code>{title}</code> <code>{content}</code> 占位符，网关返回 HTTP 2xx 即视为成功。</div>
+    <div class="col-12"><hr class="my-2"><label class="stx-label fw-bold mb-0"><i class="bi bi-phone"></i> 短信渠道（通用 HTTP 短信网关）</label>
+      <div class="stx-hint">适配企业内自建短信网关（短信猫/运营商行业网关）：URL 与参数模板中用 <code>{phone}</code> <code>{title}</code> <code>{content}</code> 占位符，网关返回 HTTP 2xx 即视为成功。</div>
     </div>
-    <div class="col-md-5"><label class="form-label">短信网关 URL</label>
-      <input class="form-control" id="n_sms_url" placeholder="如 http://sms-gw.inner:8080/send">
+    <div class="col-md-5"><label class="stx-label">短信网关 URL</label>
+      <input class="stx-input" id="n_sms_url" placeholder="如 http://sms-gw.inner:8080/send">
     </div>
-    <div class="col-md-2"><label class="form-label">请求方式</label>
-      <select class="form-select" id="n_sms_method"><option value="GET">GET</option><option value="POST">POST(JSON)</option></select>
+    <div class="col-md-2"><label class="stx-label">请求方式</label>
+      <select class="stx-select" id="n_sms_method"><option value="GET">GET</option><option value="POST">POST(JSON)</option></select>
     </div>
-    <div class="col-md-5"><label class="form-label">手机号（逗号分隔）</label>
-      <input class="form-control" id="n_sms_phones" placeholder="13800000001,13800000002">
+    <div class="col-md-5"><label class="stx-label">手机号（逗号分隔）</label>
+      <input class="stx-input" id="n_sms_phones" placeholder="13800000001,13800000002">
     </div>
-    <div class="col-md-6"><label class="form-label">参数模板（POST 为 JSON body；GET 为查询串；留空则 GET 仅用 URL 占位符）</label>
-      <textarea class="form-control font-monospace" id="n_sms_params" rows="2" placeholder='{"mobile":"{phone}","content":"{title} {content}"}'></textarea>
+    <div class="col-md-6"><label class="stx-label">参数模板（POST 为 JSON body；GET 为查询串；留空则 GET 仅用 URL 占位符）</label>
+      <textarea class="stx-textarea font-monospace" id="n_sms_params" rows="2" placeholder='{"mobile":"{phone}","content":"{title} {content}"}'></textarea>
     </div>
-    <div class="col-md-6"><label class="form-label">自定义请求头 JSON（可选，用于网关鉴权）</label>
-      <textarea class="form-control font-monospace" id="n_sms_headers" rows="2" placeholder='{"X-API-Key":"xxxx"}'></textarea>
+    <div class="col-md-6"><label class="stx-label">自定义请求头 JSON（可选，用于网关鉴权）</label>
+      <textarea class="stx-textarea font-monospace" id="n_sms_headers" rows="2" placeholder='{"X-API-Key":"xxxx"}'></textarea>
     </div>
     <div class="col-12">
-      <button class="btn btn-primary" id="saveNotifyBtn"><i class="bi bi-save"></i> 保存通知配置</button>
-      <button class="btn btn-outline-info ms-2" id="testNotifyBtn" type="button"><i class="bi bi-envelope-paper"></i> 发送测试通知（邮件+短信）</button>
-      <span class="form-text ms-2 text-muted">先「保存」再「测试」，失败会有具体错误提示</span>
+      <button class="stx-btn" id="saveNotifyBtn"><i class="bi bi-save"></i> 保存通知配置</button>
+      <button class="stx-btn stx-btn--outline ms-2" id="testNotifyBtn" type="button"><i class="bi bi-envelope-paper"></i> 发送测试通知（邮件+短信）</button>
+      <span class="stx-hint ms-2 text-muted">先「保存」再「测试」，失败会有具体错误提示</span>
     </div>
   </div>
 </div>
@@ -565,23 +562,17 @@ document.addEventListener("DOMContentLoaded", function () {
 <div class="page-card">
   <div class="card-section-title"><i class="bi bi-shield-lock"></i> 高危操作防护</div>
   <p class="form-text-hint mb-2">开启后，<b>恢复执行、备份清理执行、删除任务、删除主机</b>等高危操作需要输入页面展示的 4 位验证码二次确认（验证码 5 分钟有效、一次性）。默认关闭，不影响现有自动化与脚本调用。</p>
-  <div class="form-check">
-    <input class="form-check-input" type="checkbox" id="og_vc_enabled">
-    <label class="form-check-label">高危操作需要验证码确认</label>
-  </div>
-  <div class="form-check">
-    <input class="form-check-input" type="checkbox" id="og_restore_precheck">
-    <label class="form-check-label">恢复前自动校验（预检通过才执行恢复）</label>
+  <label class="stx-check"><input  type="checkbox" id="og_vc_enabled">高危操作需要验证码确认</label>
+  <label class="stx-check"><input  type="checkbox" id="og_restore_precheck">恢复前自动校验（预检通过才执行恢复）</label>
     <div class="form-text-hint">提交恢复时自动检测：产物存在与完整性（sha256）、结构嗅探、恢复目标通道、恢复工具就绪、解包空间。检测到阻断项（产物缺失/损坏/校验不一致等）直接拦截本次恢复并弹报告；所有数据库类型统一生效。默认开启。</div>
-  </div>
-  <button class="btn btn-primary mt-2" id="ogSaveBtn"><i class="bi bi-save"></i> 保存安全设置</button>
-  <span class="form-text ms-2 text-muted" id="og_result"></span>
+  <button class="stx-btn mt-2" id="ogSaveBtn"><i class="bi bi-save"></i> 保存安全设置</button>
+  <span class="stx-hint ms-2 text-muted" id="og_result"></span>
 </div>
 
 <!-- 备份存储安全：容器未挂卷 / 程序目录内 → 容器重建即丢备份（可一键迁移） -->
 <div class="page-card" id="storageSafetyCard">
   <div class="card-section-title"><i class="bi bi-hdd-stack"></i> 备份存储安全</div>
-  <div class="alert alert-secondary py-2 mb-2" id="ssAlert"><span id="ssMessage"></span></div>
+  <div class="stx-alert py-2 mb-2" id="ssAlert"><span id="ssMessage"></span></div>
   <div class="row g-2 small">
     <div class="col-md-6"><span class="text-muted">容器内路径：</span><code id="ssPath">-</code></div>
     <div class="col-md-6"><span class="text-muted">宿主机路径：</span><code id="ssHostPath">-</code></div>
@@ -589,16 +580,16 @@ document.addEventListener("DOMContentLoaded", function () {
     <div class="col-md-6"><span class="text-muted">推荐启动参数：</span><code id="ssDockerFlag">-</code></div>
   </div>
   <div class="row g-2 align-items-end mt-2" id="ssFixRow">
-    <div class="col-md-5"><label class="form-label small">迁移到已挂载目录</label><select class="form-select form-select-sm" id="ssTarget"></select></div>
-    <div class="col-md-3"><div class="form-check"><input class="form-check-input" type="checkbox" id="ssMove" checked><label class="form-check-label" for="ssMove">一并搬移现有产物</label></div></div>
-    <div class="col-md-2"><button class="btn btn-primary btn-sm w-100" id="ssMigrateBtn">执行迁移</button></div>
-    <div class="col-md-12"><span class="form-text text-muted" id="ssResult"></span></div>
+    <div class="col-md-5"><label class="stx-label small">迁移到已挂载目录</label><select class="stx-select stx-select--sm" id="ssTarget"></select></div>
+    <div class="col-md-3"><label class="stx-check" for="ssMove"><input  type="checkbox" id="ssMove" checked>一并搬移现有产物</label></div>
+    <div class="col-md-2"><button class="stx-btn stx-btn--sm stx-btn--block" id="ssMigrateBtn">执行迁移</button></div>
+    <div class="col-md-12"><span class="stx-hint text-muted" id="ssResult"></span></div>
   </div>
   <div class="d-flex align-items-center gap-2 mt-2">
-    <button class="btn btn-outline-secondary btn-sm" type="button" onclick="resetStorageSafetyBanner()">
+    <button class="stx-btn stx-btn--outline stx-btn--sm" type="button" onclick="resetStorageSafetyBanner()">
       <i class="bi bi-bell"></i> 重新开启仪表看板安全提示
     </button>
-    <span class="form-text text-muted" id="ssBannerState"></span>
+    <span class="stx-hint text-muted" id="ssBannerState"></span>
   </div>
 </div>
 <script>
@@ -670,26 +661,23 @@ document.addEventListener("DOMContentLoaded", function () {
   </p>
   <div class="row g-2 align-items-end">
     <div class="col-md-3">
-      <div class="form-check">
-        <input class="form-check-input" type="checkbox" id="sg_enabled">
-        <label class="form-check-label">启用源端 CPU 保护</label>
-      </div>
+      <label class="stx-check"><input  type="checkbox" id="sg_enabled">启用源端 CPU 保护</label>
     </div>
-    <div class="col-md-2"><label class="form-label small">拒绝阈值 %</label><input class="form-control form-control-sm" type="number" id="sg_block" min="1" max="100"></div>
-    <div class="col-md-2"><label class="form-label small">降级阈值 %</label><input class="form-control form-control-sm" type="number" id="sg_throttle" min="1" max="100"></div>
-    <div class="col-md-2"><label class="form-label small">限速 KB/s</label><input class="form-control form-control-sm" type="number" id="sg_kbps" min="0"></div>
-    <div class="col-md-1"><label class="form-label small">并行度</label><input class="form-control form-control-sm" type="number" id="sg_parallel" min="1"></div>
-    <div class="col-md-2"><button class="btn btn-primary btn-sm w-100" id="sgSaveBtn"><i class="bi bi-save"></i> 保存</button></div>
+    <div class="col-md-2"><label class="stx-label small">拒绝阈值 %</label><input class="stx-input stx-input--sm" type="number" id="sg_block" min="1" max="100"></div>
+    <div class="col-md-2"><label class="stx-label small">降级阈值 %</label><input class="stx-input stx-input--sm" type="number" id="sg_throttle" min="1" max="100"></div>
+    <div class="col-md-2"><label class="stx-label small">限速 KB/s</label><input class="stx-input stx-input--sm" type="number" id="sg_kbps" min="0"></div>
+    <div class="col-md-1"><label class="stx-label small">并行度</label><input class="stx-input stx-input--sm" type="number" id="sg_parallel" min="1"></div>
+    <div class="col-md-2"><button class="stx-btn stx-btn--sm stx-btn--block" id="sgSaveBtn"><i class="bi bi-save"></i> 保存</button></div>
   </div>
   <div class="mt-3 border-top pt-2">
-    <label class="form-label small">负载采样与最佳窗口（填任务 ID 可针对单任务；留空按全部主机统计）</label>
+    <label class="stx-label small">负载采样与最佳窗口（填任务 ID 可针对单任务；留空按全部主机统计）</label>
     <div class="input-group input-group-sm">
-      <input class="form-control" id="sg_task_id" placeholder="任务 ID（可选）">
-      <button class="btn btn-outline-secondary" type="button" id="sgSampleBtn">实时采样</button>
-      <button class="btn btn-outline-secondary" type="button" id="sgWindowBtn">推荐窗口</button>
-      <button class="btn btn-outline-primary" type="button" id="sgApplyBtn">应用到任务调度</button>
+      <input class="stx-input" id="sg_task_id" placeholder="任务 ID（可选）">
+      <button class="stx-btn stx-btn--outline" type="button" id="sgSampleBtn">实时采样</button>
+      <button class="stx-btn stx-btn--outline" type="button" id="sgWindowBtn">推荐窗口</button>
+      <button class="stx-btn stx-btn--outline" type="button" id="sgApplyBtn">应用到任务调度</button>
     </div>
-    <div class="form-text mt-1" id="sg_result">未采样</div>
+    <div class="stx-hint mt-1" id="sg_result">未采样</div>
   </div>
 </div>
 
@@ -697,12 +685,9 @@ document.addEventListener("DOMContentLoaded", function () {
 <div class="page-card">
   <div class="card-section-title"><i class="bi bi-shield-check"></i> 强口令策略（三员管理配套）</div>
   <p class="form-text-hint mb-2">开启后，创建用户 / 重置密码 / 自助改密时强制校验：<b>长度 ≥ 8 位且包含大写字母、小写字母、数字</b>。账号级登录锁定已内置：连续失败 5 次锁定 15 分钟（自动解锁）。三员角色在「用户管理」页分配。</p>
-  <div class="form-check">
-    <input class="form-check-input" type="checkbox" id="pp_enabled">
-    <label class="form-check-label">启用强口令策略（≥8 位 + 大小写 + 数字）</label>
-  </div>
-  <button class="btn btn-primary mt-2" id="ppSaveBtn"><i class="bi bi-save"></i> 保存口令策略</button>
-  <span class="form-text ms-2 text-muted" id="pp_result"></span>
+  <label class="stx-check"><input  type="checkbox" id="pp_enabled">启用强口令策略（≥8 位 + 大小写 + 数字）</label>
+  <button class="stx-btn mt-2" id="ppSaveBtn"><i class="bi bi-save"></i> 保存口令策略</button>
+  <span class="stx-hint ms-2 text-muted" id="pp_result"></span>
 </div>
 
 <!-- AI预测告警配置 -->
@@ -711,51 +696,48 @@ document.addEventListener("DOMContentLoaded", function () {
   <p class="form-text-hint mb-3">规则 + 轻量统计引擎预测备份失败 / 存储将满 / 链路劣化 / 演练超期 / RPO 突破风险。配置也可在「AI 预测告警」页面修改。</p>
   <div class="row g-3">
     <div class="col-md-3">
-      <div class="form-check form-switch">
-        <input class="form-check-input" type="checkbox" id="ai_cfg_enabled" checked>
-        <label class="form-check-label" for="ai_cfg_enabled">启用 AI 预测</label>
-      </div>
+      <label class="stx-check" for="ai_cfg_enabled"><input class="stx-switch" type="checkbox" id="ai_cfg_enabled" checked>启用 AI 预测</label>
     </div>
     <div class="col-md-3">
-      <label class="form-label small">记录阈值（最低级别）</label>
-      <select class="form-select form-select-sm" id="ai_cfg_min_level">
+      <label class="stx-label small">记录阈值（最低级别）</label>
+      <select class="stx-select stx-select--sm" id="ai_cfg_min_level">
         <option value="low">low</option>
         <option value="medium">medium</option>
         <option value="high">high</option>
       </select>
     </div>
     <div class="col-md-3">
-      <label class="form-label small">自动通知级别</label>
-      <select class="form-select form-select-sm" id="ai_cfg_notify_on">
+      <label class="stx-label small">自动通知级别</label>
+      <select class="stx-select stx-select--sm" id="ai_cfg_notify_on">
         <option value="medium">medium</option>
         <option value="high">high</option>
         <option value="critical">critical</option>
       </select>
     </div>
     <div class="col-md-3">
-      <label class="form-label small">分析周期（小时）</label>
-      <input type="number" class="form-control form-control-sm" id="ai_cfg_interval" value="6" min="1">
+      <label class="stx-label small">分析周期（小时）</label>
+      <input type="number" class="stx-input stx-input--sm" id="ai_cfg_interval" value="6" min="1">
     </div>
   </div>
   <div class="mt-3">
-    <button class="btn btn-primary btn-sm" id="saveAiConfigBtn">
+    <button class="stx-btn stx-btn--sm" id="saveAiConfigBtn">
       <i class="bi bi-save me-1"></i>保存 AI 告警配置
     </button>
   </div>
-  <div class="alert alert-danger d-none mt-3" id="aiCfgError"></div>
+  <div class="stx-alert stx-alert--danger d-none mt-3" id="aiCfgError"></div>
 </div>
 
 <!-- AI模型接入配置 -->
 <div class="page-card">
   <div class="card-section-title">
     <i class="bi bi-cpu me-1"></i> AI模型接入配置
-    <span class="badge ms-2" id="aiModelStatusBadge">未配置</span>
+    <span class="stx-badge ms-2" id="aiModelStatusBadge">未配置</span>
   </div>
   <p class="form-text-hint mb-3">配置远程大模型 API 或本地模型路径，启用后 AI 预测引擎将调用模型进行深度推理；未启用或模型调用失败时自动降级到规则引擎。</p>
 
   <!-- 折叠开关 -->
   <div class="mb-2">
-    <button class="btn btn-sm btn-outline-secondary" type="button" data-bs-toggle="collapse" data-bs-target="#aiModelConfigCollapse" aria-expanded="false">
+    <button class="stx-btn stx-btn--sm stx-btn--outline" type="button" data-bs-toggle="collapse" data-bs-target="#aiModelConfigCollapse" aria-expanded="false">
       <i class="bi bi-chevron-expand me-1"></i>展开/折叠模型配置
     </button>
   </div>
@@ -763,14 +745,11 @@ document.addEventListener("DOMContentLoaded", function () {
   <div class="collapse" id="aiModelConfigCollapse">
     <div class="row g-3">
       <div class="col-md-3">
-        <div class="form-check form-switch">
-          <input class="form-check-input" type="checkbox" id="ai_model_enabled">
-          <label class="form-check-label" for="ai_model_enabled">启用模型推理</label>
-        </div>
+        <label class="stx-check" for="ai_model_enabled"><input class="stx-switch" type="checkbox" id="ai_model_enabled">启用模型推理</label>
       </div>
       <div class="col-md-3">
-        <label class="form-label small">厂商</label>
-        <select class="form-select form-select-sm" id="ai_model_provider" onchange="toggleAiModelProviderFields()">
+        <label class="stx-label small">厂商</label>
+        <select class="stx-select stx-select--sm" id="ai_model_provider" onchange="toggleAiModelProviderFields()">
           <option value="openai">OpenAI</option>
           <option value="moma">中国移动 MoMA</option>
           <option value="zhipu">智谱 Zhipu</option>
@@ -783,61 +762,58 @@ document.addEventListener("DOMContentLoaded", function () {
         </select>
       </div>
       <div class="col-md-6 ai-model-remote-field">
-        <label class="form-label small">端点 URL</label>
-        <input type="text" class="form-control form-control-sm" id="ai_model_endpoint" placeholder="如 https://api.openai.com 或 http://localhost:11434">
+        <label class="stx-label small">端点 URL</label>
+        <input type="text" class="stx-input stx-input--sm" id="ai_model_endpoint" placeholder="如 https://api.openai.com 或 http://localhost:11434">
       </div>
       <div class="col-md-6 ai-model-remote-field">
-        <label class="form-label small">API Key</label>
-        <input type="password" class="form-control form-control-sm" id="ai_model_api_key" placeholder="留空表示不修改已保存的密钥">
-        <div class="form-text"><span id="aiApiKeyStatus" class="text-muted">未设置</span></div>
+        <label class="stx-label small">API Key</label>
+        <input type="password" class="stx-input stx-input--sm" id="ai_model_api_key" placeholder="留空表示不修改已保存的密钥">
+        <div class="stx-hint"><span id="aiApiKeyStatus" class="text-muted">未设置</span></div>
       </div>
       <div class="col-md-6 ai-model-remote-field">
-        <label class="form-label small">模型名</label>
-        <input type="text" class="form-control form-control-sm" id="ai_model_model_name" placeholder="如 gpt-4o-mini / claude-3-5-sonnet / qwen2.5:7b">
-        <div class="form-text" id="aiModelQuickSelect">
+        <label class="stx-label small">模型名</label>
+        <input type="text" class="stx-input stx-input--sm" id="ai_model_model_name" placeholder="如 gpt-4o-mini / claude-3-5-sonnet / qwen2.5:7b">
+        <div class="stx-hint" id="aiModelQuickSelect">
           <span class="text-muted small">快速选择：</span>
           <!-- 动态填充：由 JS 根据 provider_presets 渲染 -->
         </div>
       </div>
       <div class="col-md-6 ai-model-local-field d-none">
-        <label class="form-label small">本地模型路径</label>
-        <input type="text" class="form-control form-control-sm" id="ai_model_local_path" placeholder="如 /data/models/qwen2.5-7b">
+        <label class="stx-label small">本地模型路径</label>
+        <input type="text" class="stx-input stx-input--sm" id="ai_model_local_path" placeholder="如 /data/models/qwen2.5-7b">
       </div>
       <div class="col-md-3">
-        <label class="form-label small">请求超时（秒）</label>
-        <input type="number" class="form-control form-control-sm" id="ai_model_timeout" value="30" min="10" max="120">
+        <label class="stx-label small">请求超时（秒）</label>
+        <input type="number" class="stx-input stx-input--sm" id="ai_model_timeout" value="30" min="10" max="120">
       </div>
       <div class="col-md-3">
-        <label class="form-label small">最大输入字符</label>
-        <input type="number" class="form-control form-control-sm" id="ai_model_max_chars" value="8000" min="500" max="50000">
+        <label class="stx-label small">最大输入字符</label>
+        <input type="number" class="stx-input stx-input--sm" id="ai_model_max_chars" value="8000" min="500" max="50000">
       </div>
       <div class="col-md-12">
-        <div class="form-check mt-1">
-          <input class="form-check-input" type="checkbox" id="ai_model_bypass_proxy" checked>
-          <label class="form-check-label small" for="ai_model_bypass_proxy">
+        <label class="stx-check mt-1 small" for="ai_model_bypass_proxy"><input  type="checkbox" id="ai_model_bypass_proxy" checked>
             内网端点直连（不走系统代理）——推荐勾选
           </label>
-          <div class="form-text small">
+          <div class="stx-hint small">
             系统若配置了 HTTP_PROXY/HTTPS_PROXY，内网大模型端点常被代理拦截，表现为"同一份配置在其他机器可用、这台不可达"；勾选后内网/明文 http 端点一律直连。
           </div>
-        </div>
       </div>
       <div class="col-md-12">
-        <label class="form-label small">自定义提示词模板（可选，留空用默认模板）</label>
-        <textarea class="form-control form-control-sm" id="ai_model_prompt_template" rows="3" placeholder="可用占位符：{metric} {predicted_content} {basis_json} {details_json}"></textarea>
+        <label class="stx-label small">自定义提示词模板（可选，留空用默认模板）</label>
+        <textarea class="stx-textarea stx-input--sm" id="ai_model_prompt_template" rows="3" placeholder="可用占位符：{metric} {predicted_content} {basis_json} {details_json}"></textarea>
       </div>
       <div class="col-md-12 d-flex gap-2 align-items-center">
-        <button class="btn btn-primary btn-sm" id="saveAiModelConfigBtn">
+        <button class="stx-btn stx-btn--sm" id="saveAiModelConfigBtn">
           <i class="bi bi-save me-1"></i>保存模型配置
         </button>
-        <button class="btn btn-outline-info btn-sm" id="testAiModelBtn" type="button">
+        <button class="stx-btn stx-btn--outline stx-btn--sm" id="testAiModelBtn" type="button">
           <i class="bi bi-plug me-1"></i>测试连接
         </button>
       </div>
     </div>
   </div>
-  <div class="alert alert-danger d-none mt-3" id="aiModelCfgError"></div>
-  <div class="alert alert-success d-none mt-3" id="aiModelTestResult"></div>
+  <div class="stx-alert stx-alert--danger d-none mt-3" id="aiModelCfgError"></div>
+  <div class="stx-alert stx-alert--success d-none mt-3" id="aiModelTestResult"></div>
   <div class="small text-muted d-none mt-1" id="aiModelTestHint"></div>
 </div>
 
@@ -845,7 +821,7 @@ document.addEventListener("DOMContentLoaded", function () {
 <div class="page-card">
   <div class="card-section-title">
     <i class="bi bi-shield-lock me-1"></i> 存储池加密密钥（KMS）
-    <span class="badge ms-2" id="poolCryptoStatusBadge">未启用</span>
+    <span class="stx-badge ms-2" id="poolCryptoStatusBadge">未启用</span>
   </div>
   <p class="form-text-hint mb-3">
     配置 AES-256-GCM 存储池加密的主密钥来源。备份任务勾选「存储池加密」后，落盘产物以密文存储（参照白皮书 §2.6）。
@@ -855,8 +831,8 @@ document.addEventListener("DOMContentLoaded", function () {
 
   <div class="row g-3">
     <div class="col-md-3">
-      <label class="form-label small">密钥来源</label>
-      <select class="form-select form-select-sm" id="pc_mode" onchange="togglePoolCryptoFields()">
+      <label class="stx-label small">密钥来源</label>
+      <select class="stx-select stx-select--sm" id="pc_mode" onchange="togglePoolCryptoFields()">
         <option value="local">本地密钥库</option>
         <option value="kms">外部 KMS</option>
       </select>
@@ -864,18 +840,18 @@ document.addEventListener("DOMContentLoaded", function () {
 
     <!-- 本地密钥库 -->
     <div class="col-md-9" id="pc_local_fields">
-      <label class="form-label small">主密钥（明文填写一次，存库不回显）</label>
-      <input type="password" class="form-control form-control-sm" id="pc_pool_key"
+      <label class="stx-label small">主密钥（明文填写一次，存库不回显）</label>
+      <input type="password" class="stx-input stx-input--sm" id="pc_pool_key"
              placeholder="建议 ≥16 位随机字符串，如 openssl rand -hex 32">
-      <div class="form-text" id="pc_local_status">尚未保存</div>
+      <div class="stx-hint" id="pc_local_status">尚未保存</div>
     </div>
 
     <!-- KMS -->
     <div class="col-md-12 d-none" id="pc_kms_fields">
       <div class="row g-3">
         <div class="col-md-3">
-          <label class="form-label small">KMS 厂商</label>
-          <select class="form-select form-select-sm" id="pc_kms_provider">
+          <label class="stx-label small">KMS 厂商</label>
+          <select class="stx-select stx-select--sm" id="pc_kms_provider">
             <option value="custom">自托管 / 通用</option>
             <option value="aws">AWS KMS</option>
             <option value="aliyun">阿里云 KMS</option>
@@ -884,51 +860,51 @@ document.addEventListener("DOMContentLoaded", function () {
           </select>
         </div>
         <div class="col-md-5">
-          <label class="form-label small">KMS Endpoint</label>
-          <input type="text" class="form-control form-control-sm" id="pc_kms_endpoint"
+          <label class="stx-label small">KMS Endpoint</label>
+          <input type="text" class="stx-input stx-input--sm" id="pc_kms_endpoint"
                  placeholder="如 https://kms.your-intranet/decrypt">
         </div>
         <div class="col-md-4">
-          <label class="form-label small">Key ID / 密钥句柄</label>
-          <input type="text" class="form-control form-control-sm" id="pc_kms_key_id" placeholder="如 alias/backup-pool-key">
+          <label class="stx-label small">Key ID / 密钥句柄</label>
+          <input type="text" class="stx-input stx-input--sm" id="pc_kms_key_id" placeholder="如 alias/backup-pool-key">
         </div>
         <div class="col-md-4">
-          <label class="form-label small">Access Key</label>
-          <input type="text" class="form-control form-control-sm" id="pc_kms_access_key">
+          <label class="stx-label small">Access Key</label>
+          <input type="text" class="stx-input stx-input--sm" id="pc_kms_access_key">
         </div>
         <div class="col-md-4">
-          <label class="form-label small">Secret</label>
-          <input type="password" class="form-control form-control-sm" id="pc_kms_secret" placeholder="留空表示不修改">
+          <label class="stx-label small">Secret</label>
+          <input type="password" class="stx-input stx-input--sm" id="pc_kms_secret" placeholder="留空表示不修改">
         </div>
         <div class="col-md-4">
-          <label class="form-label small">本地回退主密钥</label>
-          <input type="password" class="form-control form-control-sm" id="pc_local_fallback_key"
+          <label class="stx-label small">本地回退主密钥</label>
+          <input type="password" class="stx-input stx-input--sm" id="pc_local_fallback_key"
                  placeholder="KMS 不可达时回退（可选）">
         </div>
         <div class="col-12">
-          <button class="btn btn-outline-info btn-sm" id="pcTestKmsBtn" type="button">
+          <button class="stx-btn stx-btn--outline stx-btn--sm" id="pcTestKmsBtn" type="button">
             <i class="bi bi-plug me-1"></i>测试 KMS 连通性
           </button>
-          <span class="form-text ms-2 text-muted" id="pc_kms_test_result"></span>
+          <span class="stx-hint ms-2 text-muted" id="pc_kms_test_result"></span>
         </div>
       </div>
     </div>
 
     <div class="col-12 d-flex gap-2 align-items-center">
-      <button class="btn btn-primary btn-sm" id="pcSaveBtn">
+      <button class="stx-btn stx-btn--sm" id="pcSaveBtn">
         <i class="bi bi-save me-1"></i>保存加密密钥配置
       </button>
-      <span class="form-text ms-2 text-muted" id="pc_save_result"></span>
+      <span class="stx-hint ms-2 text-muted" id="pc_save_result"></span>
     </div>
   </div>
-  <div class="alert alert-danger d-none mt-3" id="pcError"></div>
+  <div class="stx-alert stx-alert--danger d-none mt-3" id="pcError"></div>
 </div>
 
 <!-- ===== 元数据库后端 ===== -->
 <div class="page-card">
   <div class="card-section-title">
     <i class="bi bi-database-gear me-1"></i> 元数据库
-    <span class="badge ms-2" id="mdbBadge">检测中…</span>
+    <span class="stx-badge ms-2" id="mdbBadge">检测中…</span>
   </div>
   <p class="form-text-hint mb-3">
     平台自身元数据默认存于本机 SQLite（零依赖）。数据量大或需要 HA 时，可切换为 PostgreSQL / MySQL：
@@ -937,45 +913,42 @@ document.addEventListener("DOMContentLoaded", function () {
   </p>
   <div class="row g-3">
     <div class="col-md-3">
-      <label class="form-label small">目标后端</label>
-      <select class="form-select form-select-sm" id="mdb_backend">
+      <label class="stx-label small">目标后端</label>
+      <select class="stx-select stx-select--sm" id="mdb_backend">
         <option value="postgresql">PostgreSQL</option>
         <option value="mysql">MySQL / MariaDB</option>
       </select>
     </div>
-    <div class="col-md-3"><label class="form-label small">主机</label>
-      <input class="form-control form-control-sm" id="mdb_host" value="127.0.0.1"></div>
-    <div class="col-md-2"><label class="form-label small">端口</label>
-      <input class="form-control form-control-sm" id="mdb_port" value="5432"></div>
-    <div class="col-md-4"><label class="form-label small">数据库名</label>
-      <input class="form-control form-control-sm" id="mdb_name" placeholder="如 aidbm（需已创建）"></div>
-    <div class="col-md-4"><label class="form-label small">用户名</label>
-      <input class="form-control form-control-sm" id="mdb_user" autocomplete="off"></div>
-    <div class="col-md-4"><label class="form-label small">密码</label>
-      <input class="form-control form-control-sm" id="mdb_password" type="password" autocomplete="new-password"></div>
+    <div class="col-md-3"><label class="stx-label small">主机</label>
+      <input class="stx-input stx-input--sm" id="mdb_host" value="127.0.0.1"></div>
+    <div class="col-md-2"><label class="stx-label small">端口</label>
+      <input class="stx-input stx-input--sm" id="mdb_port" value="5432"></div>
+    <div class="col-md-4"><label class="stx-label small">数据库名</label>
+      <input class="stx-input stx-input--sm" id="mdb_name" placeholder="如 aidbm（需已创建）"></div>
+    <div class="col-md-4"><label class="stx-label small">用户名</label>
+      <input class="stx-input stx-input--sm" id="mdb_user" autocomplete="off"></div>
+    <div class="col-md-4"><label class="stx-label small">密码</label>
+      <input class="stx-input stx-input--sm" id="mdb_password" type="password" autocomplete="new-password"></div>
     <div class="col-md-4 d-flex align-items-end">
-      <div class="form-check">
-        <input class="form-check-input" type="checkbox" id="mdb_allow_missing">
-        <label class="form-check-label small">库不存在时自动创建（PG）</label>
-      </div>
+      <label class="stx-check small"><input  type="checkbox" id="mdb_allow_missing">库不存在时自动创建（PG）</label>
     </div>
     <div class="col-12 d-flex gap-2 flex-wrap align-items-center">
-      <button class="btn btn-outline-info btn-sm" id="mdbTestBtn" type="button">
+      <button class="stx-btn stx-btn--outline stx-btn--sm" id="mdbTestBtn" type="button">
         <i class="bi bi-plug me-1"></i>测试连接
       </button>
-      <button class="btn btn-outline-primary btn-sm" id="mdbPlanBtn" type="button">
+      <button class="stx-btn stx-btn--outline stx-btn--sm" id="mdbPlanBtn" type="button">
         <i class="bi bi-clipboard-check me-1"></i>预检（建表+行数预览）
       </button>
-      <button class="btn btn-primary btn-sm" id="mdbMigrateBtn" type="button">
+      <button class="stx-btn stx-btn--sm" id="mdbMigrateBtn" type="button">
         <i class="bi bi-arrow-left-right me-1"></i>执行切换
       </button>
-      <button class="btn btn-outline-warning btn-sm" id="mdbRollbackBtn" type="button">
+      <button class="stx-btn stx-btn--outline stx-btn--sm" id="mdbRollbackBtn" type="button">
         <i class="bi bi-arrow-counterclockwise me-1"></i>回切 SQLite
       </button>
-      <span class="form-text ms-2 text-muted" id="mdb_result"></span>
+      <span class="stx-hint ms-2 text-muted" id="mdb_result"></span>
     </div>
     <div class="col-12">
-      <div class="alert alert-danger d-none mt-2" id="mdbError"></div>
+      <div class="stx-alert stx-alert--danger d-none mt-2" id="mdbError"></div>
       <div class="small text-muted d-none mt-1" id="mdbPlanOut"></div>
     </div>
   </div>
@@ -1082,19 +1055,19 @@ document.addEventListener("DOMContentLoaded", function () {
     <i class="bi bi-broadcast"></i> Webhooks 事件中心</h6>
   <div class="row g-3">
     <div class="col-md-8">
-      <label class="form-label">推送地址（多个用逗号分隔）</label>
-      <input class="form-control" id="wh_urls" placeholder="http://ops.example.com/hook,http://127.0.0.1:9000/hook">
-      <div class="form-text">事件：备份成功/失败、恢复、合成完成、克隆销毁、摆渡导入。POST JSON，含 X-BP-Signature（HMAC-SHA256）。</div>
+      <label class="stx-label">推送地址（多个用逗号分隔）</label>
+      <input class="stx-input" id="wh_urls" placeholder="http://ops.example.com/hook,http://127.0.0.1:9000/hook">
+      <div class="stx-hint">事件：备份成功/失败、恢复、合成完成、克隆销毁、摆渡导入。POST JSON，含 X-BP-Signature（HMAC-SHA256）。</div>
     </div>
     <div class="col-md-4">
-      <label class="form-label">签名密钥（可选）</label>
-      <input class="form-control" id="wh_secret" type="password" placeholder="留空=不签名">
+      <label class="stx-label">签名密钥（可选）</label>
+      <input class="stx-input" id="wh_secret" type="password" placeholder="留空=不签名">
     </div>
   </div>
   <div class="mt-3 d-flex gap-2">
-    <button class="btn btn-sm btn-primary" id="whSaveBtn"><i class="bi bi-save"></i> 保存</button>
-    <button class="btn btn-sm btn-outline-secondary" id="whTestBtn"><i class="bi bi-send"></i> 发送测试事件</button>
-    <span class="form-text ms-2 text-muted" id="wh_result"></span>
+    <button class="stx-btn stx-btn--sm" id="whSaveBtn"><i class="bi bi-save"></i> 保存</button>
+    <button class="stx-btn stx-btn--sm stx-btn--outline" id="whTestBtn"><i class="bi bi-send"></i> 发送测试事件</button>
+    <span class="stx-hint ms-2 text-muted" id="wh_result"></span>
   </div>
 </div>
 <script>
@@ -1152,10 +1125,10 @@ document.addEventListener("DOMContentLoaded", async function () {
       })).json();
       res.textContent = "已保存（验证码确认" + (cb.checked ? "开" : "关") +
         "；恢复前自动校验" + (pc && pc.checked ? "开" : "关") + "）";
-      res.className = "form-text ms-2 text-success";
+      res.className = "stx-hint ms-2 text-success";
     } catch (e) {
       res.textContent = "保存失败: " + e;
-      res.className = "form-text ms-2 text-danger";
+      res.className = "stx-hint ms-2 text-danger";
     }
   });
 });
@@ -1168,7 +1141,7 @@ document.addEventListener("DOMContentLoaded", function () {
   const say = (t, bad) => {
     if (!result) return;
     result.textContent = t;
-    result.className = "form-text mt-1 " + (bad ? "text-danger" : "text-success");
+    result.className = "stx-hint mt-1 " + (bad ? "text-danger" : "text-success");
   };
   const load = async () => {
     try {
@@ -1245,29 +1218,26 @@ document.addEventListener("DOMContentLoaded", function () {
   <div class="card-section-title"><i class="bi bi-speedometer2"></i> 并发与首次登录安全</div>
   <div class="row g-3 align-items-start">
     <div class="col-md-4">
-      <label class="form-label small">同时执行的备份任务上限（1-64，缺省 2）</label>
+      <label class="stx-label small">同时执行的备份任务上限（1-64，缺省 2）</label>
       <div class="d-flex gap-2">
-        <input type="number" min="1" max="64" class="form-control form-control-sm" id="cc_limit">
-        <button class="btn btn-primary btn-sm" id="ccSaveBtn">保存</button>
+        <input type="number" min="1" max="64" class="stx-input stx-input--sm" id="cc_limit">
+        <button class="stx-btn stx-btn--sm" id="ccSaveBtn">保存</button>
       </div>
-      <div class="form-text mt-1" id="cc_result"></div>
+      <div class="stx-hint mt-1" id="cc_result"></div>
     </div>
     <div class="col-md-4">
-      <label class="form-label small">全局出口带宽配额（KB/s，0 = 不限制）</label>
+      <label class="stx-label small">全局出口带宽配额（KB/s，0 = 不限制）</label>
       <div class="d-flex gap-2">
-        <input type="number" min="0" max="10485760" class="form-control form-control-sm" id="cc_bw">
-        <button class="btn btn-primary btn-sm" id="bwSaveBtn">保存</button>
+        <input type="number" min="0" max="10485760" class="stx-input stx-input--sm" id="cc_bw">
+        <button class="stx-btn stx-btn--sm" id="bwSaveBtn">保存</button>
       </div>
-      <div class="form-text mt-1" id="bw_result"></div>
+      <div class="stx-hint mt-1" id="bw_result"></div>
     </div>
     <div class="col-md-4">
-      <label class="form-label small">首次登录强制修改默认口令</label>
-      <div class="form-check form-switch">
-        <input class="form-check-input" type="checkbox" id="pcp_enabled">
-        <label class="form-check-label small" for="pcp_enabled">启用后须先改密才能使用平台</label>
-      </div>
-      <button class="btn btn-outline-primary btn-sm mt-2" id="pcpSaveBtn">保存策略</button>
-      <div class="form-text mt-1" id="pcp_result"></div>
+      <label class="stx-label small">首次登录强制修改默认口令</label>
+      <label class="stx-check small" for="pcp_enabled"><input class="stx-switch" type="checkbox" id="pcp_enabled">启用后须先改密才能使用平台</label>
+      <button class="stx-btn stx-btn--outline stx-btn--sm mt-2" id="pcpSaveBtn">保存策略</button>
+      <div class="stx-hint mt-1" id="pcp_result"></div>
     </div>
     <div class="col-md-4">
       <div class="small text-muted" id="cc_stats">队列状态加载中…</div>
@@ -1308,7 +1278,7 @@ document.addEventListener("DOMContentLoaded", async function () {
       })).json();
       res.textContent = r.error ? ("保存失败: " + r.error)
         : ("已保存，实际生效上限 " + r.effective + "（无需重启）");
-      res.className = "form-text mt-1 " + (r.error ? "text-danger" : "text-success");
+      res.className = "stx-hint mt-1 " + (r.error ? "text-danger" : "text-success");
       loadSec();
     } catch (e) { res.textContent = "保存失败: " + e; }
   });
@@ -1327,7 +1297,7 @@ document.addEventListener("DOMContentLoaded", async function () {
         : (r.global_bandwidth_kbps
             ? ("已启用全局配额 " + r.global_bandwidth_kbps + " KB/s，多任务按权重公平分配")
             : "已关闭全局配额，按各任务自身限速执行");
-      res.className = "form-text mt-1 " + (r.error ? "text-danger" : "text-success");
+      res.className = "stx-hint mt-1 " + (r.error ? "text-danger" : "text-success");
       loadSec();
     } catch (e) { res.textContent = "保存失败: " + e; }
   });
@@ -1341,7 +1311,7 @@ document.addEventListener("DOMContentLoaded", async function () {
       })).json();
       res.textContent = r.error ? ("保存失败: " + r.error)
         : ("已保存：" + (r.enabled ? "首次登录须先改密" : "恢复默认兼容行为"));
-      res.className = "form-text mt-1 " + (r.error ? "text-danger" : "text-success");
+      res.className = "stx-hint mt-1 " + (r.error ? "text-danger" : "text-success");
     } catch (e) { res.textContent = "保存失败: " + e; }
   });
 });
@@ -1364,10 +1334,10 @@ document.addEventListener("DOMContentLoaded", async function () {
       })).json();
       res.textContent = r.error ? ("保存失败: " + r.error)
         : ("已保存，新密码" + (cb.checked ? "须 ≥8 位且含大小写字母与数字" : "不再强制复杂度"));
-      res.className = "form-text ms-2 " + (r.error ? "text-danger" : "text-success");
+      res.className = "stx-hint ms-2 " + (r.error ? "text-danger" : "text-success");
     } catch (e) {
       res.textContent = "保存失败: " + e;
-      res.className = "form-text ms-2 text-danger";
+      res.className = "stx-hint ms-2 text-danger";
     }
   });
 });
@@ -1379,11 +1349,11 @@ document.addEventListener("DOMContentLoaded", async function () {
     <code>X-AK-Access-Key</code> / <code>X-AK-Timestamp</code> / <code>X-AK-Signature</code>
     （签名 = hex(HMAC-SHA256(SK, "METHOD\npath\ntimestamp"))，±300 秒防重放）即可调用全部 API，SK 不上网可随时吊销。</p>
   <div class="row g-2 align-items-end mb-2">
-    <div class="col-md-4"><input class="form-control form-control-sm" id="ak_name" placeholder="名称（如 CI 平台）"></div>
-    <div class="col-md-3"><button class="btn btn-primary btn-sm" id="akCreateBtn"><i class="bi bi-plus-lg"></i> 生成 AK/SK</button></div>
+    <div class="col-md-4"><input class="stx-input stx-input--sm" id="ak_name" placeholder="名称（如 CI 平台）"></div>
+    <div class="col-md-3"><button class="stx-btn stx-btn--sm" id="akCreateBtn"><i class="bi bi-plus-lg"></i> 生成 AK/SK</button></div>
   </div>
-  <div class="alert alert-success d-none" id="akCreated"></div>
-  <div class="table-responsive"><table class="table table-sm table-hover mb-0">
+  <div class="stx-alert stx-alert--success d-none" id="akCreated"></div>
+  <div class="table-responsive"><table class="stx-table stx-table--compact mb-0">
     <thead><tr><th>#</th><th>名称</th><th>AccessKey</th><th>状态</th><th>最近使用</th><th>操作</th></tr></thead>
     <tbody id="akTbody"><tr><td colspan="6" class="text-muted">加载中…</td></tr></tbody>
   </table></div>
@@ -1397,10 +1367,10 @@ document.addEventListener("DOMContentLoaded", function () {
       const rows = r.data || [];
       document.getElementById("akTbody").innerHTML = rows.length ? rows.map((k) =>
         "<tr><td>" + k.id + "</td><td>" + esc(k.name) + "</td><td><code>" + esc(k.access_key) +
-        "</code></td><td>" + (k.revoked ? '<span class="badge bg-secondary">已吊销</span>'
-          : '<span class="badge bg-success">启用</span>') + "</td><td class=\"text-muted\">" +
+        "</code></td><td>" + (k.revoked ? '<span class="stx-badge stx-badge--outline">已吊销</span>'
+          : '<span class="stx-badge stx-badge--success-outline">启用</span>') + "</td><td class=\"text-muted\">" +
         esc((k.last_used_at || "").slice(0, 19)) + '</td><td>' +
-        (k.revoked ? "" : '<button class="btn btn-outline-danger btn-sm" onclick="revokeAK(' + k.id + ')">吊销</button>') +
+        (k.revoked ? "" : '<button class="stx-btn stx-btn--danger-outline stx-btn--sm" onclick="revokeAK(' + k.id + ')">吊销</button>') +
         "</td></tr>").join("") : '<tr><td colspan="6" class="text-muted">暂无 AccessKey</td></tr>';
     } catch (e) {
       document.getElementById("akTbody").innerHTML = '<tr><td colspan="6" class="text-muted">加载失败（需安全保密管理权限）</td></tr>';
@@ -1419,12 +1389,12 @@ document.addEventListener("DOMContentLoaded", function () {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name: document.getElementById("ak_name").value.trim() }),
       })).json();
-      if (!r.success) { box.className = "alert alert-danger"; box.textContent = r.message || "创建失败"; return; }
-      box.className = "alert alert-success";
+      if (!r.success) { box.className = "stx-alert stx-alert--danger"; box.textContent = r.message || "创建失败"; return; }
+      box.className = "stx-alert stx-alert--success";
       box.innerHTML = "<b>请立即保存（仅此一次展示）</b><br>AccessKey: <code>" + esc(r.data.access_key) +
         "</code><br>SecretKey: <code>" + esc(r.data.secret_key) + "</code>";
       loadAK();
-    } catch (e) { box.className = "alert alert-danger"; box.textContent = "创建失败: " + e; }
+    } catch (e) { box.className = "stx-alert stx-alert--danger"; box.textContent = "创建失败: " + e; }
   });
   loadAK();
 });
@@ -1435,23 +1405,21 @@ document.addEventListener("DOMContentLoaded", function () {
   <div class="card-section-title"><i class="bi bi-broadcast-pin"></i> SNMP Trap告警对接</div>
   <p class="form-text-hint mb-2">启用后所有告警事件（备份失败/恢复完成/链路劣化等）同步发 SNMPv2c trap 到网管平台（Zabbix/NMS）。纯标准库实现零依赖；UDP fire-and-forget 不阻塞告警链路。</p>
   <div class="row g-2 align-items-end">
-    <div class="col-md-2"><div class="form-check form-switch">
-      <input class="form-check-input" type="checkbox" id="snmp_enabled">
-      <label class="form-check-label">启用</label></div></div>
-    <div class="col-md-3"><label class="form-label small">网管地址</label>
-      <input class="form-control form-control-sm" id="snmp_target" placeholder="如 10.0.0.8 / nms.corp.local"></div>
-    <div class="col-md-1"><label class="form-label small">端口</label>
-      <input class="form-control form-control-sm" id="snmp_port" value="162"></div>
-    <div class="col-md-2"><label class="form-label small">Community</label>
-      <input class="form-control form-control-sm" id="snmp_community" value="public"></div>
-    <div class="col-md-2"><label class="form-label small">企业 OID</label>
-      <input class="form-control form-control-sm" id="snmp_enterprise" value="1.3.6.1.4.1.60000"></div>
+    <div class="col-md-2"><label class="stx-check"><input class="stx-switch" type="checkbox" id="snmp_enabled">启用</label></div>
+    <div class="col-md-3"><label class="stx-label small">网管地址</label>
+      <input class="stx-input stx-input--sm" id="snmp_target" placeholder="如 10.0.0.8 / nms.corp.local"></div>
+    <div class="col-md-1"><label class="stx-label small">端口</label>
+      <input class="stx-input stx-input--sm" id="snmp_port" value="162"></div>
+    <div class="col-md-2"><label class="stx-label small">Community</label>
+      <input class="stx-input stx-input--sm" id="snmp_community" value="public"></div>
+    <div class="col-md-2"><label class="stx-label small">企业 OID</label>
+      <input class="stx-input stx-input--sm" id="snmp_enterprise" value="1.3.6.1.4.1.60000"></div>
     <div class="col-md-2 text-end">
-      <button class="btn btn-primary btn-sm" id="snmpSaveBtn">保存</button>
-      <button class="btn btn-outline-secondary btn-sm" id="snmpTestBtn">发测试 Trap</button>
+      <button class="stx-btn stx-btn--sm" id="snmpSaveBtn">保存</button>
+      <button class="stx-btn stx-btn--outline stx-btn--sm" id="snmpTestBtn">发测试 Trap</button>
     </div>
   </div>
-  <span class="form-text text-muted" id="snmp_result"></span>
+  <span class="stx-hint text-muted" id="snmp_result"></span>
 </div>
 <script>
 document.addEventListener("DOMContentLoaded", function () {
@@ -1475,7 +1443,7 @@ document.addEventListener("DOMContentLoaded", function () {
       headers: { "Content-Type": "application/json" }, body: JSON.stringify(payload()),
     })).json();
     $("snmp_result").textContent = r.success ? "已保存" : (r.message || "保存失败");
-    $("snmp_result").className = "form-text " + (r.success ? "text-success" : "text-danger");
+    $("snmp_result").className = "stx-hint " + (r.success ? "text-success" : "text-danger");
   });
   $("snmpTestBtn")?.addEventListener("click", async () => {
     const r = await (await fetch("/api/snmp/test", {
@@ -1485,7 +1453,7 @@ document.addEventListener("DOMContentLoaded", function () {
     $("snmp_result").textContent = r.success
       ? ("测试 trap 已发出（" + (r.data.bytes || 0) + " 字节 → " + (r.data.target || "") + "），请在网管侧确认接收")
       : ("发送失败: " + (r.message || (r.data || {}).detail || "未知"));
-    $("snmp_result").className = "form-text " + (r.success ? "text-success" : "text-danger");
+    $("snmp_result").className = "stx-hint " + (r.success ? "text-success" : "text-danger");
   });
   // 版本切换（社区版 / 专业版·未授权体验）：保存后刷新以更新徽标与配额展示
   document.getElementById("licEditionSave")?.addEventListener("click", async () => {
@@ -1676,7 +1644,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
 {% block scripts %}
 <!-- 必须在 base.html 的 bkp-core.js 之后加载：本脚本依赖 BKP.api / BKP.esc -->
-<script src="/static/js/feature_access.js?v=2026112915"></script>
+<script src="/static/js/feature_access.js?v=2026120461"></script>
 <script>
 /* 数据安全摘要：证明这条防线作用在整个平台，而不是一个可选模块 */
 (function () {

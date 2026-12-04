@@ -15,10 +15,10 @@
     return d;
   }
   function badge(s){
-    if(s==="running")return '<span class="badge bg-info text-dark">'+T("执行中")+"</span>";
-    if(s==="success")return '<span class="badge bg-success">'+T("成功")+"</span>";
-    if(s==="failed")return '<span class="badge bg-danger">'+T("失败")+"</span>";
-    return '<span class="badge bg-secondary">'+esc(s||"-")+"</span>";
+    if(s==="running")return '<span class="stx-badge stx-badge--outline">'+T("执行中")+"</span>";
+    if(s==="success")return '<span class="stx-badge stx-badge--success-outline">'+T("成功")+"</span>";
+    if(s==="failed")return '<span class="stx-badge stx-badge--outline">'+T("失败")+"</span>";
+    return '<span class="stx-badge stx-badge--outline">'+esc(s||"-")+"</span>";
   }
   async function loadHosts(){
     try{
@@ -41,16 +41,20 @@
     }catch(e){}
   }
   function render(){
-    if(!rows.length){$("osRows").innerHTML="<tr><td colspan=\"13\">"+T("暂无操作系统备份记录")+"</td></tr>";return;}
-    $("osRows").innerHTML=rows.map(function(x,i){
+    // 记录表已统一到「备份记录」页（2026-12-04 用户要求），本页不再渲染记录表；
+    // 数据仍要加载，因为整机恢复弹窗靠它按 id 定位归档路径（深链 /os-backup?record=N）。
+    const tb=$("osRows");
+    if(!tb)return;
+    if(!rows.length){tb.innerHTML="<tr><td colspan=\"13\">"+T("暂无操作系统备份记录")+"</td></tr>";return;}
+    tb.innerHTML=rows.map(function(x,i){
       const running=x.status==="running";
       const prog=running?'<div class="small text-muted">'+T("已处理")+" "+(x.progress_files||0)+" "+T("个文件")+" · "+size(x.progress_bytes||0)+"</div>":"";
       const err=x.error_detail?'<div class="small text-danger">'+esc(x.error_detail)+"</div>":"";
-      const plat=x.platform?'<span class="badge bg-light text-dark border ms-1">'+esc(String(x.platform).toUpperCase())+"</span>":"";
-      const kind=(x.kind==="restore"?'<span class="badge bg-light text-dark border">'+T("恢复")+"</span>":'<span class="badge bg-light text-dark border">'+T("备份")+"</span>")+plat;
-      const act='<div class="btn-row">'+((x.status==="success"&&x.archive_path)?'<button class="btn btn-sm btn-outline-primary" data-os="'+i+'">'+T("恢复")+"</button>":"")+
-        '<button class="btn btn-sm btn-outline-secondary" data-oslog="'+i+'" title="'+esc(T("查看执行日志（失败原因/进度）"))+'"><i class="bi bi-file-text"></i></button>'+
-        '<button class="btn btn-sm btn-outline-danger" data-osdel="'+i+'" data-running="'+(running?1:0)+'" title="'+esc(T("删除记录"))+'"><i class="bi bi-trash"></i></button></div>';
+      const plat=x.platform?'<span class="stx-badge stx-badge--outline ms-1">'+esc(String(x.platform).toUpperCase())+"</span>":"";
+      const kind=(x.kind==="restore"?'<span class="stx-badge stx-badge--outline">'+T("恢复")+"</span>":'<span class="stx-badge stx-badge--outline">'+T("备份")+"</span>")+plat;
+      const act='<div class="btn-row">'+((x.status==="success"&&x.archive_path)?'<button class="stx-btn stx-btn--sm stx-btn--outline" data-os="'+i+'">'+T("恢复")+"</button>":"")+
+        '<button class="stx-btn stx-btn--sm stx-btn--outline" data-oslog="'+i+'" title="'+esc(T("查看执行日志（失败原因/进度）"))+'"><i class="bi bi-file-text"></i></button>'+
+        '<button class="stx-btn stx-btn--sm stx-btn--danger-outline" data-osdel="'+i+'" data-running="'+(running?1:0)+'" title="'+esc(T("删除记录"))+'"><i class="bi bi-trash"></i></button></div>';
       const ck=x.checksum?'<code class="small">'+esc(String(x.checksum).slice(0,12))+"</code>":'<span class="text-muted small">-</span>';
       const host=x.host_key?esc(x.host_key):T("本机");
       return "<tr>"+
@@ -78,6 +82,20 @@
       const d=await api("/api/os-backup/records");
       rows=d.items||[];
       render();schedulePoll();
+      // 深链：/os-backup?record=<id> —— 从「备份记录」统一目录点「恢复」跳来时，
+      // 自动选中该记录并打开整机恢复弹窗（用户不必在几百条记录里再找一遍）。
+      const want=Number(new URLSearchParams(location.search).get("record")||0);
+      if(want&&!window._osDeepRecordDone){
+        window._osDeepRecordDone=true;
+        const idx=rows.findIndex(function(x){return Number(x.id)===want;});
+        if(idx>=0&&rows[idx].status==="success"&&rows[idx].archive_path){
+          openRestoreFor(idx);
+        }else if(idx<0){
+          toast(T("该记录不在最近 100 条内或已删除，请到「备份记录」页查找"),"warning");
+        }else{
+          toast(T("该记录没有可用的归档产物，无法恢复"),"warning");
+        }
+      }
     }catch(e){}
   }
   $("osRefresh").onclick=function(){ load(); loadBlock(); };
@@ -119,29 +137,29 @@
     if(!blockRows.length){ tb.innerHTML='<tr><td colspan="11" class="text-muted small">'
       +T("还没有块级作业：把上面的「备份引擎」选为块级后执行一次备份")+'</td></tr>'; return; }
     tb.innerHTML=blockRows.map(function(x){
-      const lvl=x.level==="incremental"?'<span class="badge bg-info">增量</span>'
-        :'<span class="badge bg-secondary">全量</span>';
+      const lvl=x.level==="incremental"?'<span class="stx-badge stx-badge--outline">增量</span>'
+        :'<span class="stx-badge stx-badge--outline">全量</span>';
       const running=x.status==="running";
       const done=Number(x.progress_members||0), total=Number(x.member_count||0);
       let st;
       if(running){
         /* 整机几十 GB 会跑很久：必须显示"动起来了"，否则用户以为卡死（现场反馈） */
-        st='<span class="badge bg-info text-dark"><span class="spinner-border spinner-border-sm me-1"></span>'
+        st='<span class="stx-badge stx-badge--outline"><span class="spinner-border spinner-border-sm me-1"></span>'
           +T("执行中")+'</span>'
           +'<div class="small text-muted">'+done+'/'+(total||"?")+' '+T("个成员")+' · '+fmtSize(x.progress_bytes)+'</div>'
           +(x.current_member?'<div class="small text-muted text-truncate" style="max-width:220px" title="'
               +esc(x.current_member)+'">'+esc(x.current_member)+'</div>':'');
       }else if(x.status==="success"){
-        st='<span class="badge bg-success">'+T("成功")+'</span>';
+        st='<span class="stx-badge stx-badge--success-outline">'+T("成功")+'</span>';
       }else{
-        st='<span class="badge bg-danger">'+T("失败")+'</span>'
+        st='<span class="stx-badge stx-badge--outline">'+T("失败")+'</span>'
           +(x.error_detail||x.message?'<div class="small text-danger text-truncate" style="max-width:240px" title="'
               +esc(x.error_detail||x.message)+'">'+esc(x.error_detail||x.message)+'</div>':'');
       }
       const act='<div class="btn-row">'
-        +(x.status==="success"?'<button class="btn btn-sm btn-outline-primary" data-block="'+x.id+'">'+T("恢复")+'</button>':'')
-        +'<button class="btn btn-sm btn-outline-secondary" data-blocklog="'+x.id+'" title="'+esc(T("查看作业日志"))+'"><i class="bi bi-file-text"></i></button>'
-        +'<button class="btn btn-sm btn-outline-danger" data-blockdel="'+x.id+'" data-running="'+(running?1:0)+'" title="'+esc(T("删除作业记录"))+'"><i class="bi bi-trash"></i></button>'
+        +(x.status==="success"?'<button class="stx-btn stx-btn--sm stx-btn--outline" data-block="'+x.id+'">'+T("恢复")+'</button>':'')
+        +'<button class="stx-btn stx-btn--sm stx-btn--outline" data-blocklog="'+x.id+'" title="'+esc(T("查看作业日志"))+'"><i class="bi bi-file-text"></i></button>'
+        +'<button class="stx-btn stx-btn--sm stx-btn--danger-outline" data-blockdel="'+x.id+'" data-running="'+(running?1:0)+'" title="'+esc(T("删除作业记录"))+'"><i class="bi bi-trash"></i></button>'
         +'</div>';
       return "<tr><td>"+x.id+"</td><td>"+lvl+"</td><td>"+esc(x.name||"-")+"</td><td>"
         +(total?(done||total)+" / "+total:(x.member_count||0))
@@ -165,22 +183,22 @@
   function showLogModal(title, meta, text){
     let el=document.getElementById("osLogModal");
     if(!el){
-      el=document.createElement("div");
-      el.className="modal fade"; el.id="osLogModal"; el.tabIndex=-1;
-      el.innerHTML='<div class="modal-dialog modal-lg modal-dialog-scrollable"><div class="modal-content">'
-        +'<div class="modal-header"><h5 class="modal-title"></h5>'
-        +'<button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>'
-        +'<div class="modal-body"><div class="small text-muted mb-2" data-meta></div>'
+      el=document.createElement("dialog");
+      el.className = "stx-modal stx-modal--lg"; el.id="osLogModal";
+      el.innerHTML='<div class="stx-modal-head"><h3 class="stx-modal-title"></h3>'
+        +'<button type="button" class="stx-modal-x" data-close aria-label="'+T("关闭")+'"><i class="bi bi-x-lg"></i></button></div>'
+        +'<div class="stx-modal-body"><div class="small text-muted mb-2" data-meta></div>'
         +'<pre class="small bg-body-tertiary border rounded p-2" data-text '
         +'style="max-height:60vh;overflow:auto;white-space:pre-wrap"></pre></div>'
-        +'<div class="modal-footer"><button class="btn btn-outline-secondary" data-bs-dismiss="modal">'
-        +T("关闭")+'</button></div></div></div>';
+        +'<footer class="stx-modal-foot"><button type="button" class="stx-btn stx-btn--outline" data-close>'
+        +T("关闭")+'</button></footer>';
       document.body.appendChild(el);
     }
-    el.querySelector(".modal-title").textContent=title||T("详细日志");
+    const tEl=el.querySelector(".stx-modal-title");
+    if(tEl)tEl.textContent=title||T("详细日志");
     el.querySelector("[data-meta]").textContent=meta||"";
     el.querySelector("[data-text]").textContent=text||T("暂无日志");
-    try{bootstrap.Modal.getOrCreateInstance(el).show();}catch(e){}
+    try{STX.modal(el).show();}catch(e){}
   }
   if($("osBlockRefresh"))$("osBlockRefresh").onclick=loadBlock;
   if($("osBlockRows"))$("osBlockRows").onclick=async function(e){
@@ -227,7 +245,9 @@
     }catch(err){ toast(err.message,"danger"); }
     finally{ b.disabled=false; }
   };
-  $("osRows").onclick=async function(e){
+  // 记录表已移除（统一到「备份记录」页），仅在元素存在时绑定行内操作
+  const _osRowsEl=$("osRows");
+  if(_osRowsEl) _osRowsEl.onclick=async function(e){
     const lg=e.target.closest("[data-oslog]");
     if(lg){
       const rec=rows[+lg.dataset.oslog]||{};
@@ -261,14 +281,18 @@
       return;
     }
     const b=e.target.closest("[data-os]");if(!b)return;
-    curRecord=rows[+b.dataset.os]||null;
+    openRestoreFor(+b.dataset.os);
+  };
+  // 打开整机恢复弹窗（记录表已移除，供深链 /os-backup?record=N 直接调用）
+  function openRestoreFor(i){
+    curRecord=rows[i]||null;
     $("osArchive").value=(curRecord||{}).archive_path||"";
     $("osPlan").textContent="";
     // Windows 归档必须回到 Windows 主机解包（tar.exe），目标填 Windows 目录
     const isWin=String((curRecord||{}).platform||"").toLowerCase()==="windows";
     $("osTarget").value=isWin?"C:\\aidbm-restore":"/tmp/aidbm-os-restore";
-    try{bootstrap.Modal.getOrCreateInstance($("osRestoreModal")).show();}catch(err){}
-  };
+    try{STX.modal($("osRestoreModal")).show();}catch(err){}
+  }
   $("osPlanBtn").onclick=async function(){
     const btn=this;const old=btn.textContent;btn.disabled=true;
     try{
@@ -301,12 +325,12 @@
         "<hr class='my-2'><div class='mb-1'><strong>"+T("平台不提供")+"</strong></div>"+no;
       $("osJobSteps").innerHTML=(plan.steps||[]).map(function(s,i){
         return "<tr><td>"+(i+1)+"</td><td><strong>"+esc(s.title)+"</strong>"+
-          (s.manual?' <span class="badge bg-warning text-dark">'+T("需人工")+"</span>":"")+
+          (s.manual?' <span class="stx-badge stx-badge--outline">'+T("需人工")+"</span>":"")+
           '<div class="small text-muted">'+esc(s.detail||"")+"</div></td>"+
           '<td><code class="small">'+esc(s.command||T("在救援介质中按说明执行"))+"</code></td></tr>";
       }).join("");
       $("osJobScript").textContent=d.script||"";
-      try{bootstrap.Modal.getOrCreateInstance($("osJobModal")).show();}catch(e){}
+      try{STX.modal($("osJobModal")).show();}catch(e){}
     }catch(e){ toast(e.message,"danger"); }
     finally{ btn.disabled=false; }
   };

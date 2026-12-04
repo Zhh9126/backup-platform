@@ -1,0 +1,239 @@
+/* ============================================================================
+ * stx · Form (components/form.css)
+ * ----------------------------------------------------------------------------
+ * 用法：
+ *   <div class="stx-field">
+ *     <label class="stx-label" for="u">用户名</label>
+ *     <div class="stx-input-wrap">
+ *       <i class="bi bi-person stx-input-icon"></i>
+ *       <input id="u" class="stx-input" placeholder="请输入">
+ *     </div>
+ *     <p class="stx-hint">登录账号</p>
+ *   </div>
+ *   <div class="stx-field is-invalid"> ... <p class="stx-error">用户名或密码错误</p></div>
+ *
+ * 状态：.is-invalid / .is-valid（挂在 .stx-field 或 .stx-input 上均可）
+ * 尺寸：.stx-input--sm / --lg
+ * ========================================================================== */
+
+.stx-field { display: flex; flex-direction: column; gap: 6px; margin-bottom: var(--stx-gap-4); }
+.stx-field:last-child { margin-bottom: 0; }
+
+/* 标签基线刻意对齐 app.css 的 .form-label（14px / 500 字重 / 次级灰 / 4px 下间距），
+   使 `.form-label → .stx-label` 的迁移零视觉变化。 */
+.stx-label {
+  display: block;
+  font-size: var(--stx-fs-base);
+  font-weight: var(--weight-medium, 500);
+  color: var(--stx-fg-muted);
+  line-height: 1.5;
+  margin-bottom: var(--stx-gap-1);
+}
+/* .stx-field 内部间距由 flex gap 统一控制，避免 gap + margin 叠加 */
+.stx-field > .stx-label { margin-bottom: 0; }
+.stx-label .stx-req { color: var(--stx-danger); margin-left: 2px; }
+
+/* 视觉基线刻意对齐 app.css 的 .form-control/.form-select（36px / 4px 圆角 /
+   border-base 描边 / 2px 聚焦环），使「Bootstrap 控件 → stx 控件」的渐进迁移
+   做到零视觉跳变。改这里会让全站已迁移控件同步变化，需与 app.css 一起评估。 */
+.stx-input,
+.stx-select,
+.stx-textarea {
+  width: 100%;
+  height: 36px;
+  min-height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--stx-control-border);
+  border-radius: var(--stx-radius-sm);
+  background: var(--input-bg, var(--stx-bg));
+  color: var(--stx-fg);
+  font-family: inherit;
+  font-size: var(--stx-fs-base);
+  line-height: 1.5;
+  transition: border-color .15s ease, box-shadow .15s ease;
+}
+
+.stx-input::placeholder,
+.stx-textarea::placeholder { color: var(--stx-fg-subtle); }
+
+.stx-input:hover:not(:disabled),
+.stx-select:hover:not(:disabled),
+.stx-textarea:hover:not(:disabled) { border-color: var(--stx-primary); }
+
+/* 聚焦：与 app.css 一致（主色描边 + 2px 淡主色环），而非通用 3px ring */
+.stx-input:focus,
+.stx-select:focus,
+.stx-textarea:focus {
+  outline: none;
+  border-color: var(--stx-primary);
+  box-shadow: 0 0 0 2px var(--stx-primary-subtle);
+}
+
+.stx-input:disabled,
+.stx-select:disabled,
+.stx-textarea:disabled {
+  background: var(--stx-bg-subtle);
+  color: var(--stx-fg-subtle);
+  cursor: not-allowed;
+}
+
+.stx-textarea { height: auto; min-height: 84px; resize: vertical; padding: 8px 12px; }
+.stx-select { appearance: none; padding-right: 30px;
+  background-image: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 16 16'%3E%3Cpath fill='none' stroke='%2394a3b8' stroke-width='2' d='M2 5l6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 11px center;
+}
+
+/* ---- 尺寸 ---- */
+.stx-input--sm, .stx-select--sm { height: 30px; min-height: 30px; padding: 0 9px; font-size: var(--stx-fs-sm); }
+.stx-input--lg, .stx-select--lg { height: 44px; min-height: 44px; padding: 0 14px; font-size: var(--stx-fs-md); }
+
+/* 只读展示：无边框无背景，仅保留文本/内边距（对应 .form-control-plaintext） */
+.stx-input--plaintext,
+.stx-input--plaintext:hover,
+.stx-input--plaintext:focus {
+  border-color: transparent;
+  background: transparent;
+  box-shadow: none;
+  padding-left: 0;
+  padding-right: 0;
+  cursor: default;
+}
+
+/* 多选下拉：不能套固定高度，按内容撑开（Bootstrap multiple select 行为） */
+.stx-select--multi {
+  height: auto;
+  min-height: 80px;
+  padding: 6px 8px;
+}
+
+/* ---- 带图标 ---- */
+.stx-input-wrap { position: relative; display: flex; align-items: center; }
+.stx-input-wrap .stx-input-wrap-inner { position: relative; flex: 1 1 auto; display: flex; align-items: center; }
+.stx-input-icon {
+  position: absolute;
+  left: 12px; top: 50%;
+  transform: translateY(-50%);
+  color: var(--stx-fg-subtle);
+  font-size: 15px;
+  pointer-events: none;
+  line-height: 1;
+}
+.stx-input-wrap .stx-input { padding-left: 38px; }
+.stx-input-wrap .stx-input--icon-right { padding-right: 40px; }
+
+.stx-input-affix {
+  position: absolute;
+  right: 6px; top: 50%;
+  transform: translateY(-50%);
+  display: inline-flex; align-items: center;
+  color: var(--stx-fg-subtle);
+  background: none; border: 0; padding: 4px 6px;
+  border-radius: var(--stx-radius-sm);
+  cursor: pointer; font-size: 15px; line-height: 1;
+}
+.stx-input-affix:hover { color: var(--stx-fg); background: var(--stx-bg-subtle); }
+
+/* ---- 校验态 ---- */
+.stx-field.is-invalid .stx-input,
+.stx-field.is-invalid .stx-select,
+.stx-field.is-invalid .stx-textarea,
+.stx-input.is-invalid,
+.stx-select.is-invalid {
+  border-color: var(--stx-danger);
+  background: var(--stx-danger-subtle);
+}
+
+.stx-field.is-valid .stx-input { border-color: var(--stx-success); }
+
+/* 提示文案基线对齐 Bootstrap .form-text（.25rem 上间距 / .875em / 次级色），
+   使 `.form-text → .stx-hint` 迁移零视觉变化。 */
+.stx-hint {
+  margin: var(--stx-gap-1) 0 0;
+  font-size: .875em;
+  color: var(--bs-secondary-color, var(--stx-fg-subtle));
+  line-height: 1.5;
+}
+.stx-field > .stx-hint { margin-top: 0; }
+.stx-error {
+  margin: 0; font-size: var(--stx-fs-xs); color: var(--stx-danger);
+  line-height: 1.5; display: flex; align-items: center; gap: 4px;
+}
+
+/* ---- 复选框 / 单选框 ---- */
+.stx-check { display: inline-flex; align-items: center; gap: 7px; cursor: pointer; font-size: var(--stx-fs-base); }
+.stx-check input[type="checkbox"],
+.stx-check input[type="radio"] {
+  width: 15px; height: 15px;
+  accent-color: var(--stx-primary);
+  cursor: pointer;
+  margin: 0;
+  flex: 0 0 auto;
+}
+
+/* 独立复选框（没有 label 包裹的场景：表格行选择、清单勾选）
+   与 .stx-check 内的 input 保持同一尺寸与选中色，避免两处外观不一致。 */
+.stx-checkbox {
+  width: 15px;
+  height: 15px;
+  margin: 0;
+  accent-color: var(--stx-primary);
+  cursor: pointer;
+  vertical-align: middle;
+  flex: 0 0 auto;
+}
+
+/* ---- 开关 ---- */
+.stx-switch {
+  appearance: none;
+  position: relative;
+  width: 38px; height: 21px;
+  flex: 0 0 auto;
+  margin: 0;
+  border-radius: var(--stx-radius-pill);
+  background: var(--stx-border-strong);
+  cursor: pointer;
+  transition: background var(--stx-transition);
+}
+.stx-switch::after {
+  content: "";
+  position: absolute;
+  top: 2px; left: 2px;
+  width: 17px; height: 17px;
+  border-radius: 50%;
+  background: #fff;
+  box-shadow: 0 1px 2px rgb(0 0 0 / .25);
+  transition: transform var(--stx-transition);
+}
+.stx-switch:checked { background: var(--stx-primary); }
+.stx-switch:checked::after { transform: translateX(17px); }
+.stx-switch:disabled { opacity: .5; cursor: not-allowed; }
+
+/* ---- 表单网格 ---- */
+.stx-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0 var(--stx-gap-4); }
+.stx-form-grid > .stx-field--full { grid-column: 1 / -1; }
+@media (max-width: 768px) {
+  .stx-form-grid { grid-template-columns: 1fr; }
+}
+
+/* ---- Bootstrap input-group 共存 ----
+ * 现网 76 处 input-group 的圆角合并由 Bootstrap 的
+ * `.input-group > .form-control/.form-select` 规则提供，换成 stx 控件后需在此补回，
+ * 否则组内控件会四角全圆、与相邻的 addon 重叠。*/
+.input-group > .stx-input,
+.input-group > .stx-select,
+.input-group > .stx-textarea {
+  flex: 1 1 auto;
+  width: 1%;
+  min-width: 0;
+}
+.input-group > .stx-input:not(:first-child),
+.input-group > .stx-select:not(:first-child) {
+  border-top-left-radius: 0;
+  border-bottom-left-radius: 0;
+}
+.input-group > .stx-input:not(:last-child),
+.input-group > .stx-select:not(:last-child) {
+  border-top-right-radius: 0;
+  border-bottom-right-radius: 0;
+}

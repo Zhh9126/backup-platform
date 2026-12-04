@@ -1803,3 +1803,105 @@ html[data-theme="dark"] .notif-fab .notif-badge { background: #DC2626; }
   min-width: 0;
   width: 0;
 }
+
+
+/* ============================================================
+   视觉统一（2026-12-04 用户反馈）
+   诉求：① 全站字体统一；② 正文/表格文字统一近黑，不要红/蓝彩色文字；
+        ③ 徽章统一「细描边 + 深色字」，成功/在线保留淡绿；
+        ④ 只保留绿色主按钮（好看），其余彩色描边按钮统一降为灰。
+   做法：一律引用 Tokens（深色主题自动适配），只在 CSS 层收口，不动业务 class。
+   ============================================================ */
+
+/* 1) 字体统一 */
+body, .main, .card, .page-card, .table, .modal-content, .form-control,
+.form-select, .btn, .nav-link, .dropdown-item, .badge, .page-title, .page-sub,
+.list-group-item, .toolbar {
+  font-family: var(--font-family-base);
+}
+
+/* 2) 正文与表格文字统一近黑（彩色语义改由图标/徽章描边表达） */
+body { color: var(--text-primary); }
+.table, .table td, .table th, .table strong, .card, .page-card, .list-group-item {
+  color: var(--text-primary);
+}
+.table td code, .table td a, .table td span, .table td div { color: inherit; }
+.text-primary, .text-danger, .text-warning, .text-success, .text-info,
+.text-primary-emphasis, .text-danger-emphasis, .text-success-emphasis,
+.text-warning-emphasis, .text-info-emphasis {
+  color: var(--text-primary) !important;
+}
+/* 次级说明保留灰色层次（灰≠彩色，信息层次仍需要） */
+.text-muted, .text-secondary { color: var(--text-secondary) !important; }
+
+/* 3) 链接：去掉蓝色/下划线，hover 才出现主色下划线 */
+a { color: inherit; text-decoration: none; }
+a:hover { color: var(--primary-hover); text-decoration: underline; }
+a.btn, a.nav-link, a.dropdown-item, a.page-link, .sidebar a, .toolbar a.btn,
+a.btn:hover, .sidebar a:hover { text-decoration: none; }
+
+/* 4) 徽章统一：细描边 + 深色字；成功/在线保留淡绿 */
+.badge:not(.notif-badge) {
+  background: transparent !important;
+  border: 1px solid var(--border-strong) !important;
+  color: var(--text-primary) !important;
+  font-weight: var(--weight-normal) !important;
+}
+.badge.bg-success:not(.notif-badge) {
+  border-color: #86EFAC !important;
+  color: #15803D !important;
+}
+.badge.bg-danger:not(.notif-badge), .badge.bg-warning:not(.notif-badge),
+.badge.bg-info:not(.notif-badge), .badge.bg-primary:not(.notif-badge),
+.badge.bg-secondary:not(.notif-badge), .badge.bg-light:not(.notif-badge),
+.badge.bg-dark:not(.notif-badge) {
+  background: transparent !important;
+  border-color: var(--border-strong) !important;
+  color: var(--text-primary) !important;
+}
+:root[data-theme="dark"] .badge.bg-success:not(.notif-badge) {
+  border-color: #34D399 !important;
+  color: #6EE7B7 !important;
+}
+
+/* 5) 按钮：绿色主按钮保留；其余描边/危险按钮统一灰描边深色字 */
+.btn-outline-primary, .btn-outline-info, .btn-outline-warning, .btn-outline-danger,
+.btn-outline-success, .btn-outline-secondary, .btn-outline-dark {
+  border-color: var(--border-strong) !important;
+  color: var(--text-primary) !important;
+  background: transparent !important;
+}
+.btn-outline-primary:hover, .btn-outline-info:hover, .btn-outline-warning:hover,
+.btn-outline-danger:hover, .btn-outline-success:hover,
+.btn-outline-secondary:hover, .btn-outline-dark:hover {
+  background: var(--sidebar-hover) !important;
+  border-color: var(--border-strong) !important;
+  color: var(--text-primary) !important;
+}
+.btn-danger {
+  background: transparent !important;
+  border-color: var(--border-strong) !important;
+  color: var(--text-primary) !important;
+}
+.btn-danger:hover {
+  background: var(--sidebar-hover) !important;
+  border-color: var(--border-strong) !important;
+  color: var(--text-primary) !important;
+}
+
+/* 6) 表格：表头浅灰底深色字，行 hover 极淡主色，不再有彩色块 */
+.table > thead th, .table thead.table-light th {
+  background: var(--sidebar-hover) !important;
+  color: var(--text-primary) !important;
+  font-weight: var(--weight-medium) !important;
+}
+.table-hover > tbody > tr:hover > * { background: var(--primary-bg) !important; }
+
+/* 选中态（radio/checkbox 按钮组、tab）：用主色标出来，否则统一灰后看不出选中 */
+.btn-check:checked + .btn-outline-primary,
+.btn-check:checked + .btn-outline-secondary,
+.btn-outline-primary.active, .btn-outline-secondary.active {
+  background: var(--primary-bg) !important;
+  border-color: var(--primary) !important;
+  color: var(--primary-hover) !important;
+}

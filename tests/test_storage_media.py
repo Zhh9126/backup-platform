@@ -85,10 +85,11 @@ def test_menu_has_storage_group():
     for dup in ('href="/storage?kind=ftp"', 'href="/storage?kind=nfs"',
                 'href="/storage?kind=mount"'):
         assert dup not in html, "重复的存储入口应已合并: %s" % dup
-    # 存储管理二级菜单 = 介质与落点（3 项）：介质总览 / 设备纳管 / 磁带库
+    # 存储管理二级菜单 = 介质与落点（3 项）：介质总览 / 存储设备 / 磁带管理
+    # （2026-12-04 全四字菜单优化：原「存储介质总览 / 存储设备纳管 / 磁带库」）
     sub = html.split('id="storageNavSub"', 1)[1].split("</div>", 1)[0]
     assert len(re.findall(r'class="nav-link', sub)) == 3
-    for label in ("存储介质总览", "存储设备纳管", "磁带库"):
+    for label in ("介质总览", "存储设备", "磁带管理"):
         assert label in sub, "存储管理子菜单缺少: %s" % label
     # 常见存储类型仍在同一页可筛（本地/对象/文件/FTP/磁带/去重池）
     page = (BASE_HTML.parent / "storage.html").read_text(encoding="utf-8")
@@ -97,11 +98,14 @@ def test_menu_has_storage_group():
         assert "/storage?kind=%s" % kind in page, "存储类型筛选缺少: %s" % kind
     # 备份对象入口必须留在「备份管理」组里（用户口径：NAS/对象存储属于备份，
     # 不属于"存储介质"配置），且不能重复出现在存储管理子菜单里。
-    assert "对象存储备份" not in sub, "对象存储备份不应在存储管理子菜单"
-    assert "NAS备份" not in sub, "NAS 备份不应在存储管理子菜单"
+    # 用入口而非文案判定（存储设备纳管的 title 里会提到"对象存储"字样）
+    assert 'href="/object_storage"' not in sub, "对象存储入口不应在存储管理子菜单"
+    assert 'href="/synology"' not in sub, "NAS（网络存储）入口不应在存储管理子菜单"
     backup_group = html.split("备份管理", 1)[1].split('id="storageNavParent"', 1)[0]
-    assert "对象存储备份" in backup_group, "「备份管理」组必须含对象存储备份入口"
-    assert "NAS备份" in backup_group, "「备份管理」组必须含 NAS 备份入口"
+    # 2026-12-04 全四字菜单：对象存储备份→对象存储，NAS备份→网络存储
+    assert 'href="/object_storage"' in backup_group, "「备份管理」组必须含对象存储入口"
+    assert 'href="/synology"' in backup_group, "「备份管理」组必须含 NAS（网络存储）入口"
+    assert "对象存储" in backup_group and "网络存储" in backup_group
 
 
 def test_task_form_db_type_excludes_non_database():

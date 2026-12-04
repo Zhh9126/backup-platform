@@ -102,7 +102,7 @@ def create_app() -> Flask:
                         'font-family:system-ui,sans-serif">'
                         '<h3>403 · 功能项不可用</h3>'
                         '<p>' + _tip + '（' + _p + '）</p>'
-                        '<p><a href="/">返回仪表盘</a> · '
+                        '<p><a href="/">返回仪表看板</a> · '
                         '<a href="/settings">系统设置</a></p></div>', 403)
         except Exception:
             pass
@@ -214,10 +214,10 @@ def create_app() -> Flask:
             _brand = _brand_mod.get_brand()
         except Exception as e:  # noqa: BLE001
             print(f"[startup] 品牌设置读取失败（回落默认）: {e}")
-            _brand = {"name": "AIDBM", "title": "仪表盘",
+            _brand = {"name": "AIDBM", "title": "仪表看板",
                       "login_logo": "", "sidebar_logo": "",
                       "has_login_logo": False, "has_sidebar_logo": False,
-                      "defaults": {"name": "AIDBM", "title": "仪表盘"},
+                      "defaults": {"name": "AIDBM", "title": "仪表看板"},
                       "max_bytes": 2 * 1024 * 1024, "max_text_len": 32}
         try:
             from api.system import build_meta

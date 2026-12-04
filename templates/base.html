@@ -174,28 +174,28 @@
       </div>
 
 <nav class="nav flex-column">
-        <div class="nav-group-label">概览</div>
-        <a class="nav-link {% if page=='dashboard' %}active{% endif %}" href="/" title="仪表盘"><i class="bi bi-speedometer2"></i> <span class="nav-label">仪表盘</span></a>
+        <div class="nav-group-label">系统概览</div>
+        <a class="nav-link {% if page=='dashboard' %}active{% endif %}" href="/" title="仪表看板"><i class="bi bi-speedometer2"></i> <span class="nav-label">仪表看板</span></a>
         <div class="nav-group-label">备份管理</div>
         <a class="nav-link {% if page=='hosts' %}active{% endif %}" href="/hosts" title="主机纳管：登记 SSH 凭据 / 查看已装 Agent 的主机，数据库备份、文件备份、操作系统备份共用同一执行通道" data-perm="backup.task.view"><i class="bi bi-hdd-network"></i> <span class="nav-label">主机纳管</span></a>
-        <a class="nav-link {% if page=='tasks' and not (request.args.get('db_type') and 'docker' in request.args.get('db_type')) %}active{% endif %}" href="/tasks" title="数据库备份" data-perm="backup.task.view"><i class="bi bi-list-check"></i> <span class="nav-label">数据库备份</span></a>
-        <a class="nav-link {% if page=='file_backup' %}active{% endif %}" href="/file_backup" title="文件备份" data-perm="backup.task.view"><i class="bi bi-folder2-open"></i> <span class="nav-label">文件备份</span></a>
-        <a class="nav-link {% if page=='object_storage' %}active{% endif %}" href="/object_storage" title="对象存储备份（MinIO / 阿里云 OSS / 腾讯云 COS / 华为云 OBS / S3 兼容，桶级保护，桶侧零安装）" data-perm="backup.task.view"><i class="bi bi-cloud-arrow-up"></i> <span class="nav-label">对象存储备份</span></a>
-        <a class="nav-link {% if page=='synology' %}active{% endif %}" href="/synology" title="NAS 存储：群晖 DSM 设备探活 / 共享文件夹资产 / 全量+增量备份 / 恢复到 DSM 目录" data-perm="backup.task.view"><i class="bi bi-hdd-network"></i> <span class="nav-label">NAS备份</span></a>
-        <a class="nav-link {% if page=='netdev' %}active{% endif %}" href="/netdev" title="网络设备备份（交换机 / 路由器配置备份 / SSH / 远程 FTP）" data-perm="backup.task.view"><i class="bi bi-router"></i> <span class="nav-label">网络设备备份</span></a>
-        <a class="nav-link {% if page=='os_backup' %}active{% endif %}" href="/os-backup" title="操作系统备份与恢复"><i class="bi bi-pc-display"></i> <span class="nav-label">操作系统备份</span></a>
-        <a class="nav-link {% if page=='vm' %}active{% endif %}" href="/vm" title="虚拟机备份（整机恢复点 / 永久增量 / 克隆新 VM）"><i class="bi bi-pc-display-horizontal"></i> <span class="nav-label">虚拟机备份</span></a>
-        <a class="nav-link {% if page=='container' %}active{% endif %}" href="/container" title="容器与 Kubernetes 备份：Docker 容器（镜像 + 运行配置 + 命名卷）/ K8s 命名空间（资源对象 + PVC 数据），宿主机与管理节点零安装" data-perm="backup.task.view"><i class="bi bi-boxes"></i> <span class="nav-label">容器/K8s备份</span></a>
-        <a class="nav-link {% if page=='ai_backup' %}active{% endif %}" href="/ai_backup" title="AI模型备份：模型权重/检查点、向量索引（Qdrant/Chroma）、训练数据集与元数据的跨层一致性保护计划"><i class="bi bi-cpu"></i> <span class="nav-label">AI模型备份</span></a>
-        <a class="nav-link {% if page=='rag_backup' %}active{% endif %}" href="/rag_backup" title="RAG备份：多向量库快照（Qdrant/Milvus/Weaviate/Elasticsearch/Chroma/pgvector）+ 原始文档 + embedding 配置指纹，固化质量基线，恢复前拦截配置漂移，异机走纳管 SSH 通道"><i class="bi bi-diagram-3"></i> <span class="nav-label">RAG备份</span></a>
+        <a class="nav-link {% if page=='tasks' and not (request.args.get('db_type') and 'docker' in request.args.get('db_type')) %}active{% endif %}" href="/tasks" title="库表数据：数据库备份任务（全量 / 增量 / 物理 / 逻辑 / 自定义脚本）" data-perm="backup.task.view"><i class="bi bi-list-check"></i> <span class="nav-label">库表数据</span></a>
+        <a class="nav-link {% if page=='file_backup' %}active{% endif %}" href="/file_backup" title="文件目录：文件与目录备份任务（本地 / 远程 SSH / Agent 通道）" data-perm="backup.task.view"><i class="bi bi-folder2-open"></i> <span class="nav-label">文件目录</span></a>
+        <a class="nav-link {% if page=='object_storage' %}active{% endif %}" href="/object_storage" title="对象存储备份（MinIO / 阿里云 OSS / 腾讯云 COS / 华为云 OBS / S3 兼容，桶级保护，桶侧零安装）" data-perm="backup.task.view"><i class="bi bi-cloud-arrow-up"></i> <span class="nav-label">对象存储</span></a>
+        <a class="nav-link {% if page=='synology' %}active{% endif %}" href="/synology" title="NAS 存储：群晖 DSM 设备探活 / 共享文件夹资产 / 全量+增量备份 / 恢复到 DSM 目录" data-perm="backup.task.view"><i class="bi bi-hdd-network"></i> <span class="nav-label">网络存储</span></a>
+        <a class="nav-link {% if page=='netdev' %}active{% endif %}" href="/netdev" title="网络设备备份（交换机 / 路由器配置备份 / SSH / 远程 FTP）" data-perm="backup.task.view"><i class="bi bi-router"></i> <span class="nav-label">网络设备</span></a>
+        <a class="nav-link {% if page=='os_backup' %}active{% endif %}" href="/os-backup" title="操作系统：整机与文件级备份 / 恢复"><i class="bi bi-pc-display"></i> <span class="nav-label">操作系统</span></a>
+        <a class="nav-link {% if page=='vm' %}active{% endif %}" href="/vm" title="虚拟机备份（整机恢复点 / 永久增量 / 克隆新 VM）"><i class="bi bi-pc-display-horizontal"></i> <span class="nav-label">虚拟机</span></a>
+        <a class="nav-link {% if page=='container' %}active{% endif %}" href="/container" title="容器与 Kubernetes 备份：Docker 容器（镜像 + 运行配置 + 命名卷）/ K8s 命名空间（资源对象 + PVC 数据），宿主机与管理节点零安装" data-perm="backup.task.view"><i class="bi bi-boxes"></i> <span class="nav-label">容器集群</span></a>
+        <a class="nav-link {% if page=='ai_backup' %}active{% endif %}" href="/ai_backup" title="AI模型备份：模型权重/检查点、向量索引（Qdrant/Chroma）、训练数据集与元数据的跨层一致性保护计划"><i class="bi bi-cpu"></i> <span class="nav-label">AI 模型</span></a>
+        <a class="nav-link {% if page=='rag_backup' %}active{% endif %}" href="/rag_backup" title="RAG备份：多向量库快照（Qdrant/Milvus/Weaviate/Elasticsearch/Chroma/pgvector）+ 原始文档 + embedding 配置指纹，固化质量基线，恢复前拦截配置漂移，异机走纳管 SSH 通道"><i class="bi bi-diagram-3"></i> <span class="nav-label">知识库</span></a>
         <div class="nav-parent {% if page in ('storage-media','storage','tape') %}active{% endif %}" id="storageNavParent" data-nav-group data-target="storageNavSub" role="button" tabindex="0" title="存储管理：备份落点与介质（存储池 / 磁带库 / FTP / NFS / 外挂）" data-perm="backup.storage.manage">
           <i class="bi bi-hdd-rack"></i> <span class="nav-label">存储管理</span>
           <i class="bi bi-chevron-down nav-caret"></i>
         </div>
         <div class="nav-sub" id="storageNavSub">
-          <a class="nav-link {% if page=='storage-media' %}active{% endif %}" href="/storage-media" title="存储介质总览：所有介质的状态 / 用量 / 最近备份（一张表看全）" data-perm="backup.storage.manage"><i class="bi bi-hdd-stack"></i> <span class="nav-label">存储介质总览</span></a>
-          <a class="nav-link {% if page=='storage' %}active{% endif %}" href="/storage" title="存储设备纳管：本地磁盘(DAS) / NFS·CIFS·SFTP 文件存储 / S3·MinIO 对象存储 / FTP / 磁带库 / 去重池。iSCSI·FC 先在主机侧挂载成目录，再按文件存储纳管。" data-perm="backup.storage.manage"><i class="bi bi-hdd-network"></i> <span class="nav-label">存储设备纳管</span></a>
-          <a class="nav-link {% if page=='tape' %}active{% endif %}" href="/tape" title="磁带库与介质管理：设备识别 / 机械手 / 介质轮换 / 写后校验" data-perm="backup.storage.manage"><i class="bi bi-cassette"></i> <span class="nav-label">磁带库</span></a>
+          <a class="nav-link {% if page=='storage-media' %}active{% endif %}" href="/storage-media" title="所有介质的状态 / 用量 / 最近备份（一张表看全）" data-perm="backup.storage.manage"><i class="bi bi-hdd-stack"></i> <span class="nav-label">介质总览</span></a>
+          <a class="nav-link {% if page=='storage' %}active{% endif %}" href="/storage" title="存储与介质：本地磁盘(DAS) / NFS·CIFS·SFTP 文件存储 / S3·MinIO 对象存储 / FTP / 磁带库 / 去重池。iSCSI·FC 先在主机侧挂载成目录，再按文件存储纳管。" data-perm="backup.storage.manage"><i class="bi bi-hdd-network"></i> <span class="nav-label">存储设备</span></a>
+          <a class="nav-link {% if page=='tape' %}active{% endif %}" href="/tape" title="磁带：设备识别 / 机械手 / 介质轮换 / 写后校验" data-perm="backup.storage.manage"><i class="bi bi-cassette"></i> <span class="nav-label">磁带管理</span></a>
         </div>
         <a class="nav-link {% if page=='protection' %}active{% endif %}" href="/protection" title="备份策略" data-perm="backup.policy.manage"><i class="bi bi-shield-lock"></i> <span class="nav-label">备份策略</span></a>
         <div class="nav-parent {% if page in ('rt_timeline','realtime','cdc','file_sync','win_protect') %}active{% endif %}" id="rtNavParent" data-nav-group data-target="rtNavSub" role="button" tabindex="0" title="实时备份：数据库日志级捕获 / 文件实时同步 / Windows 客户端防护" data-perm="backup.task.view">
@@ -207,7 +207,7 @@
           <a class="nav-link {% if page=='file_sync' %}active{% endif %}" href="/file-sync" title="文件实时同步：指纹轮询（源端零安装，仅拉取变更文件、版本化保留）或 Agent 事件流真 CDC" data-perm="backup.task.view"><i class="bi bi-folder-symlink"></i> <span class="nav-label">文件</span></a>
           <a class="nav-link {% if page=='win_protect' %}active{% endif %}" href="/win-protect" title="Windows 客户端防护：向已纳管 Windows 主机下发 Defender 受控文件夹访问 / NTFS 拒绝删除（零安装，源头加固）" data-perm="backup.task.manage"><i class="bi bi-shield-lock"></i> <span class="nav-label">Windows客户端防护</span></a>
         </div>
-        <a class="nav-link {% if page=='volume_cdp' %}active{% endif %}" href="/volume_cdp" title="卷级持续保护：整卷（块设备/磁盘镜像）按周期持续捕获，只存变化块，可恢复到任意时间点（RPO=捕获周期）" data-perm="backup.task.view"><i class="bi bi-layers-half"></i> <span class="nav-label">卷级持续保护</span></a>
+        <a class="nav-link {% if page=='volume_cdp' %}active{% endif %}" href="/volume_cdp" title="卷级持续保护：整卷（块设备/磁盘镜像）按周期持续捕获，只存变化块，可恢复到任意时间点（RPO=捕获周期）" data-perm="backup.task.view"><i class="bi bi-layers-half"></i> <span class="nav-label">卷级保护</span></a>
         <div class="nav-group-label">数据恢复管理</div>
         <div class="nav-parent {% if page in ('restore','restore-verify','scan-fs') %}active{% endif %}"
              id="rcNavParent" data-nav-group data-target="rcNavSub" role="button" tabindex="0"
@@ -217,17 +217,17 @@
         </div>
         <div class="nav-sub" id="rcNavSub">
           <a class="nav-link {% if page=='restore' and request.args.get('cat','db')=='db' %}active{% endif %}" href="/restore?cat=db" title="数据库恢复：逻辑/物理备份、全量与增量、任意时间点（PITR/SCN）" data-perm="restore.run"><i class="bi bi-database"></i> <span class="nav-label">数据库恢复</span></a>
-          <a class="nav-link {% if page=='restore' and request.args.get('cat')=='file' %}active{% endif %}" href="/restore?cat=file" title="文件与 NAS 恢复：文件目录 / 归档 / 群晖共享 / 容器与 K8s 文件级产物" data-perm="restore.run"><i class="bi bi-folder2-open"></i> <span class="nav-label">文件/NAS恢复</span></a>
+          <a class="nav-link {% if page=='restore' and request.args.get('cat')=='file' %}active{% endif %}" href="/restore?cat=file" title="文件与 NAS 恢复：文件目录 / 归档 / 群晖共享 / 容器与 K8s 文件级产物" data-perm="restore.run"><i class="bi bi-folder2-open"></i> <span class="nav-label">文件恢复</span></a>
           <a class="nav-link {% if page=='restore' and request.args.get('cat')=='obj' %}active{% endif %}" href="/restore?cat=obj" title="对象存储恢复：OBS / OSS / COS / S3 / MinIO（可按对象清单颗粒级恢复）" data-perm="restore.run"><i class="bi bi-cloud-arrow-down"></i> <span class="nav-label">对象存储恢复</span></a>
           <a class="nav-link {% if page=='restore' and request.args.get('cat')=='vm' %}active{% endif %}" href="/restore?cat=vm" title="虚拟机恢复：整机还原 / 新虚拟机克隆 / 隔离网络启动" data-perm="restore.run"><i class="bi bi-pc-display"></i> <span class="nav-label">虚拟机恢复</span></a>
           <a class="nav-link {% if page=='restore' and request.args.get('cat')=='os' %}active{% endif %}" href="/restore?cat=os" title="操作系统恢复：整机裸机/文件级还原到目标主机" data-perm="restore.run"><i class="bi bi-hdd-stack"></i> <span class="nav-label">操作系统恢复</span></a>
-          <a class="nav-link {% if page=='restore' and request.args.get('cat')=='ai' %}active{% endif %}" href="/restore?cat=ai" title="AI大模型恢复：权重 / 数据集 / 向量索引 / 元数据跨层一致恢复点" data-perm="restore.run"><i class="bi bi-cpu"></i> <span class="nav-label">AI大模型恢复</span></a>
+          <a class="nav-link {% if page=='restore' and request.args.get('cat')=='ai' %}active{% endif %}" href="/restore?cat=ai" title="AI大模型恢复：权重 / 数据集 / 向量索引 / 元数据跨层一致恢复点" data-perm="restore.run"><i class="bi bi-cpu"></i> <span class="nav-label">模型恢复</span></a>
           <a class="nav-link {% if page=='restore' and request.args.get('cat')=='netdev' %}active{% endif %}" href="/restore?cat=netdev" title="网络设备恢复：配置备份回滚到设备或暂存目录" data-perm="restore.run"><i class="bi bi-router"></i> <span class="nav-label">网络设备恢复</span></a>
           <a class="nav-link {% if page=='restore-verify' %}active{% endif %}" href="/restore-verify" title="恢复校验：对产物做工具级深度校验（达梦 dmrman / Oracle RMAN VALIDATE / SQL Server VERIFYONLY / PG pg_restore --list）" data-perm="restore.verify.manage"><i class="bi bi-patch-check"></i> <span class="nav-label">恢复校验</span></a>
           <a class="nav-link {% if page=='scan-fs' %}active{% endif %}" href="/scan-fs" title="特殊恢复：常规恢复不可用时的最后手段——SSH 只读扫描文件系统，按库型列出残留的数据文件/日志/控制文件并拉回平台；不自动修复数据库一致性（文件系统层，非扇区雕刻）" data-perm="backup.task.view"><i class="bi bi-life-preserver"></i> <span class="nav-label">特殊恢复</span></a>
         </div>
         <a class="nav-link {% if page=='data-compare' %}active{% endif %}" href="/data-compare" title="数据对比（恢复数据 vs 生产库）" data-perm="data_compare.run"><i class="bi bi-clipboard-data"></i> <span class="nav-label">数据对比</span></a>
-        <a class="nav-link {% if page=='deploy' %}active{% endif %}" href="/deploy" title="数据库部署" data-perm="deploy.manage"><i class="bi bi-rocket-takeoff"></i> <span class="nav-label">数据库部署</span></a>
+        <a class="nav-link {% if page=='deploy' %}active{% endif %}" href="/deploy" title="数据部署：数据库一键部署（安装包上传 / 初始化 / 启动校验）" data-perm="deploy.manage"><i class="bi bi-rocket-takeoff"></i> <span class="nav-label">数据部署</span></a>
         <div class="nav-group-label">记录</div>
         <a class="nav-link {% if page=='records' %}active{% endif %}" href="/records" title="备份记录" data-perm="backup.task.view"><i class="bi bi-archive"></i> <span class="nav-label">备份记录</span></a>
         <a class="nav-link {% if page=='restore_records' %}active{% endif %}" href="/restore_records" title="恢复记录" data-perm="restore.run"><i class="bi bi-clock-history"></i> <span class="nav-label">恢复记录</span></a>
@@ -251,7 +251,7 @@
         </div>
         <div class="nav-group-label">运维与设置</div>
         {% if has_ai_agent %}
-                <a class="nav-link {% if page=='agent' %}active{% endif %}" href="/agent" title="AI智能助手" data-perm="agent.use"><i class="bi bi-robot"></i> <span class="nav-label">AI智能助手</span></a>
+                <a class="nav-link {% if page=='agent' %}active{% endif %}" href="/agent" title="智能助手：自然语言驱动备份 / 恢复 / 巡检" data-perm="agent.use"><i class="bi bi-robot"></i> <span class="nav-label">智能助手</span></a>
         {% endif %}
         <div class="nav-parent {% if page in ('operations','inspection','monitor','reports','alert','datamining') %}active{% endif %}"
              id="opsNavParent" data-nav-group data-target="opsNavSub" role="button" tabindex="0"
@@ -260,12 +260,12 @@
           <i class="bi bi-chevron-down nav-caret"></i>
         </div>
         <div class="nav-sub" id="opsNavSub">
-          <a class="nav-link {% if page=='operations' %}active{% endif %}" href="/operations" title="运维运营分析（超长 / 超频备份统计与阈值配置）" data-perm="operations.view"><i class="bi bi-graph-up-arrow"></i> <span class="nav-label">运维运营分析</span></a>
+          <a class="nav-link {% if page=='operations' %}active{% endif %}" href="/operations" title="运维运营分析（超长 / 超频备份统计与阈值配置）" data-perm="operations.view"><i class="bi bi-graph-up-arrow"></i> <span class="nav-label">运营分析</span></a>
           <a class="nav-link {% if page=='inspection' %}active{% endif %}" href="/inspection" title="任务巡检：备份任务健康度巡检（成功/失败、连续失败、未按计划执行、RPO 逾期）" data-perm="inspection.manage"><i class="bi bi-shield-check"></i> <span class="nav-label">任务巡检</span></a>
           <a class="nav-link {% if page=='monitor' %}active{% endif %}" href="/monitor" title="备份任务监控（作业健康/连续失败/未按计划执行/RPO 逾期）" data-perm="inspection.manage"><i class="bi bi-activity"></i> <span class="nav-label">任务监控</span></a>
           <a class="nav-link {% if page=='reports' %}active{% endif %}" href="/reports" title="报表中心" data-perm="inspection.manage"><i class="bi bi-file-earmark-bar-graph"></i> <span class="nav-label">报表中心</span></a>
           <a class="nav-link {% if page=='alert' %}active{% endif %}" href="/alert" title="智能告警" data-perm="alert.manage"><i class="bi bi-bell"></i> <span class="nav-label">智能告警</span></a>
-          <a class="nav-link {% if page=='datamining' %}active{% endif %}" href="/datamining" title="数据价值挖掘" data-perm="alert.manage"><i class="bi bi-database-check"></i> <span class="nav-label">数据价值挖掘</span></a>
+          <a class="nav-link {% if page=='datamining' %}active{% endif %}" href="/datamining" title="数据挖掘：脱敏导出与规则化取数" data-perm="alert.manage"><i class="bi bi-database-check"></i> <span class="nav-label">数据挖掘</span></a>
         </div>
         <div class="nav-parent {% if page in ('settings','ransomware','agentless','plugins','users','logs','integration') %}active{% endif %}"
              id="sysNavParent" data-nav-group data-target="sysNavSub" role="button" tabindex="0"
@@ -276,8 +276,8 @@
         <div class="nav-sub" id="sysNavSub">
           <a class="nav-link {% if page=='settings' %}active{% endif %}" href="/settings" title="系统参数（备份根目录 / 调度 / 通知 / 安全）" data-perm="system.settings"><i class="bi bi-sliders"></i> <span class="nav-label">系统参数</span></a>
           <a class="nav-link {% if page=='ransomware' %}active{% endif %}" href="/ransomware" title="数据安全：平台级能力——对所有任务/所有备份自动检测、可疑隔离、保留锁定、恢复安全门、每任务保留最后一个可信恢复点、产物不可变（chattr +i）" data-perm="system.settings"><i class="bi bi-shield-exclamation"></i> <span class="nav-label">数据安全</span></a>
-          <a class="nav-link {% if page=='integration' %}active{% endif %}" href="/integration" title="接口对接中心：主动拉取 / 主动推送外部接口日志，JSONPath 提取、关键字过滤、告警命中，保存前可测试" data-perm="system.settings"><i class="bi bi-plug"></i> <span class="nav-label">接口对接中心</span></a>
-          <a class="nav-link {% if page=='agentless' %}active{% endif %}" href="/agentless" title="Agent管理：无 Agent（SSH 通道）与有 Agent（执行器插件）两种备份方式，插件一键安装到主机"><i class="bi bi-shield-check"></i> <span class="nav-label">Agent管理</span></a>
+          <a class="nav-link {% if page=='integration' %}active{% endif %}" href="/integration" title="接口对接中心：主动拉取 / 主动推送外部接口日志，JSONPath 提取、关键字过滤、告警命中，保存前可测试" data-perm="system.settings"><i class="bi bi-plug"></i> <span class="nav-label">接口对接</span></a>
+          <a class="nav-link {% if page=='agentless' %}active{% endif %}" href="/agentless" title="Agent管理：无 Agent（SSH 通道）与有 Agent（执行器插件）两种备份方式，插件一键安装到主机"><i class="bi bi-shield-check"></i> <span class="nav-label">Agent 管理</span></a>
           <a class="nav-link {% if page=='plugins' %}active{% endif %}" href="/plugins" title="备份依赖插件（一键安装 xtrabackup / percona / mariabackup 等）" data-perm="backup.plugins.manage"><i class="bi bi-plug"></i> <span class="nav-label">备份插件</span></a>
           <a class="nav-link {% if page=='users' %}active{% endif %}" href="/users" title="用户与角色管理（RBAC）" data-perm="users.manage"><i class="bi bi-people"></i> <span class="nav-label">用户管理</span></a>
           <a class="nav-link {% if page=='logs' %}active{% endif %}" href="/logs" title="系统日志" data-perm="logs.view"><i class="bi bi-journal-text"></i> <span class="nav-label">系统日志</span></a>
@@ -361,7 +361,7 @@
   <!-- 首屏注入 META（数据库类型/显示名/默认端口）：必须在 bkp-core.js 之前，
        否则依赖 BKP.META 的下拉会被填成空（见 app.py context_processor 注释） -->
   <script>window.__BKP_META__ = {{ bkp_meta | default({}) | tojson }};</script>
-  <script src="/static/js/i18n.js?v=2026120403"></script>
+  <script src="/static/js/i18n.js?v=2026120405"></script>
   <script src="/static/js/notifications.js?v=2026112915"></script>
   <script src="/static/js/bkp-core.js?v=2026112915"></script>
   <script src="/static/js/pager.js?v=2026112915"></script>

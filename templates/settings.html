@@ -92,7 +92,7 @@
     <div class="col-md-6">
       <label class="form-label small">首页大标题</label>
       <div class="brand-text-wrap">
-        <input class="form-control" id="brandTitleInput" maxlength="32" placeholder="默认 仪表盘" autocomplete="off">
+        <input class="form-control" id="brandTitleInput" maxlength="32" placeholder="默认 仪表看板" autocomplete="off">
         <span class="brand-counter" id="brandTitleCount">0 / 32</span>
       </div>
     </div>
@@ -596,7 +596,7 @@ document.addEventListener("DOMContentLoaded", function () {
   </div>
   <div class="d-flex align-items-center gap-2 mt-2">
     <button class="btn btn-outline-secondary btn-sm" type="button" onclick="resetStorageSafetyBanner()">
-      <i class="bi bi-bell"></i> 重新开启仪表盘安全提示
+      <i class="bi bi-bell"></i> 重新开启仪表看板安全提示
     </button>
     <span class="form-text text-muted" id="ssBannerState"></span>
   </div>
@@ -1561,7 +1561,7 @@ document.addEventListener("DOMContentLoaded", function () {
     if (ni) ni.value = (b.name && b.name !== d.name) ? b.name : "";
     if (ti) ti.value = (b.title && b.title !== d.title) ? b.title : "";
     if (ni) ni.placeholder = "默认 " + (d.name || "AIDBM");
-    if (ti) ti.placeholder = "默认 " + (d.title || "仪表盘");
+    if (ti) ti.placeholder = "默认 " + (d.title || "仪表看板");
     counter("brandNameInput", "brandNameCount");
     counter("brandTitleInput", "brandTitleCount");
   }

@@ -23,7 +23,7 @@ from core import db
 # 默认值：未做任何自定义时，页面与升级前完全一致
 DEFAULTS = {
     "name": "AIDBM",       # 侧栏品牌名称
-    "title": "仪表盘",      # 首页大标题
+    "title": "仪表看板",    # 首页大标题
 }
 
 MAX_BYTES = 2 * 1024 * 1024

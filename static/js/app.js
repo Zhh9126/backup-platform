@@ -4384,6 +4384,11 @@
       $("ai_model_timeout").value = Math.max(Number(aiModel.request_timeout_sec || 30), 10);
       $("ai_model_max_chars").value = aiModel.max_input_chars || 8000;
       $("ai_model_prompt_template").value = aiModel.prompt_template || "";
+      // 内网直连：默认 auto（勾选），显式 false 才取消
+      if ($("ai_model_bypass_proxy")) {
+        const bp = aiModel.bypass_proxy;
+        $("ai_model_bypass_proxy").checked = !(bp === false || bp === "false" || bp === 0 || bp === "0");
+      }
       // 密钥状态提示
       $("aiApiKeyStatus").textContent = aiModel.api_key_set ? "已设置（不回显明文）" : "未设置";
       // 厂商切换显示/隐藏
@@ -4432,6 +4437,9 @@
           request_timeout_sec: Number($("ai_model_timeout").value) || 30,
           max_input_chars: Number($("ai_model_max_chars").value) || 8000,
           prompt_template: $("ai_model_prompt_template").value,
+          // 勾选=auto（内网/明文端点直连），取消=强制走系统代理
+          bypass_proxy: $("ai_model_bypass_proxy")
+            ? ($("ai_model_bypass_proxy").checked ? "auto" : "false") : "auto",
         },
       };
       try {
@@ -4467,6 +4475,8 @@
           provider: $("ai_model_provider").value,
           request_timeout_sec: Number($("ai_model_timeout").value) || 30,
           max_input_chars: Number($("ai_model_max_chars").value) || 8000,
+          bypass_proxy: $("ai_model_bypass_proxy")
+            ? ($("ai_model_bypass_proxy").checked ? "auto" : "false") : "auto",
         };
         // 只有用户输入了新密钥才覆盖，否则后端保留已保存的密钥
         const inputKey = $("ai_model_api_key").value;
@@ -4477,7 +4487,8 @@
         if (result.ok) {
           const okHint = $("aiModelTestHint");
           if (okHint) {
-            okHint.textContent = "测试使用页面当前参数；请点击【保存模型配置】使其对 AI 助手与告警推理生效。";
+            okHint.textContent = (result.uri ? "实际请求：" + result.uri + "；" : "")
+              + "测试使用页面当前参数；请点击【保存模型配置】使其对 AI 助手与告警推理生效。";
             okHint.classList.remove("d-none");
           }
           $("aiModelTestResult").textContent = "连接成功！延迟: " + result.latency_ms + "ms，模型返回: " + (result.sample_response || "(无响应内容)").substring(0, 100);
@@ -4694,17 +4705,22 @@
       badge.textContent = "已配置(未启用)";
       badge.className = "badge bg-info ms-2";
     } else {
-      // 尝试判断是否连通
+      // 上次测试结论（历史结论，不代表此刻状态，悬停看时间与原因）
       const lastTest = ms.last_test;
       if (lastTest && lastTest.ok) {
         badge.textContent = "已连通";
         badge.className = "badge bg-success ms-2";
+        badge.title = "上次测试：" + (lastTest.at || "") + "，延迟 " + (lastTest.latency_ms || "-") + "ms";
       } else if (lastTest && !lastTest.ok) {
-        badge.textContent = "不可达";
+        badge.textContent = "上次测试失败";
         badge.className = "badge bg-danger ms-2";
+        badge.title = "上次测试：" + (lastTest.at || "") + "\n原因：" + (lastTest.error || "未知")
+          + (lastTest.uri ? "\n请求：" + lastTest.uri : "")
+          + "\n（改动配置后此结论会自动失效；点【测试连接】重新验证）";
       } else {
-        badge.textContent = "已启用";
+        badge.textContent = "已启用（未验证）";
         badge.className = "badge bg-warning ms-2";
+        badge.title = "尚未测试过当前配置，点【测试连接】验证端点可达性";
       }
     }
   }

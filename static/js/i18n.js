@@ -2953,6 +2953,8 @@ window.I18N = (function () {
     "更新插入": "Upsert",
     "最大内存": "Max memory",
     "最大输入字符": "Max input chars",
+    "内网端点直连（不走系统代理）——推荐勾选": "Connect intranet endpoints directly (bypass system proxy) — recommended",
+    "系统若配置了 HTTP_PROXY/HTTPS_PROXY，内网大模型端点常被代理拦截，表现为\"同一份配置在其他机器可用、这台不可达\"；勾选后内网/明文 http 端点一律直连。": "If HTTP_PROXY/HTTPS_PROXY is set on this host, intranet LLM endpoints are often blocked by the proxy — the typical symptom is \"the same config works on other machines but is unreachable here\". When checked, intranet/plain-http endpoints always connect directly.",
     "最小": "Min",
     "最近 1 份产物": "Last 1 artifact",
     "最近 1 小时": "Last 1 hour",

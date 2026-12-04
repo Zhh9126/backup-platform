@@ -14,12 +14,14 @@ critical 级别自动触发 notifier 告警。
 预留 predict_with_model() 插拔点对接外部 ML 服务（model_uri 为 None 时走规则引擎）。
 DEMO_MODE 下所有外部数据（真实专线延迟、ML 服务）均以仿真兜底。
 """
+import ipaddress
 import json
 import logging
 import os
 import re
 import socket
 import time
+import urllib.parse
 from datetime import datetime, timezone, timedelta
 
 import core.db as db
@@ -582,6 +584,44 @@ class AIPredictor:
             return base + "/chat/completions"
         return base + "/v1/chat/completions"
 
+    def _should_bypass_proxy(self, ai_model: dict, uri: str) -> bool:
+        """是否对该端点强制直连（不走系统 HTTP(S)_PROXY）。
+
+        MoMA 等内网端点（http://moma.hq.cmcc/...）被系统代理拦掉时，
+        现象就是"同一份配置在其他机器可用、这台提示不可达"。
+        规则：ai_model.bypass_proxy 显式 true/false 优先；auto（默认）时，
+        明文 http 或内网主机名/私网 IP 一律直连。
+        """
+        flag = ai_model.get("bypass_proxy", "auto")
+        if isinstance(flag, bool):
+            return flag
+        flag = str(flag or "auto").strip().lower()
+        if flag in ("1", "true", "yes", "on"):
+            return True
+        if flag in ("0", "false", "no", "off"):
+            return False
+        # auto
+        try:
+            parsed = urllib.parse.urlsplit(uri or "")
+        except Exception:                                # noqa: BLE001
+            return False
+        host = (parsed.hostname or "").lower()
+        if not host:
+            return False
+        if parsed.scheme.lower() == "http":
+            return True
+        if "." not in host:                              # 单标签主机名（内网短名）
+            return True
+        internal_suffix = (".local", ".internal", ".lan", ".intra", ".corp",
+                           ".hq.cmcc", ".cmcc", ".localdomain")
+        if host.endswith(internal_suffix):
+            return True
+        try:
+            ip = ipaddress.ip_address(host)
+            return ip.is_private or ip.is_loopback or ip.is_link_local
+        except ValueError:
+            return False
+
     def _compose_prompt(self, metric: str, data: dict, cfg: dict) -> str:
         """构造发送给模型的提示词。受 max_input_chars 截断约束。"""
         ai_model = cfg.get("ai_model", {})
@@ -735,9 +775,16 @@ class AIPredictor:
 
         start_ms = time.time() * 1000
         deadline = time.monotonic() + resolved_timeout
+        # 内网端点被系统代理拦截是"别的机器能用、这台不可达"的头号原因：
+        # 内网/明文 http 端点默认直连（ProxyHandler({}) 显式清空代理）。
+        _bypass_proxy = self._should_bypass_proxy(ai_model, uri)
+        _openers = (urllib.request.build_opener(urllib.request.ProxyHandler({}))
+                    if _bypass_proxy else urllib.request.build_opener())
+        if _bypass_proxy:
+            self.logger.info("[ai_alert] 端点按内网直连处理（绕过系统代理）: %s", uri)
         try:
             req = urllib.request.Request(uri, data=body, headers=headers, method="POST")
-            with urllib.request.urlopen(req, timeout=resolved_timeout) as resp:
+            with _openers.open(req, timeout=resolved_timeout) as resp:
                 raw_bytes, partial_timeout = _read_model_response(resp, deadline)
                 raw_body = raw_bytes.decode("utf-8", errors="replace")
                 resp_body, content, stream_normalized = normalize_model_body(raw_body)
@@ -827,13 +874,25 @@ class AIPredictor:
                     "name or service not known", "nodename nor servname",
                     "temporary failure in name resolution", "getaddrinfo failed",
                     "name resolution", "errno -2", "[errno -2]"))
+                _proxy_env = {k: v for k, v in os.environ.items()
+                              if k.lower() in ("http_proxy", "https_proxy", "all_proxy")
+                              and v}
+                if dns_fail:
+                    hint = ("域名无法解析：请在平台机 /etc/hosts 配置该内网域名 IP，"
+                            "或改用可解析它的内网 DNS；容器部署请用 --add-host / "
+                            "compose extra_hosts 传入。")
+                elif _proxy_env:
+                    hint = ("检测到系统代理 %s；内网端点多被代理拦截（这也是"
+                            "『同一份配置在其他机器可用、这台不可达』的常见原因）。"
+                            "可在下方勾选「内网直连（不走系统代理）」保存后重测，"
+                            "或清掉平台进程的 HTTP_PROXY/HTTPS_PROXY 环境变量。"
+                            % ",".join(sorted(_proxy_env)))
+                else:
+                    hint = "请检查网络或 endpoint 是否可达（端口/防火墙/内网路由）"
                 classified = {
                     "error_category": "network",
                     "error": f"网络连接失败（{reason_str}）",
-                    "hint": ("域名无法解析：请在平台机 /etc/hosts 配置该内网域名 IP，"
-                             "或改用可解析它的内网 DNS；容器部署请用 --add-host / "
-                             "compose extra_hosts 传入。")
-                    if dns_fail else "请检查网络或 endpoint 是否可达",
+                    "hint": hint,
                 }
             self.logger.warning(
                 "[ai_alert] 模型调用 URL 错误: %s, category=%s, latency=%.1fms",

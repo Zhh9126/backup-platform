@@ -812,6 +812,17 @@ document.addEventListener("DOMContentLoaded", function () {
         <input type="number" class="form-control form-control-sm" id="ai_model_max_chars" value="8000" min="500" max="50000">
       </div>
       <div class="col-md-12">
+        <div class="form-check mt-1">
+          <input class="form-check-input" type="checkbox" id="ai_model_bypass_proxy" checked>
+          <label class="form-check-label small" for="ai_model_bypass_proxy">
+            内网端点直连（不走系统代理）——推荐勾选
+          </label>
+          <div class="form-text small">
+            系统若配置了 HTTP_PROXY/HTTPS_PROXY，内网大模型端点常被代理拦截，表现为"同一份配置在其他机器可用、这台不可达"；勾选后内网/明文 http 端点一律直连。
+          </div>
+        </div>
+      </div>
+      <div class="col-md-12">
         <label class="form-label small">自定义提示词模板（可选，留空用默认模板）</label>
         <textarea class="form-control form-control-sm" id="ai_model_prompt_template" rows="3" placeholder="可用占位符：{metric} {predicted_content} {basis_json} {details_json}"></textarea>
       </div>

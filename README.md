@@ -15,7 +15,7 @@ Oracle · MySQL · MariaDB · PostgreSQL · Kingbase（金仓） · DM（达梦�
 
 **备份 · 恢复 · PITR · 数据迁移 · 数据同步 · 数据对比 · 容灾切换 · 恢复演练 · 预校验 · 克隆（VDB） · 不可变备份 · 巡检 · 监控 · AI 告警**
 
-[![Version](https://img.shields.io/badge/Version-v4.1.3-0D9488)](#更新日志)
+[![Version](https://img.shields.io/badge/Version-v4.1.4-0D9488)](#更新日志)
 [![License](https://img.shields.io/badge/License-MIT-green)](#许可证)
 [![Python](https://img.shields.io/badge/Python-3.10%2B-blue)](https://www.python.org/)
 [![Docker](https://img.shields.io/badge/Docker-ghcr.io-2496ED)](#docker-部署含离线运行)
@@ -888,6 +888,24 @@ docker build -t backup-platform:local .
 - 默认账号请立即修改（首登会标记 `must_change_password`）；生产环境建议限制来源 IP
 
 ## 更新日志
+
+### v4.1.4（2026-12-04）
+
+- **整机/操作系统备份不再被 7200s 硬超时砍死**：现场"已收 7.9 GB 仍在正常打包"被判
+  「SSH 命令超时（7200s）」失败。现在总时长默认**不限**（`OS_BACKUP_TIMEOUT_SEC`，
+  0 = 不限），改由**停滞判定**兜底（`OS_BACKUP_IDLE_TIMEOUT_SEC`，默认 900s 无任何
+  数据/心跳才失败）；流式通道新增进度回调，每 20s 把「已收 X / 速率」写回备份记录，
+  运行中即可见进度；超时/停滞的失败信息明确告知**断点已保存、重试从断点继续**，
+  并提示排查阻塞源（网络挂载/FIFO/设备节点）或改用块级模式。
+- **AI 模型「不可达」诊断与状态纠偏**：①徽章不再显示孤立的"不可达"，改为
+  「已连通 / 上次测试失败（含时间、原因、实际请求 URI）/ 已启用（未验证）」，
+  保存模型配置会清除陈旧测试结论；②**内网端点默认直连**——系统若配了
+  `HTTP_PROXY/HTTPS_PROXY`，内网大模型端点（如 `http://moma.hq.cmcc/…`）常被代理
+  拦截，正是"同一配置其他机器可用、这台不可达"的根因；外网 https 仍走系统代理，
+  设置页新增「内网端点直连」开关可关；③网络类报错会点名系统代理并给出下一步。
+- **RAG 知识库备份/恢复真机回归**：在真实 Qdrant 1.20.3 + 真文件目录上完成 31 项
+  断言（探测/基线/快照备份与远端清理/快照恢复到新 collection/文档本地与跨主机恢复
+  sha256 全等/恢复前漂移 409 拦截/恢复后 verify 如实报告偏差），全部通过。
 
 ### v4.1.3（2026-12-03）
 

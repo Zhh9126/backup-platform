@@ -803,6 +803,29 @@ def create_remote_backup(host,source_root,label="",excludes=None,progress_cb=Non
         except Exception:
             offset=int(st.get("offset") or 0)
     client=remote_dump._connect(host)
+    # 整机备份不该被固定时长砍掉：总时长默认不限（0），靠"数据停滞"判死。
+    # 现场（2026-12-03）：写死 7200s → 已收 7.9GB 仍在正常打包却被判超时失败。
+    _tmo=int(getattr(config,"OS_BACKUP_TIMEOUT_SEC",0) or 0)
+    _idle=int(getattr(config,"OS_BACKUP_IDLE_TIMEOUT_SEC",900) or 0)
+
+    def _report(written,speed,elapsed):
+        """把"已收多少/多快"回写记录——大备份过程中页面能看到在动。"""
+        if record_id:
+            try:
+                db.execute(
+                    "UPDATE os_backup_records SET progress_bytes=?,heartbeat_at=?,message=? WHERE id=?",
+                    (int(written),int(time.time()),
+                     "远程归档中：已收 %s（%.1f MB/s，耗时 %.0fs）"%(
+                         db.human_size(written),speed,elapsed),
+                     record_id))
+            except Exception:
+                pass
+        # 调用方自己的进度回调（如 API 层的任务进度上报）必须继续收到通知
+        if callable(progress_cb):
+            try:
+                progress_cb(written,speed,elapsed)
+            except Exception:
+                pass
 
     def _save_resume():
         if tee is None or not tee.snap_id:
@@ -817,10 +840,11 @@ def create_remote_backup(host,source_root,label="",excludes=None,progress_cb=Non
             pass
 
     try:
-        r=_ssh_exec_pipe_to_file(client,cmd,str(local),timeout=7200,resume=False,
-                                 tee_writer=tee,
+        r=_ssh_exec_pipe_to_file(client,cmd,str(local),timeout=_tmo,resume=False,
+                                 tee_writer=tee,idle_timeout=_idle,
                                  append_from=(offset if (st and offset) else None),
-                                 label=label or source)
+                                 label=label or source,progress_cb=_report,
+                                 progress_every=20.0)
         rc=int(r.get("rc") or 0)
         err="\n".join(l for l in str(r.get("err") or "").splitlines() if "os-hb" not in l)
         if rc!=0:
@@ -859,11 +883,19 @@ def create_remote_backup(host,source_root,label="",excludes=None,progress_cb=Non
         return _register_archive(local,label or source,source,
                                  manifest=manifest,record_id=record_id,platform="linux",
                                  host_key=host.get("host_key") or host.get("hostname") or "")
-    except BaseException:
+    except BaseException as exc:
         _save_resume()
         if tee is not None:
             try: tee.abort()
             except Exception: pass
+        text=str(exc); low=text.lower()
+        if ("超时" in text) or ("timeout" in low) or ("空闲" in text):
+            # 超时/停滞要走可执行提示：已收多少、能不能续、下一步查什么
+            raise ValueError(text+
+                "；本次已收的数据已保存断点，**重试会从断点继续**（源路径与备份命令不变即可）。"
+                "如果重试仍长时间无进展，请检查目标机是否有阻塞源（网络挂载/FIFO/设备节点）"
+                "或数据量过大：可改用「块级」模式、缩小保护范围"
+                "（/proc /sys /dev /run /tmp 等已强制排除）") from exc
         raise
     finally:
         try: client.close()
@@ -912,14 +944,23 @@ def create_remote_block_backup(host,source_root,label="",excludes=None,record_id
     th=threading.Thread(target=_consume,daemon=True,name="block-stream-%s"%(record_id or 0))
     th.start()
     client=remote_dump._connect(host)
+    _tmo=int(getattr(config,"OS_BACKUP_TIMEOUT_SEC",0) or 0)
+    _idle=int(getattr(config,"OS_BACKUP_IDLE_TIMEOUT_SEC",900) or 0)
     try:
-        r=_ssh_exec_pipe_to_file(client,cmd,None,timeout=7200,resume=False,
-                                 tee_writer=bridge,label=label or source)
+        r=_ssh_exec_pipe_to_file(client,cmd,None,timeout=_tmo,resume=False,
+                                 tee_writer=bridge,label=label or source,
+                                 idle_timeout=_idle)
     except BaseException as exc:
         if hasattr(bridge,"abort"):
             bridge.abort(exc)
         try: th.join(timeout=30)
         except Exception: pass
+        text=str(exc); low=text.lower()
+        if ("超时" in text) or ("timeout" in low) or ("空闲" in text):
+            raise ValueError(text+
+                "；块级模式不保留断点（字节流已切块入库），重试需整趟重跑。"
+                "若长时间无进展，请检查目标机阻塞源（网络挂载/FIFO/设备节点）"
+                "或缩小保护范围（/proc /sys /dev /run /tmp 已强制排除）") from exc
         raise
     finally:
         try: client.close()

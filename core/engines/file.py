@@ -499,7 +499,7 @@ def _ssh_exec_stream(client, cmd: str, *, out_file=None, timeout: int = 0,
                      idle_timeout: int = 0, input_data: bytes = None,
                      note: str = "SSH 数据管道", label: str = "",
                      progress_every: float = 30.0, rate_kbps: int = 0,
-                     want_digest: bool = True) -> dict:
+                     want_digest: bool = True, progress_cb=None) -> dict:
     """统一的 SSH 数据通道：执行命令并流式接收 stdout。
 
     参数：
@@ -527,7 +527,8 @@ def _ssh_exec_stream(client, cmd: str, *, out_file=None, timeout: int = 0,
                     idle_timeout=idle_timeout, input_data=input_data,
                     note=(note or "") + "（Agent 通道不支持 stdin → 已改走同机 SSH 通道）",
                     label=label, progress_every=progress_every,
-                    rate_kbps=rate_kbps, want_digest=want_digest)
+                    rate_kbps=rate_kbps, want_digest=want_digest,
+                    progress_cb=progress_cb)
     t = client.get_transport()
     if not t or not t.is_active():
         raise RuntimeError("SSH transport dead")
@@ -648,6 +649,13 @@ def _ssh_exec_stream(client, cmd: str, *, out_file=None, timeout: int = 0,
                                 f" [{label}]" if label else "")
                 except Exception:
                     pass
+                if progress_cb is not None:
+                    # 调用方（如 OS 整机备份）据此把"已收 X / 速率"写回记录，
+                    # 页面才能看到进度，而不是失败后才知道收了 7.9GB。
+                    try:
+                        progress_cb(written, spd, now - start)
+                    except Exception:
+                        pass
                 last_hb = now
                 hb_bytes = written
             if sess.exit_status_ready() and not sess.recv_ready():
@@ -756,7 +764,8 @@ def _ssh_exec_pipe_to_file(client, cmd: str, out_path: str, *, timeout: int = 0,
                            idle_timeout: int = 0, input_data: bytes = None,
                            label: str = "", rate_kbps: int = 0,
                            resume: bool = True, tee_writer=None,
-                           append_from=None) -> dict:
+                           append_from=None, progress_cb=None,
+                           progress_every: float = 30.0) -> dict:
     """执行命令并把 stdout **流式写入本地文件**（内存恒定，支持断点续传）。
 
     断点续传：out_path 已存在且 resume=True 时，从已有字节数继续追加。
@@ -814,7 +823,8 @@ def _ssh_exec_pipe_to_file(client, cmd: str, out_path: str, *, timeout: int = 0,
         r = _ssh_exec_stream(
             client, _cmd, out_file=sink, timeout=timeout, idle_timeout=idle_timeout,
             input_data=input_data, note="SSH 数据落盘", label=label,
-            rate_kbps=rate_kbps, want_digest=(offset == 0))
+            rate_kbps=rate_kbps, want_digest=(offset == 0),
+            progress_every=progress_every, progress_cb=progress_cb)
         if f is not None:
             try:
                 f.flush()

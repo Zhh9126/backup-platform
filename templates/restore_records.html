@@ -7,6 +7,20 @@
   </div>
   <div>
     <input type="text" class="form-control d-inline-block w-auto" id="restoreRecordSearch" placeholder="搜索业务系统 / IP…">
+    <!-- 与「备份记录」页同一套类型口径：恢复记录也按负载类型查看（2026-12-04） -->
+    <select class="form-select d-inline-block w-auto" id="restoreTypeFilter" title="按类型筛选恢复记录：库表数据=所有数据库类型；其余为对应负载类型">
+      <option value="">全部类型</option>
+      <option value="db">库表数据</option>
+      <option value="file">文件目录</option>
+      <option value="object_storage">对象存储</option>
+      <option value="nas">网络存储</option>
+      <option value="netdev">网络设备</option>
+      <option value="os">操作系统</option>
+      <option value="vm">虚机平台</option>
+      <option value="container">容器集群</option>
+      <option value="ai">AI 模型</option>
+      <option value="rag">知识库</option>
+    </select>
     <select class="form-select d-inline-block w-auto" id="restoreStatusFilter">
       <option value="">全部状态</option>
       <option value="success">仅成功</option>

@@ -71,3 +71,19 @@ def test_other_pages_link_to_unified_records():
                        ("synology.html", "nas")):
         tpl = _read("templates", fname)
         assert "/records?type=%s" % typ in tpl, "%s 缺少统一记录入口" % fname
+
+
+def test_restore_records_has_same_type_filter():
+    """恢复记录页：与备份记录页同一套类型口径（2026-12-04 追加）。"""
+    tpl = _read("templates", "restore_records.html")
+    assert 'id="restoreTypeFilter"' in tpl, "恢复记录页缺少「类型」下拉"
+    for val in ("db", "file", "object_storage", "nas", "netdev",
+                "os", "vm", "container", "ai", "rag"):
+        assert 'value="%s"' % val in tpl, "恢复记录类型下拉缺少选项: %s" % val
+    js = _read("static", "js", "app.js")
+    # 复用同一分组函数，且接线到 initRestoreRecords 与 change 事件
+    assert "recTypeMatch(r, typeKey)" in js
+    assert 'restoreTypeFilter").value' in js
+    assert 'tf.addEventListener("change", initRestoreRecords)' in js
+    # 支持 /restore_records?type=xxx 下钻
+    assert 'new URLSearchParams(location.search).get("type")' in js

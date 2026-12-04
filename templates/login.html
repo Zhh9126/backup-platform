@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>登录 - AIDBM · AI 原生智能数据库灾备管理平台</title>
+  <title>登录 - AIDBM · AI原生智能数据库灾备管理平台</title>
   <link href="/static/css/bootstrap.min.css?v=2026112915" rel="stylesheet">
   <link href="/static/vendor/bootstrap-icons/bootstrap-icons-inline.css?v=2026112915" rel="stylesheet">
   <style>
@@ -11,7 +11,7 @@
     html, body { height: 100%; margin: 0; }
     body {
       font-family: "Segoe UI", "PingFang SC", "Microsoft YaHei", system-ui, sans-serif;
-      background: #0a1628;
+      background: #f4f7fa;
       display: flex;
     }
     /* ===== 左侧品牌区 ===== */
@@ -22,8 +22,10 @@
       flex-direction: column;
       justify-content: center;
       padding: 64px 72px;
-      color: var(--card-bg);
-      background: linear-gradient(135deg, #0a1628 0%, #0d2137 45%, #0b3a4a 100%);
+      /* 2026-12-04 用户反馈：深底灰字看不清 → 改浅色面板 + 近黑文字，与全站统一 */
+      color: var(--text-primary);
+      background: linear-gradient(135deg, var(--card-bg) 0%, var(--primary-bg) 48%, var(--page-bg) 100%);
+      border-right: 1px solid var(--border-base, #e2e8f0);
       overflow: hidden;
       min-height: 100vh;
     }
@@ -32,8 +34,8 @@
       position: absolute;
       inset: 0;
       background:
-        radial-gradient(ellipse 600px 400px at 85% 15%, rgba(13,148,136,.22), transparent 65%),
-        radial-gradient(ellipse 500px 380px at 10% 90%, rgba(30,90,180,.18), transparent 60%);
+        radial-gradient(ellipse 600px 400px at 85% 15%, rgba(13,148,136,.10), transparent 65%),
+        radial-gradient(ellipse 500px 380px at 10% 90%, rgba(13,148,136,.06), transparent 60%);
       pointer-events: none;
     }
     .brand-pane::after {
@@ -41,8 +43,8 @@
       position: absolute;
       inset: 0;
       background-image:
-        linear-gradient(rgba(255,255,255,.03) 1px, transparent 1px),
-        linear-gradient(90deg, rgba(255,255,255,.03) 1px, transparent 1px);
+        linear-gradient(rgba(15,23,42,.035) 1px, transparent 1px),
+        linear-gradient(90deg, rgba(15,23,42,.035) 1px, transparent 1px);
       background-size: 44px 44px;
       pointer-events: none;
       mask-image: linear-gradient(160deg, rgba(0,0,0,.8), transparent 70%);
@@ -65,34 +67,34 @@
     /* 自定义 Logo：按容器等比contain，避免拉伸变形（透明底图也不露色块） */
     .brand-logo-img { max-width: 100%; max-height: 100%; object-fit: contain; }
     .brand-name { font-size: 21px; font-weight: 600; letter-spacing: .5px; }
-    .brand-name small { display: block; font-size: 11.5px; font-weight: 400; color: rgba(255,255,255,.45); letter-spacing: 2px; }
+    .brand-name small { display: block; font-size: 11.5px; font-weight: 400; color: #64748b; letter-spacing: 1.2px; }
     .brand-slogan {
       font-size: 30px; font-weight: 700; line-height: 1.35;
       margin: 34px 0 12px;
     }
-    .brand-slogan em { font-style: normal; color: #2dd4bf; }
-    .brand-desc { color: rgba(255,255,255,.55); font-size: 14.5px; line-height: 1.8; margin-bottom: 40px; }
+    .brand-slogan em { font-style: normal; color: #0d9488; }
+    .brand-desc { color: #334155; font-size: 14.5px; line-height: 1.8; margin-bottom: 40px; }
     .feat-list { list-style: none; padding: 0; margin: 0; display: grid; gap: 18px; }
     .feat-list li { display: flex; gap: 14px; align-items: flex-start; }
     .feat-ico {
       flex: 0 0 40px; width: 40px; height: 40px; border-radius: 10px;
-      background: rgba(255,255,255,.07);
-      border: 1px solid rgba(255,255,255,.1);
+      background: rgba(13,148,136,.10);
+      border: 1px solid rgba(13,148,136,.20);
       display: flex; align-items: center; justify-content: center;
-      font-size: 18px; color: #2dd4bf;
+      font-size: 18px; color: #0d9488;
     }
     .feat-list b { display: block; font-size: 14.5px; font-weight: 600; margin-bottom: 2px; }
-    .feat-list span { font-size: 12.5px; color: rgba(255,255,255,.5); line-height: 1.6; }
+    .feat-list span { font-size: 12.5px; color: #475569; line-height: 1.6; }
     .brand-footer {
       position: absolute; z-index: 2; bottom: 28px; left: 72px; right: 72px;
       display: flex; justify-content: space-between;
-      font-size: 12px; color: rgba(255,255,255,.32);
+      font-size: 12px; color: #94a3b8;
     }
     /* ===== 右侧表单区 ===== */
     .form-pane {
       flex: 1;
       min-width: 400px;
-      background: #f4f7fa;
+      background: var(--page-bg);
       display: flex;
       align-items: center;
       justify-content: center;
@@ -100,23 +102,23 @@
       position: relative;
     }
     .login-box { width: 100%; max-width: 384px; }
-    .login-box h1 { font-size: 24px; font-weight: 700; color: #16283c; margin: 0 0 6px; }
-    .login-box .sub { color: #7b8a9c; font-size: 13.5px; margin-bottom: 30px; }
+    .login-box h1 { font-size: 24px; font-weight: 700; color: #0f172a; margin: 0 0 6px; }
+    .login-box .sub { color: #64748b; font-size: 13.5px; margin-bottom: 30px; }
     .field { margin-bottom: 18px; }
     .field label {
       display: block; font-size: 13px; font-weight: 600;
-      color: #3b4c5f; margin-bottom: 7px;
+      color: #334155; margin-bottom: 7px;
     }
     .input-wrap { position: relative; }
     .input-wrap .bi {
       position: absolute; left: 13px; top: 50%; transform: translateY(-50%);
-      color: #9db0c3; font-size: 15px; pointer-events: none;
+      color: #94a3b8; font-size: 15px; pointer-events: none;
     }
     .input-wrap input {
       width: 100%; height: 46px;
       border: 1.5px solid #dde6ee; border-radius: 10px;
       padding: 0 42px 0 40px;
-      font-size: 14.5px; color: #16283c;
+      font-size: 14.5px; color: #0f172a;
       background: var(--card-bg); outline: none;
       transition: border-color .18s, box-shadow .18s;
     }
@@ -124,10 +126,10 @@
       border-color: #0D9488;
       box-shadow: 0 0 0 3.5px rgba(13,148,136,.13);
     }
-    .input-wrap input::placeholder { color: #b3c2d1; }
+    .input-wrap input::placeholder { color: #94a3b8; }
     .eye-btn {
       position: absolute; right: 6px; top: 50%; transform: translateY(-50%);
-      border: none; background: none; color: #9db0c3;
+      border: none; background: none; color: #94a3b8;
       width: 34px; height: 34px; border-radius: 8px; cursor: pointer;
       display: flex; align-items: center; justify-content: center; font-size: 15px;
     }
@@ -136,7 +138,7 @@
       display: flex; justify-content: space-between; align-items: center;
       margin: -4px 0 22px; font-size: 13px;
     }
-    .opts-row label { display: flex; align-items: center; gap: 7px; color: #5a6c80; cursor: pointer; }
+    .opts-row label { display: flex; align-items: center; gap: 7px; color: #334155; cursor: pointer; }
     .opts-row input { accent-color: #0D9488; width: 15px; height: 15px; cursor: pointer; }
     .opts-row a { color: #0D9488; text-decoration: none; font-weight: 500; }
     .btn-login {
@@ -170,15 +172,9 @@
       0%,100% { transform: translateX(0); }
       25% { transform: translateX(-5px); } 75% { transform: translateX(5px); }
     }
-    .sec-tip {
-      display: flex; gap: 8px; align-items: center;
-      margin-top: 26px; padding: 10px 13px;
-      background: #eef6f5; border-radius: 9px;
-      font-size: 12px; color: #4d7a75; line-height: 1.6;
-    }
     .form-footer {
       position: absolute; bottom: 22px; left: 0; right: 0;
-      text-align: center; font-size: 12px; color: #9db0c3;
+      text-align: center; font-size: 12px; color: #94a3b8;
     }
     /* ===== 响应式 ===== */
     @media (max-width: 900px) {
@@ -202,21 +198,21 @@
         </div>
         <div class="brand-name">{{ brand.name if brand else 'AIDBM' }}<small>AI-NATIVE DATABASE DISASTER RECOVERY MANAGEMENT PLATFORM</small></div>
       </div>
-      <div class="brand-slogan">AI 原生灾备，<em>智御未然</em></div>
-      <div class="brand-desc">国内少有的 AI 原生智能数据库灾备管理平台：以 AI 赋能备份、迁移、容灾全场景，
+      <div class="brand-slogan">AI原生灾备，<em>智御未然</em></div>
+      <div class="brand-desc">国内少有的AI原生智能数据库灾备管理平台：以AI赋能备份、迁移、容灾全场景，
         让备份失效可提前发现、故障分钟级定位、异构库自动适配。</div>
       <ul class="feat-list">
         <li>
           <div class="feat-ico"><i class="bi bi-database-fill-gear"></i></div>
-          <div><b>全域智能备份</b><span>Oracle / MySQL / PostgreSQL / 达梦 / 金仓 / SQL Server / Redis / MongoDB / Neo4j，逻辑 + 物理全量增量，产物格式按需可选</span></div>
+          <div><b>全域智能备份</b><span>Oracle/MySQL/PostgreSQL/达梦/金仓/SQL Server/Redis/MongoDB/Neo4j，逻辑+物理全量增量，产物格式按需可选</span></div>
         </li>
         <li>
           <div class="feat-ico"><i class="bi bi-arrow-repeat"></i></div>
-          <div><b>异构迁移与实时同步</b><span>AI 辅助类型映射与预校验、迁移前数据级试写，差异行级定位，支持网闸摆渡场景</span></div>
+          <div><b>异构迁移与实时同步</b><span>AI辅助类型映射与预校验、迁移前数据级试写，差异行级定位，支持网闸摆渡场景</span></div>
         </li>
         <li>
           <div class="feat-ico"><i class="bi bi-shield-check"></i></div>
-          <div><b>智能巡检与容灾演练</b><span>三维巡检体检、AI 根因分析与修复建议、RTO/RPO 演练评估，恢复能力持续在线</span></div>
+          <div><b>智能巡检与容灾演练</b><span>三维巡检体检、AI根因分析与修复建议、RTO/RPO演练评估，恢复能力持续在线</span></div>
         </li>
       </ul>
     </div>
@@ -262,16 +258,12 @@
           <a href="#" onclick="return false;" title="请联系管理员重置密码">忘记密码？</a>
         </div>
         <button class="btn-login" type="submit" id="btnLogin">
-          <span class="spinner"></span><span class="txt">登 录</span>
+          <span class="spinner"></span><span class="txt">登录</span>
         </button>
       </form>
 
-      <div class="sec-tip">
-        <i class="bi bi-info-circle" style="margin-top:2px;"></i>
-        <div>连续登录失败将被锁定；生产环境请通过环境变量 <code>WEB_USERNAME</code> / <code>WEB_PASSWORD</code> 覆盖默认口令。</div>
-      </div>
     </div>
-    <div class="form-footer">v{{ platform_version }} · AIDBM · AI 原生智能数据库灾备管理平台 © 2026</div>
+    <div class="form-footer">v{{ platform_version }} · AIDBM · AI原生智能数据库灾备管理平台 © 2026</div>
   </div>
 
   <script>

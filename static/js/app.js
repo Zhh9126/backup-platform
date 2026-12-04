@@ -6365,10 +6365,18 @@
   async function initRestoreRecords() {
     const kw = ($("restoreRecordSearch")?.value || "").trim();
     const st = ($("restoreStatusFilter")?.value || "");
+    // 类型筛选：与「备份记录」页共用一套分组（recTypeMatch / REC_TYPE_GROUPS）
+    if (!window._restoreTypeFromUrl) {
+      window._restoreTypeFromUrl = true;
+      const qType = new URLSearchParams(location.search).get("type");
+      if (qType && $("restoreTypeFilter")) $("restoreTypeFilter").value = qType;
+    }
+    const typeKey = ($("restoreTypeFilter")?.value || "");
     let url = kw ? "/api/restores?keyword=" + encodeURIComponent(kw) : "/api/restores";
     const rs0 = await api("GET", url);
-    // 状态筛选（成功/失败）+ 保存到全局，方便"查看日志"按钮快速读取
-    const rs = st ? rs0.filter((r) => r.status === st) : rs0;
+    // 状态筛选（成功/失败）+ 类型筛选 + 保存到全局，方便"查看日志"按钮快速读取
+    const rs = (st ? rs0.filter((r) => r.status === st) : rs0)
+      .filter((r) => recTypeMatch(r, typeKey));
     window.RESTORE_RECORD_ROWS = rs;
     const pg = Pager.slice("restores", rs);
     $("restoreRecordsTable").innerHTML = pg.list.map((r, ri) => {
@@ -6403,6 +6411,12 @@
     if (sf && !sf._wired) {
       sf._wired = true;
       sf.addEventListener("change", initRestoreRecords);
+    }
+    // 类型筛选
+    const tf = $("restoreTypeFilter");
+    if (tf && !tf._wired) {
+      tf._wired = true;
+      tf.addEventListener("change", initRestoreRecords);
     }
     // 行选择（事件委托，翻页后仍有效）
     const tb = $("restoreRecordsTable");

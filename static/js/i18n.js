@@ -6243,8 +6243,23 @@ window.I18N = (function () {
       "The Agent only replaces the host channel; the database account is still required. \"Test connection\" probes from the platform host, so it may fail while the Agent channel is fine — use Precheck to verify the Agent channel.",
     "（= Agent 主机）": "(= Agent host)",
     "统一查看": "View all",
+    "国内少有的AI原生智能数据库灾备管理平台：以AI赋能备份、迁移、容灾全场景，\n        让备份失效可提前发现、故障分钟级定位、异构库自动适配。": "A rare AI-native database disaster recovery platform: AI powers backup, migration and DR; failing backups are detected early, incidents located in minutes and heterogeneous engines adapted automatically.",
+    "登录 - AIDBM · AI原生智能数据库灾备管理平台":
+      "Sign in - AIDBM · AI-native database disaster recovery platform",
+    "AI原生灾备，": "AI-native disaster recovery, ",
+    "国内少有的AI原生智能数据库灾备管理平台：以AI赋能备份、迁移、容灾全场景，
+        让备份失效可提前发现、故障分钟级定位、异构库自动适配。":
+      "A rare AI-native database disaster recovery platform: AI powers backup, migration and DR; failing backups are detected early, incidents located in minutes and heterogeneous engines adapted automatically.",
+    "Oracle/MySQL/PostgreSQL/达梦/金仓/SQL Server/Redis/MongoDB/Neo4j，逻辑+物理全量增量，产物格式按需可选":
+      "Oracle/MySQL/PostgreSQL/DM/Kingbase/SQL Server/Redis/MongoDB/Neo4j, logical and physical full/incremental, artifact format on demand",
+    "AI辅助类型映射与预校验、迁移前数据级试写，差异行级定位，支持网闸摆渡场景":
+      "AI-assisted type mapping and pre-checks, data-level dry run before migration, row-level diff, gateway ferry scenarios supported",
+    "三维巡检体检、AI根因分析与修复建议、RTO/RPO演练评估，恢复能力持续在线":
+      "Three-dimensional inspection, AI root-cause analysis with fixes, RTO/RPO drill assessment, recovery readiness always on",
     "在「备份记录」页按类型筛选查看（与其它负载统一入口）":
       "Filter by type on the Backup records page (a single entry point for all workloads)",
+    "按类型筛选恢复记录：库表数据=所有数据库类型；其余为对应负载类型":
+      "Filter restore records by type: Databases covers every database engine; the rest map to workload types",
     "按备份类型筛选：库表数据=所有数据库类型；其余为对应负载类型":
       "Filter by backup type: Databases covers every database engine; the rest map to workload types",
     "「备份记录」": "Backup records",

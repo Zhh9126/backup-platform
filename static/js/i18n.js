@@ -6242,6 +6242,14 @@ window.I18N = (function () {
     "Agent 只替代主机通道，数据库账号仍按实际填写；「测试连接」在平台侧探测，平台到库不通时属正常，可用「预检」验证 Agent 通道":
       "The Agent only replaces the host channel; the database account is still required. \"Test connection\" probes from the platform host, so it may fail while the Agent channel is fine — use Precheck to verify the Agent channel.",
     "（= Agent 主机）": "(= Agent host)",
+    "统一查看": "View all",
+    "在「备份记录」页按类型筛选查看（与其它负载统一入口）":
+      "Filter by type on the Backup records page (a single entry point for all workloads)",
+    "按备份类型筛选：库表数据=所有数据库类型；其余为对应负载类型":
+      "Filter by backup type: Databases covers every database engine; the rest map to workload types",
+    "「备份记录」": "Backup records",
+    "结果统一在": "Results are listed in",
+    "页按类型查看与恢复": "by type for management and restore",
     "Agent 代理免 SSH；直连走 SSH；自动优先用在线 Agent":
       "Agent proxy needs no SSH; direct uses SSH; auto prefers an online Agent",
     "Agent 代理：数据经源/目标机 Agent，被备份主机不用开 SSH；直连：平台经 SSH 直连；自动：有在线 Agent 时优先用 Agent":

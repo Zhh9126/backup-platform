@@ -63,7 +63,8 @@
     if (!r) return "-";
     var name = r.biz_label || "-";
     var ip = r.host_ip || "-";
-    return '<div class="fw-bold">' + esc(name) + '</div>' +
+    // 2026-12-04 用户要求：业务系统列不要加粗、不要底色（保持普通正文观感）
+    return '<div>' + esc(name) + '</div>' +
            '<div class="small text-muted">' + esc(ip) + '</div>';
   };
 
@@ -3009,11 +3010,50 @@
   };
 
   // ------------------------- 备份记录 -------------------------
+  // ---- 备份记录「类型」筛选（2026-12-04）----
+  // 用户要求：对象存储/网络存储/网络设备/操作系统/虚机平台/容器集群/AI 模型/知识库
+  // 的备份记录统一到「备份记录」页按类型查看。这里按 db_type 归组，
+  // 兼容历史命名（ai/ai_backup、rag/rag_backup、container/docker/k8s、synology/ndmp）。
+  const REC_TYPE_GROUPS = {
+    file: ["file"],
+    object_storage: ["object_storage"],
+    nas: ["synology", "ndmp"],
+    netdev: ["netdev"],
+    os: ["os"],
+    vm: ["vm"],
+    container: ["container", "docker", "k8s"],
+    ai: ["ai", "ai_backup"],
+    rag: ["rag", "rag_backup"],
+  };
+  // 非「库表数据」的专类集合（含 LAN-Free 磁带 san，它不归任何专类下拉项）
+  const REC_SPECIAL_TYPES = (function () {
+    const out = ["san"];
+    Object.keys(REC_TYPE_GROUPS).forEach((k) =>
+      REC_TYPE_GROUPS[k].forEach((x) => out.push(x)));
+    return out;
+  })();
+
+  function recTypeMatch(r, typeKey) {
+    if (!typeKey) return true;
+    const dt = String((r && r.db_type) || "").toLowerCase();
+    if (typeKey === "db") return REC_SPECIAL_TYPES.indexOf(dt) < 0;
+    return (REC_TYPE_GROUPS[typeKey] || []).indexOf(dt) >= 0;
+  }
+  window.recTypeMatch = recTypeMatch;
+
   async function loadRecords() {
     const tid = $("filterTask").value;
     const kw = ($("recordSearch")?.value || "").trim();
     const urlParams = new URLSearchParams(location.search);
     const pid = urlParams.get("policy_id");
+    // 下钻：/records?type=object_storage 等直接预置类型筛选（只应用一次，
+    // 否则用户手动改下拉会被 URL 反复改回去）
+    if (!window._recordTypeFromUrl) {
+      window._recordTypeFromUrl = true;
+      const qType = urlParams.get("type");
+      if (qType && $("recordTypeFilter")) $("recordTypeFilter").value = qType;
+    }
+    const typeKey = ($("recordTypeFilter")?.value || "");
     // 下钻支持：/records?status=failed 直接预置状态筛选。
     // 只应用一次——否则用户把下拉切回「全部状态」触发 loadRecords 时，
     // URL 参数又把它重置回 failed，表现为"筛选清不掉"。
@@ -3031,7 +3071,8 @@
     const url = "/api/records" + (q.length ? "?" + q.join("&") : "");
     const recs0 = await api("GET", url);
     const stFilter = ($("recordStatusFilter")?.value || "");
-    const recs = stFilter ? recs0.filter((r) => r.status === stFilter) : recs0;
+    const recs = (stFilter ? recs0.filter((r) => r.status === stFilter) : recs0)
+      .filter((r) => recTypeMatch(r, typeKey));
     window.recordSel = window.recordSel || new Set();
     const pg = Pager.slice("records", recs);
     $("recordTable").innerHTML = pg.list.map((r, ri) => {
@@ -3100,12 +3141,10 @@
       const checked = window.recordSel.has(r.id) ? " checked" : "";
       // 备份方式（物理/逻辑/自定义/文件…）：物理 vs 逻辑用不同底色区分，
       // 历史记录该列为空时后端按任务配置推断，title 标注“推断”不冒充事实。
+      // 备份方式：纯文本（2026-12-04 用户要求去掉背景色/加粗，只用 title 说明来源）
       const _modeTxt = r.backup_mode_display || "-";
-      const _modeCls = r.backup_mode === "physical" ? "bg-secondary"
-        : (r.backup_mode === "logical" ? "bg-info text-dark"
-          : "bg-light text-dark border");
       const modeCell = r.backup_mode
-        ? `<span class="badge ${_modeCls}" title="${r.backup_mode_inferred
+        ? `<span title="${r.backup_mode_inferred
           ? '历史记录未单独存备份方式，此处按任务当前配置推断' : '创建记录时落库的实际备份方式'}">${esc(_modeTxt)}</span>`
         : "-";
       return `<tr>
@@ -3738,6 +3777,8 @@
     if (objectEl) objectModal = new bootstrap.Modal(objectEl);
     if (cloneEl) cloneModal = new bootstrap.Modal(cloneEl);
     $("filterTask").onchange = loadRecords;
+    const rtSel = $("recordTypeFilter");
+    if (rtSel) rtSel.onchange = loadRecords;
     const rsEl = $("recordSearch");
     if (rsEl) rsEl.addEventListener("input", () => {
       clearTimeout(window._recSearchTimer);

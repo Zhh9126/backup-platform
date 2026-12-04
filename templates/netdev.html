@@ -210,9 +210,15 @@
             <option value="">全部网络设备</option>
           </select>
         </div>
-        <button class="btn btn-sm btn-outline-secondary" onclick="loadBackups()">
-          <i class="bi bi-arrow-clockwise"></i> 刷新记录
-        </button>
+        <div class="d-flex gap-2">
+          <a class="btn btn-sm btn-outline-primary" href="/records?type=netdev"
+             title="在「备份记录」页按类型筛选查看（与其它负载统一入口）">
+            <i class="bi bi-box-arrow-up-right"></i> 统一查看
+          </a>
+          <button class="btn btn-sm btn-outline-secondary" onclick="loadBackups()">
+            <i class="bi bi-arrow-clockwise"></i> 刷新记录
+          </button>
+        </div>
       </div>
 
       <div class="table-responsive">

@@ -220,7 +220,9 @@
 
 <div class="card">
   <div class="card-header d-flex flex-wrap justify-content-between align-items-center gap-2">
-    <span><i class="bi bi-archive"></i> 备份记录（对象存储）</span>
+    <span><i class="bi bi-archive"></i> 备份记录（对象存储）
+      <a class="btn btn-sm btn-outline-primary ms-2" href="/records?type=object_storage"
+         title="在「备份记录」页按类型筛选查看（与其它负载统一入口）"><i class="bi bi-box-arrow-up-right"></i> 统一查看</a></span>
     <div class="d-flex gap-2">
       <input class="form-control form-control-sm" id="osRecordSearch" placeholder="按任务名 / 桶过滤" style="width:220px">
       <button class="btn btn-outline-secondary btn-sm" id="osRecordReloadBtn"><i class="bi bi-arrow-clockwise"></i></button>

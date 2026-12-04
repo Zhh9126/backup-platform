@@ -14,6 +14,21 @@
       <button class="btn btn-outline-primary" onclick="exportRecords('pdf')" title="PDF 报告"><i class="bi bi-file-earmark-pdf"></i> PDF</button>
     </div>
     <input type="text" class="form-control d-inline-block w-auto" id="recordSearch" placeholder="搜索业务系统 / IP…">
+    <!-- 备份类型：对象存储 / 网络存储 / 网络设备 / 操作系统 / 虚机平台 / 容器集群 / AI 模型 / 知识库
+         各页的备份记录统一在这里按类型查看（2026-12-04 用户要求） -->
+    <select class="form-select d-inline-block w-auto" id="recordTypeFilter" title="按备份类型筛选：库表数据=所有数据库类型；其余为对应负载类型">
+      <option value="">全部类型</option>
+      <option value="db">库表数据</option>
+      <option value="file">文件目录</option>
+      <option value="object_storage">对象存储</option>
+      <option value="nas">网络存储</option>
+      <option value="netdev">网络设备</option>
+      <option value="os">操作系统</option>
+      <option value="vm">虚机平台</option>
+      <option value="container">容器集群</option>
+      <option value="ai">AI 模型</option>
+      <option value="rag">知识库</option>
+    </select>
     <select class="form-select d-inline-block w-auto" id="filterTask">
       <option value="">全部任务</option>
     </select>

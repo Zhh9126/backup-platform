@@ -566,7 +566,7 @@ docker run -d --name backup-platform -p 8080:8080 -v backup-data:/data \
 > 想用短名启动就先补别名：`docker tag ghcr.io/zhh9126/backup-platform:latest aidbm:latest`。
 > 一个镜像多名字很正常，`docker images` 看实际 tag 再敲命令，别凭记忆写。
 
-> **v4.2.0 离线镜像**：`aidbm_4.2.0_full_offline.tar.gz`（Docker save + gzip 产物，**约 1.8G**，附 `.sha256`）。
+> **v4.2.0 离线镜像**：`aidbm_4.2.0_full_offline.tar.gz`（Docker save + gzip 产物，**约 1.9G**，附 `.sha256`）。
 > 包内含 4 个 tag（`aidbm:4.2.0` / `aidbm:latest` / `ghcr.io/zhh9126/backup-platform:v4.2.0` / `ghcr.io/zhh9126/backup-platform:latest`），**工具链最全 + AI 模块**：MySQL 8.0.42 客户端+mysqld、Percona XtraBackup 8.0.35 与 2.4、mariabackup、mongodump/mongorestore 100.9.4、redis-cli、OpenJDK 17 与 JDBC 驱动全套。
 > 导入：`docker load -i aidbm_4.2.0_full_offline.tar.gz`；
 > 运行：`docker run -d --name backup-platform -p 8080:8080 -v /data/backup-platform:/data ghcr.io/zhh9126/backup-platform:v4.2.0`
@@ -614,7 +614,7 @@ python tools/check_env.py
 {"registry-mirrors": ["https://docker.m.daocloud.io", "https://dockerproxy.com"]}
 ```
 
-> **离线交付包版本说明**：当前交付包 **`aidbm_4.2.0_full_offline.tar.gz`**（约 1.8G，gzip 压缩完整镜像，
+> **离线交付包版本说明**：当前交付包 **`aidbm_4.2.0_full_offline.tar.gz`**（约 1.9G，gzip 压缩完整镜像，
 > 含全部运行依赖与备份工具 + AI 模块；随包 `.sha256` 校验文件，导入前可 `sha256sum -c` 核对）。
 > 包内已带 **4 个 tag**：`aidbm:4.2.0` / `aidbm:latest` /
 > `ghcr.io/zhh9126/backup-platform:v4.2.0` / `ghcr.io/zhh9126/backup-platform:latest`，

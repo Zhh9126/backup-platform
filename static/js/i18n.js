@@ -6247,9 +6247,6 @@ window.I18N = (function () {
     "登录 - AIDBM · AI原生智能数据库灾备管理平台":
       "Sign in - AIDBM · AI-native database disaster recovery platform",
     "AI原生灾备，": "AI-native disaster recovery, ",
-    "国内少有的AI原生智能数据库灾备管理平台：以AI赋能备份、迁移、容灾全场景，
-        让备份失效可提前发现、故障分钟级定位、异构库自动适配。":
-      "A rare AI-native database disaster recovery platform: AI powers backup, migration and DR; failing backups are detected early, incidents located in minutes and heterogeneous engines adapted automatically.",
     "Oracle/MySQL/PostgreSQL/达梦/金仓/SQL Server/Redis/MongoDB/Neo4j，逻辑+物理全量增量，产物格式按需可选":
       "Oracle/MySQL/PostgreSQL/DM/Kingbase/SQL Server/Redis/MongoDB/Neo4j, logical and physical full/incremental, artifact format on demand",
     "AI辅助类型映射与预校验、迁移前数据级试写，差异行级定位，支持网闸摆渡场景":

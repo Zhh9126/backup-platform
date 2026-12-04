@@ -6473,6 +6473,24 @@ window.I18N = (function () {
     "未授权体验：限额已解除，但徽标会标明未授权；正式对外请在下方录入商业授权码": "Unlicensed trial: limits are lifted but the badge still marks it as unlicensed; enter a commercial license code below before going live",
   });
 
+  Object.assign(EN, {
+  // 特殊恢复：恢复单元 / 扫描覆盖情况（2026-12-04 深度优化）
+    "恢复单元（实例 / 数据目录）": "Recovery units (instance / data directory)",
+    "扫描覆盖情况": "Scan coverage",
+    "扫描根目录": "Scan root",
+    "真实文件总数": "Total files",
+    "本次采样": "Sampled",
+    "目录大小": "Directory size",
+    "完整性": "Completeness",
+    "采样 / 总文件": "Sampled / total",
+    "纳入实例数据目录": "Include instance data dirs",
+    "扫描前先发现实例，再把每个实例的真实数据目录一并扫（否则可能漏掉装在非默认路径的库）": "Discover instances first, then also scan each instance's real data directory (otherwise databases installed outside default paths are missed)",
+    "扫描后显示（被截断的目录必须用「打包拉回」，清单本身不完整）": "Shown after scanning (truncated directories must be pulled with “Pack & pull”; the list itself is incomplete)",
+    "点「实例清单」或「只读扫描」查询": "Click “Instance list” or “Read-only scan” to query",
+    "只看关键文件": "Key files only",
+    "只看数据文件 / 日志 / 控制文件 / 配置（被特殊恢复真正需要的那些）": "Only data files / logs / control files / configs (what a special recovery actually needs)",
+  });
+
   return {
     t: t,
     apply: apply,

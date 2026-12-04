@@ -71,12 +71,16 @@
       <div class="col-md-2">
         <label class="stx-label">最大文件数</label>
         <input class="stx-input stx-input--sm" id="sf_max" value="5000">
+        <div class="form-check mt-1">
+          <input class="form-check-input" type="checkbox" id="sf_auto" checked>
+          <label class="form-check-label small" for="sf_auto" title="扫描前先发现实例，再把每个实例的真实数据目录一并扫（否则可能漏掉装在非默认路径的库）">纳入实例数据目录</label>
+        </div>
       </div>
       <div class="col-md-3 d-flex gap-2">
-        <button class="stx-btn stx-btn--sm" id="sf_scan_btn" onclick="scanFsRun()">
+        <button class="stx-btn stx-btn--sm" id="sf_scan_btn" data-perm="backup.task.manage" onclick="scanFsRun()">
           <i class="bi bi-search me-1"></i>只读扫描
         </button>
-        <button class="stx-btn stx-btn--sm stx-btn--outline" onclick="scanFsInstances()">
+        <button class="stx-btn stx-btn--sm stx-btn--outline" data-perm="backup.task.manage" onclick="scanFsInstances()">
           <i class="bi bi-database me-1"></i>实例清单
         </button>
       </div>
@@ -85,6 +89,7 @@
 </div>
 
 <div id="sf_status" class="small text-muted mb-2">尚未扫描。</div>
+<div id="sf_warn" class="stx-alert stx-alert--warning small mb-2" style="display:none"></div>
 
 <div class="row g-3 mb-3">
   <div class="col-md-5">
@@ -100,14 +105,26 @@
   </div>
   <div class="col-md-7">
     <div class="stx-card h-100">
-      <div class="stx-card-head"><b>数据库实例 / 数据目录</b></div>
+      <div class="stx-card-head"><b>恢复单元（实例 / 数据目录）</b></div>
       <div class="table-responsive">
         <table class="stx-table stx-table--compact mb-0">
-          <thead class=""><tr><th>库型</th><th>实例</th><th>数据目录 / 安装目录</th><th>端口</th><th>线索</th></tr></thead>
-          <tbody id="sf_inst"><tr><td colspan="5" class="text-muted small">点「实例清单」查询（需选择任务）</td></tr></tbody>
+          <thead class=""><tr><th>库型</th><th>实例</th><th>数据目录 / 安装目录</th><th>端口</th><th>线索</th><th>采样 / 总文件</th><th>操作</th></tr></thead>
+          <tbody id="sf_inst"><tr><td colspan="7" class="text-muted small">点「实例清单」或「只读扫描」查询</td></tr></tbody>
         </table>
       </div>
     </div>
+  </div>
+</div>
+
+<div class="stx-card mb-3">
+  <div class="stx-card-head"><b><i class="bi bi-bar-chart-steps me-1"></i>扫描覆盖情况</b></div>
+  <div class="table-responsive">
+    <table class="stx-table stx-table--compact mb-0">
+      <thead class=""><tr>
+        <th>扫描根目录</th><th>来源</th><th>真实文件总数</th><th>本次采样</th><th>目录大小</th><th>完整性</th>
+      </tr></thead>
+      <tbody id="sf_cover"><tr><td colspan="6" class="text-muted small">扫描后显示（被截断的目录必须用「打包拉回」，清单本身不完整）</td></tr></tbody>
+    </table>
   </div>
 </div>
 
@@ -129,6 +146,10 @@
         <option value="backup_artifact">备份产物</option>
         <option value="file">普通文件</option>
       </select>
+      <div class="form-check mb-0">
+        <input class="form-check-input" type="checkbox" id="sf_keyonly" onchange="scanFsFilter()">
+        <label class="form-check-label small" for="sf_keyonly" title="只看数据文件 / 日志 / 控制文件 / 配置（被特殊恢复真正需要的那些）">只看关键文件</label>
+      </div>
       <button class="stx-btn stx-btn--sm stx-btn--outline" onclick="scanFsToggleAll()">全选 / 清空</button>
       <button class="stx-btn stx-btn--sm" data-perm="backup.task.manage" onclick="scanFsPull()">
         <i class="bi bi-cloud-arrow-down me-1"></i>拉回选中对象
@@ -154,5 +175,5 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="/static/js/scan_fs.js?v=2026120451"></script>
+<script src="/static/js/scan_fs.js?v=2026120461"></script>
 {% endblock %}

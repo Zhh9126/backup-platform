@@ -221,8 +221,9 @@ EXTRA_EXEMPT = tuple(re.compile(p) for p in (
     r"^/api/object-storage/preview$",
     # 源端 CPU 实时采样是只读探测（会落一条负载样本，不改业务数据）
     r"^/api/source-guard/sample/\d+$",
-    # 无备份目录的扫描是纯只读探测；pull 才会拉回数据，仍走段权限
-    r"^/api/scan-fs/scan$",
+    # 注意：/api/scan-fs/scan 曾在此豁免「只读探测」，2026-12-04 已移除——
+    # 特殊恢复支持「请求里直填任意主机 + SSH 凭据」，仅登录即可调用等于给
+    # 只读账号一个跳板；现统一走段权限 backup.task.manage。
 ))
 
 DEFAULT_PERM = "system.settings"

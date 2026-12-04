@@ -1,16 +1,21 @@
 # -*- coding: utf-8 -*-
-"""无备份目录扫描恢复 / Oracle 实例发现 API。
+"""无备份目录扫描恢复（特殊恢复）/ Oracle 实例发现 API。
 
-scan 为只读探测（EXTRA_EXEMPT 豁免），pull 会拉回数据需 backup.task.manage；
+权限（2026-12-04 收紧）：scan / instances / pull / pull-tree 全部要求
+``backup.task.manage``——特殊恢复会用请求里带的任意主机 + SSH 凭据发起连接，
+仅"登录"即可调用等于给只读账号一个跳板；此前 scan 在 perm_map 里是豁免项，
+只读角色也能对任意主机做 SSH 探测，已移除豁免。
+
 oracle-inventory 为 GET，仅需登录。
 """
 import json
 
 from flask import request, jsonify
 
-from auth import login_required, permission_required
+from auth import current_operator, login_required, permission_required
 from . import api_bp
 from core import models, oracle_discover, scan_fs
+
 
 
 def _task(data: dict) -> dict:
@@ -38,20 +43,27 @@ def _task(data: dict) -> dict:
 
 @api_bp.route("/scan-fs/scan", methods=["POST"])
 @login_required
+@permission_required("backup.task.manage")
 def scan_fs_scan():
-    """无备份目录时只读扫描远端文件系统，返回可恢复对象清单。"""
+    """无备份目录时只读扫描远端文件系统，返回可恢复对象清单 + 恢复单元。"""
     data = request.get_json(force=True, silent=True) or {}
     try:
         task = _task(data)
+        roots = data.get("roots")
+        # 显式传空列表 = 参数错误（旧实现会静默回落到默认目录，用户以为没生效）
+        if roots is not None and not roots:
+            raise ValueError("roots 不能为空；不传该字段才会使用默认目录清单")
         return jsonify(scan_fs.scan_host(
-            task, roots=data.get("roots"),
-            max_files=int(data.get("max_files") or 5000)))
+            task, roots=roots,
+            max_files=int(data.get("max_files") or 5000),
+            include_instance_dirs=bool(data.get("include_instance_dirs", True))))
     except (ValueError, TypeError) as e:
         return jsonify({"ok": False, "error": str(e)}), 400
 
 
 @api_bp.route("/scan-fs/instances", methods=["POST"])
 @login_required
+@permission_required("backup.task.manage")
 def scan_fs_instances():
     """发现本机数据库实例清单（全库型：进程 / oratab / 候选目录）。"""
     data = request.get_json(force=True, silent=True) or {}
@@ -75,7 +87,25 @@ def scan_fs_pull():
             dest_dir=str(data.get("dest_dir") or ""),
             max_bytes=int(data.get("max_bytes") or 2 * 1024 ** 3),
             resume=bool(data.get("resume", True)),
-            stable_root=bool(data.get("stable_root", True))))
+            stable_root=bool(data.get("stable_root", True)),
+            operator=current_operator()))
+    except (ValueError, TypeError) as e:
+        return jsonify({"ok": False, "error": str(e)}), 400
+
+
+@api_bp.route("/scan-fs/pull-tree", methods=["POST"])
+@login_required
+@permission_required("backup.task.manage")
+def scan_fs_pull_tree():
+    """按目录整体打包拉回（远端 tar 流式），用于 PG / 金仓等海量小文件库型。"""
+    data = request.get_json(force=True, silent=True) or {}
+    try:
+        task = _task(data)
+        return jsonify(scan_fs.pull_tree(
+            task, dirs=data.get("dirs") or [],
+            dest_dir=str(data.get("dest_dir") or ""),
+            max_bytes=int(data.get("max_bytes") or 20 * 1024 ** 3),
+            operator=current_operator()))
     except (ValueError, TypeError) as e:
         return jsonify({"ok": False, "error": str(e)}), 400
 

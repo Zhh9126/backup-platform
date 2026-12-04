@@ -4921,7 +4921,9 @@
     const need = step === 1
       ? [["f_biz_system", "业务系统"], ["f_name", "任务名称"]]
       : step === 2
-        ? [["f_source_paths", "源路径"], ["f_target_path", "目标路径"]]
+        // 备份产物统一进平台存储，不再要求填目标路径（存量任务的自定义落点
+        // 仍由隐藏字段保留，见 f_legacy_target_box）
+        ? [["f_source_paths", "源路径"]]
         : [];
     for (const [id, label] of need) {
       const el = document.getElementById(id);
@@ -4941,19 +4943,19 @@
     const chk = (id) => { const el = document.getElementById(id); return !!(el && el.checked); };
     const rows = (k, v) => '<div class="k">' + esc(k) + '</div><div class="v">' + (v || "-") + "</div>";
     const srcType = val("f_source_type");
-    const tgtType = val("f_target_type");
     let html = "";
     html += '<div class="wiz-confirm-section"><i class="bi bi-bookmark-check"></i> 基本参数</div>';
     html += rows("业务系统", esc(val("f_biz_system")));
     html += rows("任务名称", esc(val("f_name")));
     html += rows("备份类型", esc(selText("f_backup_type")));
-    html += '<div class="wiz-confirm-section"><i class="bi bi-bookmark-check"></i> 源与目标</div>';
+    html += '<div class="wiz-confirm-section"><i class="bi bi-bookmark-check"></i> 备份源与存储</div>';
     html += rows("源类型", esc(selText("f_source_type")));
     if (srcType === "remote") html += rows("远程主机", esc(selText("f_remote_host")));
     html += rows("源路径", val("f_source_paths").split("\n").map((s) => esc(s)).join(" / "));
-    html += rows("目标类型", esc(selText("f_target_type")));
-    if (tgtType === "remote") html += rows("目标远程主机", esc(selText("f_target_host")));
-    html += rows("目标路径", esc(val("f_target_path")));
+    const _tpath = val("f_target_path");
+    html += rows("备份存储", _tpath
+      ? '<span class="text-muted">沿用既有落点：</span>' + esc(_tpath)
+      : '<span class="text-muted">平台备份存储（统一落点）</span>');
     html += rows("排除规则", val("f_exclude_patterns") ? esc(val("f_exclude_patterns").split("\n").join(", ")) : '<span class="text-muted">无</span>');
     html += '<div class="wiz-confirm-section"><i class="bi bi-bookmark-check"></i> 备份选项</div>';
     html += rows("镜像备份模式", chk("f_mirror_mode") ? "开启" : '<span class="text-muted">关闭</span>');
@@ -5221,6 +5223,11 @@
     }
     fillHostSelect($("f_remote_host"), FILE_HOSTS, true);
     fillHostSelect($("f_target_host"), FILE_HOSTS, true);
+    // 「备份存储」只读落点说明：存量任务显示既有落点，新任务显示平台默认
+    if ($("f_store_now")) {
+      const _tp = ($("f_target_path") || {}).value || "";
+      $("f_store_now").textContent = _tp ? ("沿用既有落点 " + _tp) : "平台默认目录（统一备份存储）";
+    }
     // 按通道重建候选后再回填已选主机：旧任务若指向已删除的 Agent，值会落空并在保存时提示重选
     if (_pendingFileHosts) {
       if (_pendingFileHosts.src) $("f_remote_host").value = _pendingFileHosts.src;
@@ -5325,7 +5332,7 @@
     if (!data.biz_system) { toast("请填写业务系统", "danger"); return; }
     if (!data.name) { toast("请填写任务名称", "danger"); return; }
     if (!extra.source_paths.length) { toast("请至少填写一个源路径", "danger"); return; }
-    if (!extra.target_path) { toast("请填写目标路径", "danger"); return; }
+    // 目标路径留空 = 产物进平台统一备份存储（推荐）；存量任务的既有落点由隐藏字段沿用
     if (sourceType === "remote" && !extra.source_host) { toast("请选择源远程主机", "danger"); return; }
     if (targetType === "remote" && !extra.target_host) { toast("请选择目标远程主机", "danger"); return; }
     try {
@@ -5845,6 +5852,267 @@
     await loadFileSync();
   }
   window.initFileSync = initFileSync;
+
+  // ===================================================================
+  // 文件迁移（「数据迁移 → 文件迁移」）：主机间目录对拷 + 校验
+  // ===================================================================
+  let fmHosts = null;
+  let fmModal = null;
+  let fmJobs = [];
+  let fmPollTimer = null;
+
+  async function loadFmHosts(force) {
+    if (!force && fmHosts) return fmHosts;
+    try {
+      const r = await api("GET", "/api/file-migrate/hosts");
+      fmHosts = r.items || [];
+    } catch (e) { fmHosts = []; }
+    return fmHosts;
+  }
+
+  function fmHostName(ref) {
+    const r = String(ref || "");
+    if (!r) return "本机";
+    const h = (fmHosts || []).find((x) => x.ref === r);
+    if (h) return h.name + "（" + h.channel + "）";
+    return r;
+  }
+
+  function fillFmHostSelect(sel, cur) {
+    if (!sel) return;
+    const items = fmHosts || [];
+    const opt = (h) => `<option value="${esc(h.ref)}">${esc(h.channel)} · ${esc(h.name)}（${esc(h.hostname)}）</option>`;
+    const groups = { local: [], ssh: [], agent: [] };
+    items.forEach((h) => (groups[h.kind] || groups.ssh).push(h));
+    let html = "";
+    if (groups.local.length) html += groups.local.map(opt).join("");
+    if (groups.ssh.length) html += '<optgroup label="SSH 主机">' + groups.ssh.map(opt).join("") + "</optgroup>";
+    if (groups.agent.length) html += '<optgroup label="Agent 主机（免 SSH）">' + groups.agent.map(opt).join("") + "</optgroup>";
+    sel.innerHTML = html || '<option value="">（无可选主机）</option>';
+    if (cur !== undefined && cur !== null && cur !== "") sel.value = cur;
+  }
+
+  function fmBadge(status) {
+    const s = String(status || "");
+    if (s === "success") return '<span class="badge bg-success">成功</span>';
+    if (s === "failed") return '<span class="badge bg-danger">失败</span>';
+    if (s === "running") return '<span class="badge bg-primary"><i class="bi bi-arrow-repeat"></i> 执行中</span>';
+    return '<span class="badge bg-secondary">未执行</span>';
+  }
+
+  async function loadFmJobs() {
+    const tb = $("fmJobTable");
+    if (!tb) return;
+    await loadFmHosts();
+    try {
+      const r = await api("GET", "/api/file-migrate/jobs");
+      fmJobs = r.items || [];
+    } catch (e) { fmJobs = []; }
+    const pg = Pager.slice("fmJobs", fmJobs);
+    tb.innerHTML = pg.list.map((j, i) => {
+      const verify = { sha256: "SHA256", size: "大小", none: "不校验" }[j.verify_mode] || j.verify_mode;
+      return `<tr>
+        <td>${pg.startNo + i}</td>
+        <td>${esc(j.name)}${j.last_message ? `<div class="small text-muted text-truncate" style="max-width:260px" title="${esc(j.last_message)}">${esc(j.last_message)}</div>` : ""}</td>
+        <td class="small">${esc(fmHostName(j.src_ref))}<br><code>${esc(j.src_path)}</code></td>
+        <td class="small">${esc(fmHostName(j.dst_ref))}<br><code>${esc(j.dst_path)}</code></td>
+        <td>${j.mode === "overlay" ? "合并" : "覆盖"}</td>
+        <td>${esc(verify)}</td>
+        <td>${fmBadge(j.last_status)}</td>
+        <td class="small">${j.last_run_at ? esc(fmtTime(j.last_run_at)) : "-"}</td>
+        <td class="text-end" style="white-space:nowrap">
+          <button class="btn-row btn-row-primary" onclick="runFmJob(${j.id})" title="立即执行一次迁移（后台运行，进度见下方记录）"><i class="bi bi-play-circle"></i> 执行</button>
+          <button class="btn-row" onclick="loadFmRecords(${j.id})" title="只看该作业的执行记录"><i class="bi bi-clock-history"></i> 记录</button>
+          <button class="btn-row" onclick="openFmJob(${j.id})" title="编辑"><i class="bi bi-pencil"></i> 编辑</button>
+          <button class="btn-row btn-row-danger" onclick="delFmJob(${j.id})" title="删除作业（记录一并删除）"><i class="bi bi-trash"></i> 删除</button>
+        </td>
+      </tr>`;
+    }).join("") || '<tr><td colspan="9" class="text-center text-muted">还没有迁移作业，点右上角「新建迁移」</td></tr>';
+    Pager.attach("fmJobs", tb, pg.page, pg.pages, pg.total, loadFmJobs);
+  }
+  window.loadFmJobs = loadFmJobs;
+
+  window.openFmJob = async (id) => {
+    const form = $("fmJobForm");
+    if (form) form.reset();
+    await loadFmHosts();
+    const modalEl = document.getElementById("fmJobModal");
+    if (modalEl && !fmModal) fmModal = new bootstrap.Modal(modalEl);
+    let job = null;
+    if (id) {
+      job = (fmJobs || []).find((x) => Number(x.id) === Number(id)) ||
+            ((await api("GET", "/api/file-migrate/jobs")).items || []).find((x) => Number(x.id) === Number(id));
+      if (!job) { toast("作业不存在", "danger"); return; }
+      $("fmJobModalTitle").textContent = "编辑文件迁移";
+      $("fm_id").value = job.id;
+      $("fm_name").value = job.name || "";
+      $("fm_mode").value = job.mode || "full";
+      $("fm_verify").value = job.verify_mode || "sha256";
+      $("fm_src_path").value = job.src_path || "";
+      $("fm_dst_path").value = job.dst_path || "";
+      $("fm_excludes").value = job.excludes || "";
+      $("fm_note").value = job.note || "";
+      $("fm_skip_unchanged").checked = !!job.skip_unchanged;
+      $("fm_enabled").checked = !!job.enabled;
+    } else {
+      $("fmJobModalTitle").textContent = "新建文件迁移";
+      $("fm_id").value = "";
+      $("fm_mode").value = "full";
+      $("fm_verify").value = "sha256";
+      $("fm_skip_unchanged").checked = true;
+      $("fm_enabled").checked = true;
+      $("fm_name").value = "";
+      $("fm_src_path").value = "";
+      $("fm_dst_path").value = "";
+      $("fm_excludes").value = "";
+      $("fm_note").value = "";
+    }
+    fillFmHostSelect($("fm_src_ref"), job ? job.src_ref : "");
+    fillFmHostSelect($("fm_dst_ref"), job ? job.dst_ref : "");
+    if (fmModal) fmModal.show();
+  };
+
+  window.saveFmJob = async () => {
+    const id = ($("fm_id") || {}).value || "";
+    const data = {
+      name: ($("fm_name") || {}).value || "",
+      mode: ($("fm_mode") || {}).value || "full",
+      verify_mode: ($("fm_verify") || {}).value || "sha256",
+      src_ref: ($("fm_src_ref") || {}).value || "",
+      src_path: (($("fm_src_path") || {}).value || "").trim(),
+      dst_ref: ($("fm_dst_ref") || {}).value || "",
+      dst_path: (($("fm_dst_path") || {}).value || "").trim(),
+      excludes: ($("fm_excludes") || {}).value || "",
+      note: ($("fm_note") || {}).value || "",
+      skip_unchanged: !!($("fm_skip_unchanged") || {}).checked,
+      enabled: !!($("fm_enabled") || {}).checked,
+    };
+    if (!data.name.trim()) { toast("请填写作业名称", "danger"); return; }
+    if (!data.src_path || !data.dst_path) { toast("源目录与目标目录均为必填", "danger"); return; }
+    try {
+      if (id) { await api("PUT", `/api/file-migrate/jobs/${id}`, data); toast("作业已更新"); }
+      else { await api("POST", "/api/file-migrate/jobs", data); toast("作业已创建"); }
+      if (fmModal) fmModal.hide();
+      await loadFmJobs();
+    } catch (e) { toast("保存失败: " + (e.message || e), "danger"); }
+  };
+
+  window.runFmJob = async (id) => {
+    const job = (fmJobs || []).find((x) => Number(x.id) === Number(id)) || {};
+    const ok = await confirmDialog({
+      title: "执行文件迁移？",
+      message: "将把源目录「" + (job.src_path || "") + "」迁移到目标「" + (job.dst_path || "") +
+               "」；校验方式：" + ({ sha256: "逐文件 SHA256", size: "文件大小", none: "不校验" }[job.verify_mode] || "-") +
+               "。迁移经平台中转，大目录请确认磁盘余量。",
+      confirmText: "开始迁移", danger: false,
+    });
+    if (!ok) return;
+    try {
+      await api("POST", `/api/file-migrate/jobs/${id}/run`);
+      toast("已提交执行，正在轮询进度…");
+      await loadFmRecords(id);
+      pollFmRecords();
+    } catch (e) { toast("执行失败: " + (e.message || e), "danger"); }
+  };
+
+  window.delFmJob = async (id) => {
+    const ok = await confirmDialog({
+      title: "删除该迁移作业？", message: "作业与其执行记录一并删除，已迁移的数据不受影响。",
+      confirmText: "删除", danger: true,
+    });
+    if (!ok) return;
+    try { await api("DELETE", `/api/file-migrate/jobs/${id}`); toast("已删除"); await loadFmJobs(); await loadFmRecords(); }
+    catch (e) { toast("删除失败: " + (e.message || e), "danger"); }
+  };
+
+  let fmRecFilter = 0;
+  async function loadFmRecords(jobId) {
+    const tb = $("fmRecTable");
+    if (!tb) return;
+    fmRecFilter = jobId || 0;
+    try {
+      const r = await api("GET", "/api/file-migrate/records" + (jobId ? "?job_id=" + jobId : ""));
+      const rows = r.items || [];
+      const pg = Pager.slice("fmRecords", rows);
+      window.__fmRecords = rows;
+      tb.innerHTML = pg.list.map((x, i) => {
+        const job = (fmJobs || []).find((j) => Number(j.id) === Number(x.job_id)) || {};
+        const verify = x.verify_mode ? (({ sha256: "SHA256", size: "大小", none: "不校验" }[x.verify_mode]) || x.verify_mode) : "-";
+        const vOk = x.verify_ok ? '<span class="badge bg-success">通过</span>' : '<span class="badge bg-danger">未通过</span>';
+        return `<tr>
+          <td>${pg.startNo + i}</td>
+          <td class="small">${esc(fmtTime(x.started_at))}</td>
+          <td>${esc(job.name || ("作业 " + x.job_id))}</td>
+          <td>${fmBadge(x.status)}</td>
+          <td>${x.files_copied || 0}${x.files_skipped ? ` <span class="text-muted small">(跳过 ${x.files_skipped})</span>` : ""}</td>
+          <td>${x.bytes_copied ? esc(BKP.humanSize(x.bytes_copied)) : "-"}</td>
+          <td>${verify !== "-" ? verify + " " + vOk : "-"}</td>
+          <td>${x.duration_sec != null ? esc(x.duration_sec) + "s" : "-"}</td>
+          <td class="text-end">
+            <button class="btn-row" onclick="fmShowDetail(${x.id})" title="查看迁移明细日志与校验差异"><i class="bi bi-terminal"></i> 明细</button>
+          </td>
+        </tr>`;
+      }).join("") || '<tr><td colspan="9" class="text-center text-muted">暂无执行记录</td></tr>';
+      Pager.attach("fmRecords", tb, pg.page, pg.pages, pg.total, () => loadFmRecords(fmRecFilter));
+    } catch (e) { tb.innerHTML = `<tr><td colspan="9" class="text-center text-danger">加载失败: ${esc(e.message || e)}</td></tr>`; }
+  }
+  window.loadFmRecords = loadFmRecords;
+
+  function pollFmRecords() {
+    if (fmPollTimer) clearTimeout(fmPollTimer);
+    let n = 0;
+    const tick = async () => {
+      n += 1;
+      await loadFmRecords(fmRecFilter);
+      const rows = window.__fmRecords || [];
+      const running = rows.some((x) => x.status === "running");
+      await loadFmJobs();
+      if (running && n < 120) fmPollTimer = setTimeout(tick, 2500);
+      else { fmPollTimer = null; if (!running) toast("迁移任务已结束，可在记录里查看校验结果", "success"); }
+    };
+    fmPollTimer = setTimeout(tick, 1500);
+  }
+
+  window.fmShowDetail = async (rid) => {
+    const rows = window.__fmRecords || [];
+    const x = rows.find((r) => Number(r.id) === Number(rid));
+    if (!x) return;
+    let vres = {};
+    try { vres = JSON.parse(x.verify_detail || "{}"); } catch (e) { vres = {}; }
+    const diffs = (vres.diff || []).map((d) => `<li>${esc(d)}</li>`).join("");
+    const wrap = document.createElement("div");
+    wrap.className = "modal fade";
+    wrap.innerHTML = `
+      <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable"><div class="modal-content">
+        <div class="modal-header"><h6 class="modal-title"><i class="bi bi-terminal"></i> 迁移明细</h6>
+          <button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
+        <div class="modal-body">
+          <div class="mb-2"><b>结论：</b>${esc(x.message || "-")}</div>
+          <div class="mb-2"><b>校验：</b>${esc(vres.mode || x.verify_mode || "-")}，
+            检查 ${vres.checked || 0} 个文件，差异 ${(vres.diff || []).length} 处</div>
+          ${diffs ? `<div class="mb-2"><b>差异：</b><ul class="small">${diffs}</ul></div>` : ""}
+          <pre class="small bg-light p-2 rounded" style="max-height:320px;overflow:auto">${esc(x.detail_log || "-")}</pre>
+        </div>
+        <div class="modal-footer"><button class="btn btn-secondary" data-bs-dismiss="modal">关闭</button></div>
+      </div></div>`;
+    document.body.appendChild(wrap);
+    const m = new bootstrap.Modal(wrap);
+    wrap.addEventListener("hidden.bs.modal", () => { try { wrap.remove(); } catch (e) { /* noop */ } });
+    m.show();
+  };
+
+  async function initFileMigrate() {
+    const el = document.getElementById("fmJobModal");
+    if (el) fmModal = new bootstrap.Modal(el);
+    const btn = $("newFmJobBtn");
+    if (btn) btn.onclick = () => openFmJob(null);
+    const saveBtn = $("fmJobSaveBtn");
+    if (saveBtn) saveBtn.onclick = saveFmJob;
+    await loadFmHosts(true);
+    await loadFmJobs();
+    await loadFmRecords();
+  }
+  window.initFileMigrate = initFileMigrate;
   window.importFileTasksCsv = () => {
     const inp = document.createElement("input");
     inp.type = "file"; inp.accept = ".csv";
@@ -7712,6 +7980,7 @@
       else if (page === "hosts") await initHosts();
       else if (page === "file_backup") await initFileBackup();
       else if (page === "file_sync") await initFileSync();
+      else if (page === "file_migrate") await initFileMigrate();
       // sync 页面由独立的 static/js/sync.js 管理，不再调用 app.js 中的旧版 initSync，
       // 避免请求 /api/sync/tasks、/api/sync/records 等旧路径造成 404。
       else if (page === "restore_records") await initRestoreRecords();

@@ -45,7 +45,7 @@
           <div class="wiz-steps mb-3" id="fileWizSteps">
             <div class="wiz-step active" data-step="1"><span class="wiz-dot">1</span><span class="wiz-label">基本参数</span></div>
             <div class="wiz-arrow"></div>
-            <div class="wiz-step" data-step="2"><span class="wiz-dot">2</span><span class="wiz-label">源与目标</span></div>
+            <div class="wiz-step" data-step="2"><span class="wiz-dot">2</span><span class="wiz-label">备份源与存储</span></div>
             <div class="wiz-arrow"></div>
             <div class="wiz-step" data-step="3"><span class="wiz-dot">3</span><span class="wiz-label">备份选项</span></div>
             <div class="wiz-arrow"></div>
@@ -110,20 +110,28 @@
               <div class="form-text">备份 NAS 全部数据：源类型选「远程主机」，选好群晖主机后点「发现 NAS 共享目录」自动填入全部共享文件夹。</div>
             </div>
 
-            <div class="col-md-6">
-              <label class="form-label">目标类型</label>
+            <!-- 备份产物统一进平台存储：不再让用户选「目标主机/目标路径」。
+                 存量任务的自定义落点仍保存在隐藏字段里（不破坏既有产物位置），
+                 需要"主机之间对拷"请用「数据迁移 → 文件迁移」。 -->
+            <div class="d-none" id="f_legacy_target_box">
               <select class="form-select" id="f_target_type">
                 <option value="local">本地目录</option>
                 <option value="remote">远程主机</option>
               </select>
-            </div>
-            <div class="col-md-6 f-target-remote d-none">
-              <label class="form-label">目标远程主机 *</label>
               <select class="form-select" id="f_target_host"></select>
+              <input class="form-control" id="f_target_path">
             </div>
             <div class="col-12">
-              <label class="form-label">目标路径 *</label>
-              <input class="form-control" id="f_target_path" placeholder="/backup/file_tasks">
+              <label class="form-label">备份存储</label>
+              <div class="alert alert-light border small mb-0 py-2">
+                <i class="bi bi-hdd-stack me-1"></i>
+                备份产物统一存放到 <b>平台备份存储</b>（可在「存储管理」配置落点 / 去重池 / 不可变锁定），
+                当前落点：<code id="f_store_now">平台默认目录</code>
+                <div class="text-muted mt-1">
+                  要把数据搬到另一台主机（如旧 NAS → 新 NAS、源端对拷）？请用
+                  <a href="/file-migrate">数据迁移 → 文件迁移</a>，它会做逐文件一致性校验。
+                </div>
+              </div>
             </div>
             <div class="col-12">
               <label class="form-label">排除规则（每行一个，支持通配符）</label>

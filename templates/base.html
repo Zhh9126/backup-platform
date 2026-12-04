@@ -232,7 +232,16 @@
         <a class="nav-link {% if page=='records' %}active{% endif %}" href="/records" title="备份记录" data-perm="backup.task.view"><i class="bi bi-archive"></i> <span class="nav-label">备份记录</span></a>
         <a class="nav-link {% if page=='restore_records' %}active{% endif %}" href="/restore_records" title="恢复记录" data-perm="restore.run"><i class="bi bi-clock-history"></i> <span class="nav-label">恢复记录</span></a>
         <div class="nav-group-label">灾备管理</div>
-        <a class="nav-link {% if page=='migration' %}active{% endif %}" href="/migration" title="数据迁移" data-perm="dr.migration.manage"><i class="bi bi-arrow-repeat"></i> <span class="nav-label">数据迁移</span></a>
+        <div class="nav-parent {% if page in ('migration', 'file_migrate') %}active{% endif %}"
+             id="migNavParent" data-nav-group data-target="migNavSub" role="button" tabindex="0"
+             title="数据迁移：数据库迁移（库表结构 + 全量数据 + 校验）/ 文件迁移（主机间目录对拷 + 一致性校验）" data-perm="dr.migration.manage">
+          <i class="bi bi-arrow-repeat"></i> <span class="nav-label">数据迁移</span>
+          <i class="bi bi-chevron-down nav-caret"></i>
+        </div>
+        <div class="nav-sub" id="migNavSub">
+          <a class="nav-link {% if page=='migration' %}active{% endif %}" href="/migration" title="数据库迁移：结构 + 全量数据 + 行数与内容校验（自动建库 / 断点续跑）" data-perm="dr.migration.manage"><i class="bi bi-database"></i> <span class="nav-label">数据库迁移</span></a>
+          <a class="nav-link {% if page=='file_migrate' %}active{% endif %}" href="/file-migrate" title="文件迁移：主机之间搬目录（旧 NAS → 新 NAS / 源端对拷），落盘后逐文件校验；无 SSH 可走 Agent 通道" data-perm="dr.migration.manage"><i class="bi bi-folder-symlink"></i> <span class="nav-label">文件迁移</span></a>
+        </div>
         <a class="nav-link {% if page=='sync' %}active{% endif %}" href="/sync" title="数据同步" data-perm="dr.sync.manage"><i class="bi bi-arrow-left-right"></i> <span class="nav-label">数据同步</span></a>
         <a class="nav-link {% if page=='clone' %}active{% endif %}" href="/clone" title="克隆服务：从备份记录拉起隔离克隆库（VDB）、校验使用、快照回滚与销毁" data-perm="dr.clone.manage"><i class="bi bi-layers"></i> <span class="nav-label">克隆服务</span></a>
         <div class="nav-parent {% if page in ('dr','dr-link','dr-switch','drills') %}active{% endif %}"
@@ -361,12 +370,12 @@
   <!-- 首屏注入 META（数据库类型/显示名/默认端口）：必须在 bkp-core.js 之前，
        否则依赖 BKP.META 的下拉会被填成空（见 app.py context_processor 注释） -->
   <script>window.__BKP_META__ = {{ bkp_meta | default({}) | tojson }};</script>
-  <script src="/static/js/i18n.js?v=2026120410"></script>
+  <script src="/static/js/i18n.js?v=2026120415"></script>
   <script src="/static/js/notifications.js?v=2026112915"></script>
   <script src="/static/js/bkp-core.js?v=2026112915"></script>
   <script src="/static/js/pager.js?v=2026112915"></script>
   <script src="/static/js/precheck.js?v=2026112915"></script>
-  <script src="/static/js/app.js?v=2026120403"></script>
+  <script src="/static/js/app.js?v=2026120415"></script>
   {% if has_ai_agent %}<script src="/static/js/ai-agent.js?v=2026112915"></script>{% endif %}
   <script>
     // 按权限隐藏菜单（每个 <a class="nav-link" data-perm="..."> 命中则可见）

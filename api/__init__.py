@@ -152,7 +152,7 @@ from . import (tasks, records, restore, system, hosts, sync, inspection, deploy,
                 sql_export, container, block, instant_mount, tags,
                 cloud_gateway, ndmp, demandread,
                 storage_networks, volume_cdp, open_api, silog, stage, agent_upgrade,
-                notifications)  # noqa: E402,F401
+                notifications, file_migrate)  # noqa: E402,F401
 
 # AI 助手（收费功能）：镜像/离线交付包中不含 core/ai_agent 与 api/ai_agent.py，
 # 这里必须容错注册——缺失时平台其余功能不受影响（2026-09-19 用户决定）。

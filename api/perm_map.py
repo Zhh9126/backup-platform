@@ -46,6 +46,7 @@ SEGMENT_PERMS = {
     # 无备份目录扫描恢复（pull 会拉回数据，按任务管理权限校验）
     "scan-fs": "backup.task.manage",
     "file-sync": "backup.task.manage",
+    "file-migrate": "dr.migration.manage",
     # 卷级持续保护：注册/启停/抓点属任务管理；「恢复到时间点」按恢复权限（见 ACTION_RULES）
     "volume-cdp": "backup.task.manage",
     # 块设备备份 / 即时挂载 / 资源标签：此前无映射，落 system.settings 兜底，

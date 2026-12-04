@@ -168,6 +168,26 @@ def _agent_channel_client(ref: str):
                          _ah.get_token(rec), timeout=30)
 
 
+def _ssh_host_id_client(ref: str):
+    """``s:<id>`` → 纳管 SSH 主机（ssh_hosts）客户端，凭据从纳管记录取。
+
+    文件迁移等"按主机清单选目标"的场景用的是纳管 id 引用，不是 host_key；
+    这里统一解析，避免把 ``s:16`` 当主机名去做 DNS（真机踩过）。
+    """
+    from core import ssh_hosts
+    raw = str(ref).split(":", 1)[1] if ":" in str(ref) else ""
+    try:
+        hid = int(str(raw).strip())
+    except (TypeError, ValueError):
+        raise ValueError("SSH 主机引用格式应为 s:<id>，实际为 %r" % ref)
+    h = ssh_hosts.get_host(hid, include_secret=True) or {}
+    if not h:
+        raise ValueError("纳管主机不存在: s:%s" % hid)
+    return _get_ssh_client(h.get("host_key"),
+                           password=h.get("password") or None,
+                           private_key=h.get("private_key") or None)
+
+
 def _get_ssh_client(host_key: str, password: str = None,
                     private_key: str = None):
     """
@@ -183,6 +203,9 @@ def _get_ssh_client(host_key: str, password: str = None,
     import paramiko
 
     host_key = str(host_key or "")
+    # 纳管主机 id 引用（s:<id>）：解析成真实 host_key + 纳管凭据
+    if host_key.startswith("s:"):
+        return _ssh_host_id_client(host_key)
     # Agent 通道：HTTP 短连接（无 TCP 长连接可死），直接按主机复用客户端对象
     if is_agent_ref(host_key):
         with _ssh_lock:

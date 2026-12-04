@@ -595,6 +595,12 @@ def create_app() -> Flask:
         """网络设备配置备份（交换机 / 路由器 / 防火墙，自定义指令，SSH 探测与远程 FTP 存储）。"""
         return render_template("netdev.html", page="netdev")
 
+    @app.route("/file-migrate")
+    @login_required
+    def file_migrate_page():
+        """文件迁移（「数据迁移」二级菜单）：主机间目录对拷 + 一致性校验。"""
+        return render_template("file_migrate.html", page="file_migrate")
+
     @app.route("/sync")
     @login_required
     def sync_page():

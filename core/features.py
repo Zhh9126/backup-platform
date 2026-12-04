@@ -64,9 +64,10 @@ CATALOG: List[dict] = [
     dict(id="deploy", name="数据库部署", group="部署",
          paths=["/deploy"], perms=["deploy.manage"], api=["deploy"]),
     dict(id="migration", name="数据迁移", group="灾备",
-         paths=["/migration"], perms=["dr.migration.manage"],
+         # 2026-12-04 二级菜单拆分：数据库迁移（/migration）+ 文件迁移（/file-migrate）
+         paths=["/migration", "/file-migrate"], perms=["dr.migration.manage"],
          api=["migration", "migration-plans", "db-migrate",
-              "migration-protection-plans"]),
+              "file-migrate", "migration-protection-plans"]),
     dict(id="sync", name="数据同步", group="灾备",
          paths=["/sync"], perms=["dr.sync.manage"],
          api=["sync", "sync-tasks"]),

@@ -553,6 +553,18 @@ def create_app() -> Flask:
     def file_backup_page():
         return render_template("file_backup.html", page="file_backup", test_record_category="storage")
 
+    @app.route("/file-sync")
+    @login_required
+    def file_sync_page():
+        """文件实时同步（原文件备份页内嵌卡片，独立成「实时备份」二级菜单）。"""
+        return render_template("file_sync.html", page="file_sync")
+
+    @app.route("/win-protect")
+    @login_required
+    def win_protect_page():
+        """Windows 客户端防护（Defender 受控文件夹访问 / NTFS 拒绝删除）。"""
+        return render_template("win_protect.html", page="win_protect")
+
     @app.route("/volume_cdp")
     @login_required
     def volume_cdp_page():

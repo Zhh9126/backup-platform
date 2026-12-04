@@ -6262,6 +6262,24 @@ window.I18N = (function () {
     "远程主机": "Remote host",
   });
 
+  Object.assign(EN, {
+  // 实时备份二级菜单：数据库 / 文件 / Windows客户端防护（2026-12-04）
+    "实时备份：数据库日志级捕获 / 文件实时同步 / Windows 客户端防护": "Real-time protection: database log capture / file sync / Windows client protection",
+    "数据库实时备份：持续捕获日志产出恢复点（任意时间点恢复），并可下钻到行级变更回滚": "Database real-time backup: continuous log capture produces recovery points (point-in-time restore) with row-level change rollback",
+    "文件": "Files",
+    "文件实时同步": "File real-time sync",
+    "文件实时同步：指纹轮询（源端零安装，仅拉取变更文件、版本化保留）或 Agent 事件流真 CDC": "File real-time sync: fingerprint polling (nothing installed at the source; only changed files are pulled and kept versioned) or Agent event-stream CDC",
+    "文件实时同步：按间隔只拉取变更文件，版本化保留": "File real-time sync: pull only changed files on an interval, keep versions",
+    "文件备份：按计划整目录打包备份": "File backup: pack whole directories on a schedule",
+    "源端零安装：平台周期指纹扫描（或 Agent 事件流），仅拉取变更文件，版本化保留，可回滚到任一版本": "Nothing installed at the source: the platform scans fingerprints periodically (or consumes the Agent event stream), pulls only changed files, keeps versions and can roll back to any of them",
+    "轮询间隔内的多次改写只保留最后状态；需要逐次捕获可选择 Agent 事件流": "Multiple rewrites within a polling interval keep only the final state; choose the Agent event stream to capture each change",
+    "Windows 客户端防护：向已纳管 Windows 主机下发 Defender 受控文件夹访问 / NTFS 拒绝删除（零安装，源头加固）": "Windows client protection: push Defender Controlled Folder Access / NTFS deny-delete to managed Windows hosts (nothing installed; source-side hardening)",
+    "零安装：经已纳管 Windows 主机的 SSH 通道下发系统自带策略（Defender 受控文件夹访问 / NTFS 拒绝删除），不替代备份侧不可变锁定": "Nothing installed: Windows built-in policies (Defender Controlled Folder Access / NTFS deny-delete) are pushed over the managed host's SSH channel; this does not replace backup-side immutability",
+    "主机纳管：登记 Windows 主机的 SSH 凭据（防护下发当前需 SSH 通道）": "Host management: register SSH credentials for Windows hosts (hardening currently requires the SSH channel)",
+    "通过已纳管的 Windows 主机（SSH 通道）下发": "Pushed to managed Windows hosts over SSH",
+    "仅装了 Agent、未开 SSH 的 Windows 主机暂不支持下发。": "Hosts with only an Agent (no SSH) are not supported for hardening yet.",
+  });
+
   return {
     t: t,
     apply: apply,

@@ -5824,7 +5824,7 @@
     bindFileTaskFormEvents();
     bindHostFormEvents();
     await loadAgentHosts();   // Agent 主机候选（文件任务远程主机下拉的「免 SSH」分组）
-    loadFileSync();   // P1-4 文件实时同步
+    if ($("fsTaskTable")) loadFileSync();   // 旧版内嵌文件同步卡片（已独立成 /file-sync 页）
     const ftsBtn = $("fileTaskSaveBtn");
     if (ftsBtn) ftsBtn.onclick = saveFileTask;
     const hsBtn = $("hostSaveBtn");
@@ -5837,6 +5837,14 @@
     await loadFileTasks();
   }
   window.refreshFileBackup = async () => { await loadHosts(); await loadFileTasks(); };
+
+  /** 「实时备份 → 文件」独立页面：同步任务列表 + 弹窗所需的纳管主机数据。 */
+  async function initFileSync() {
+    try { await loadHosts(); }        // 弹窗源主机下拉用 FILE_HOSTS（本页无主机表格，只刷新缓存）
+    catch (e) { console.warn("[initFileSync] 主机列表加载失败:", e); }
+    await loadFileSync();
+  }
+  window.initFileSync = initFileSync;
   window.importFileTasksCsv = () => {
     const inp = document.createElement("input");
     inp.type = "file"; inp.accept = ".csv";
@@ -7703,6 +7711,7 @@
       else if (page === "records") await initRecords();
       else if (page === "hosts") await initHosts();
       else if (page === "file_backup") await initFileBackup();
+      else if (page === "file_sync") await initFileSync();
       // sync 页面由独立的 static/js/sync.js 管理，不再调用 app.js 中的旧版 initSync，
       // 避免请求 /api/sync/tasks、/api/sync/records 等旧路径造成 404。
       else if (page === "restore_records") await initRestoreRecords();

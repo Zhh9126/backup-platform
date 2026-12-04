@@ -198,7 +198,15 @@
           <a class="nav-link {% if page=='tape' %}active{% endif %}" href="/tape" title="磁带库与介质管理：设备识别 / 机械手 / 介质轮换 / 写后校验" data-perm="backup.storage.manage"><i class="bi bi-cassette"></i> <span class="nav-label">磁带库</span></a>
         </div>
         <a class="nav-link {% if page=='protection' %}active{% endif %}" href="/protection" title="备份策略" data-perm="backup.policy.manage"><i class="bi bi-shield-lock"></i> <span class="nav-label">备份策略</span></a>
-        <a class="nav-link {% if page in ('rt_timeline', 'realtime', 'cdc') %}active{% endif %}" href="/realtime" title="实时备份：持续捕获日志产出恢复点（任意时间点恢复），并可下钻到行级变更回滚" data-perm="rt.manage"><i class="bi bi-broadcast-pin"></i> <span class="nav-label">实时备份</span></a>
+        <div class="nav-parent {% if page in ('rt_timeline','realtime','cdc','file_sync','win_protect') %}active{% endif %}" id="rtNavParent" data-nav-group data-target="rtNavSub" role="button" tabindex="0" title="实时备份：数据库日志级捕获 / 文件实时同步 / Windows 客户端防护" data-perm="backup.task.view">
+          <i class="bi bi-broadcast-pin"></i> <span class="nav-label">实时备份</span>
+          <i class="bi bi-chevron-down nav-caret"></i>
+        </div>
+        <div class="nav-sub" id="rtNavSub">
+          <a class="nav-link {% if page in ('rt_timeline', 'realtime', 'cdc') %}active{% endif %}" href="/realtime" title="数据库实时备份：持续捕获日志产出恢复点（任意时间点恢复），并可下钻到行级变更回滚" data-perm="rt.manage"><i class="bi bi-database"></i> <span class="nav-label">数据库</span></a>
+          <a class="nav-link {% if page=='file_sync' %}active{% endif %}" href="/file-sync" title="文件实时同步：指纹轮询（源端零安装，仅拉取变更文件、版本化保留）或 Agent 事件流真 CDC" data-perm="backup.task.view"><i class="bi bi-folder-symlink"></i> <span class="nav-label">文件</span></a>
+          <a class="nav-link {% if page=='win_protect' %}active{% endif %}" href="/win-protect" title="Windows 客户端防护：向已纳管 Windows 主机下发 Defender 受控文件夹访问 / NTFS 拒绝删除（零安装，源头加固）" data-perm="backup.task.manage"><i class="bi bi-shield-lock"></i> <span class="nav-label">Windows客户端防护</span></a>
+        </div>
         <a class="nav-link {% if page=='volume_cdp' %}active{% endif %}" href="/volume_cdp" title="卷级持续保护：整卷（块设备/磁盘镜像）按周期持续捕获，只存变化块，可恢复到任意时间点（RPO=捕获周期）" data-perm="backup.task.view"><i class="bi bi-layers-half"></i> <span class="nav-label">卷级持续保护</span></a>
         <div class="nav-group-label">数据恢复管理</div>
         <div class="nav-parent {% if page in ('restore','restore-verify','scan-fs') %}active{% endif %}"
@@ -353,12 +361,12 @@
   <!-- 首屏注入 META（数据库类型/显示名/默认端口）：必须在 bkp-core.js 之前，
        否则依赖 BKP.META 的下拉会被填成空（见 app.py context_processor 注释） -->
   <script>window.__BKP_META__ = {{ bkp_meta | default({}) | tojson }};</script>
-  <script src="/static/js/i18n.js?v=2026120402"></script>
+  <script src="/static/js/i18n.js?v=2026120403"></script>
   <script src="/static/js/notifications.js?v=2026112915"></script>
   <script src="/static/js/bkp-core.js?v=2026112915"></script>
   <script src="/static/js/pager.js?v=2026112915"></script>
   <script src="/static/js/precheck.js?v=2026112915"></script>
-  <script src="/static/js/app.js?v=2026120402"></script>
+  <script src="/static/js/app.js?v=2026120403"></script>
   {% if has_ai_agent %}<script src="/static/js/ai-agent.js?v=2026112915"></script>{% endif %}
   <script>
     // 按权限隐藏菜单（每个 <a class="nav-link" data-perm="..."> 命中则可见）

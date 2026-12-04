@@ -1,0 +1,27 @@
+{% extends "base.html" %}
+{% block content %}
+<div class="toolbar" id="fileSyncToolbar">
+  <div>
+    <div class="page-title">文件实时同步</div>
+    <div class="page-sub">源端零安装：平台周期指纹扫描（或 Agent 事件流），仅拉取变更文件，版本化保留，可回滚到任一版本</div>
+  </div>
+  <button class="btn btn-primary" onclick="openFileSyncModal()"><i class="bi bi-plus-lg"></i> 新建同步任务</button>
+  <button class="btn btn-outline-secondary btn-sm" onclick="loadFileSync()" title="刷新"><i class="bi bi-arrow-clockwise"></i> 刷新</button>
+  <a class="btn btn-outline-primary btn-sm" href="/file_backup" title="文件备份：按计划整目录打包备份"><i class="bi bi-folder2-open"></i> 文件备份</a>
+</div>
+
+<div class="page-card" id="fileSyncCard">
+  <div class="card-section-title d-flex justify-content-between align-items-center">
+    <span><i class="bi bi-broadcast-pin"></i> 文件实时同步（指纹轮询 · 零 Agent）
+      <span class="text-muted small ms-2">轮询间隔内的多次改写只保留最后状态；需要逐次捕获可选择 Agent 事件流</span></span>
+  </div>
+  <div class="table-responsive" style="flex:1">
+    <table class="table table-hover align-middle mb-0">
+      <thead><tr>
+        <th>#</th><th>名称</th><th>源主机</th><th>源路径</th><th>间隔</th><th>版本保留</th><th>状态</th><th class="text-end">操作</th>
+      </tr></thead>
+      <tbody id="fsTaskTable"><tr><td colspan="8" class="text-center text-muted">加载中…</td></tr></tbody>
+    </table>
+  </div>
+</div>
+{% endblock %}

@@ -1148,6 +1148,15 @@
         if ($("t_backup_transport")) {
           $("t_backup_transport").value = task.backup_transport || eo.transport || "auto";
         }
+        // 连接方式 = Agent：回填所选 Agent 主机（列表加载完成后回填，避免被重建的
+        // option 列表清掉已选值）
+        if ($("t_agent_host")) {
+          const savedAgentId = eo.agent_host_id;
+          loadAgentOptions().then(function () {
+            if (savedAgentId) $("t_agent_host").value = String(savedAgentId);
+            applyAgentHost();
+          });
+        }
         if ($("t_san_block_kb")) $("t_san_block_kb").value = eo.san_block_kb || 256;
         if ($("t_san_verify")) {
           $("t_san_verify").checked = eo.san_verify === undefined ? true : !!eo.san_verify;
@@ -1176,6 +1185,8 @@
       resetSshCred();
     }
     toggleCustomBox();
+    // 连接方式联动（Agent 代理 / 直连）——编辑回填与新建都要按当前选择生效
+    toggleAgentFields();
     // 数据库选择器（schema/table 多选）：mysql/mariadb/postgresql/kingbase/oracle/dameng 显示
     // 注：oracle/dameng 引擎 list_databases() 返回空（需用户手工指定 schema），
     //     故展示选择器但拉取结果为空属预期，不影响 CDC 守护配置。
@@ -1847,6 +1858,102 @@
   }
   window.toggleSshFields = toggleSshFields;
 
+  // ===================================================================
+  // 连接方式：Agent 代理（选已注册 Agent，免填数据库 IP / SSH 凭据）
+  //   与「直连」的区别只在执行通道；数据库账号仍是数据库自己的账号。
+  // ===================================================================
+  function isAgentMode() {
+    const tp = $("t_backup_transport");
+    return !!(tp && tp.value === "lanfree");
+  }
+  window.isAgentMode = isAgentMode;
+
+  function fillAgentSelect(items) {
+    const sel = $("t_agent_host");
+    if (!sel) return;
+    const cur = sel.value;
+    let html = '<option value="">请选择 Agent 主机</option>';
+    (items || []).forEach(function (a) {
+      if (!a || !a.id) return;
+      if (a.enabled === 0 || a.enabled === false) return;   // 停用的不列出
+      const online = String(a.last_status || "").indexOf("online") === 0;
+      const name = a.name || a.hostname || ("Agent " + a.id);
+      const label = name + " · " + (a.hostname || "") + ":" + (a.port || 8466) +
+                    (online ? "（在线）" : "（离线）");
+      html += '<option value="' + esc(a.id) + '" data-hostname="' + esc(a.hostname || "") +
+              '" data-dbtype="' + esc(a.db_type || "") + '">' + esc(label) + "</option>";
+    });
+    sel.innerHTML = html;
+    if (cur) sel.value = cur;
+  }
+
+  // 拉取 Agent 列表并填充下拉（模块级缓存 window.AGENT_HOSTS，重复打开弹窗零请求）
+  async function loadAgentOptions(force) {
+    const sel = $("t_agent_host");
+    if (!sel) return;
+    if (!force && window.AGENT_HOSTS) {
+      if (sel.options.length <= 1) fillAgentSelect(window.AGENT_HOSTS);
+      return;
+    }
+    try {
+      const r = await api("GET", "/api/agents");
+      window.AGENT_HOSTS = Array.isArray(r) ? r : (r.items || r.data || []);
+    } catch (e) {
+      window.AGENT_HOSTS = [];
+    }
+    fillAgentSelect(window.AGENT_HOSTS);
+  }
+  window.loadAgentOptions = loadAgentOptions;
+
+  // 选中 Agent → 数据库地址即该主机（Agent 就装在数据库服务器上）
+  function applyAgentHost() {
+    const sel = $("t_agent_host");
+    if (!sel) return;
+    const opt = sel.selectedOptions && sel.selectedOptions[0];
+    const hostname = (opt && opt.getAttribute("data-hostname")) || "";
+    const hint = $("t_agent_hint");
+    if (!hostname) {
+      if (hint) {
+        hint.innerHTML = '<i class="bi bi-exclamation-triangle text-warning me-1"></i>' +
+          '请选择一个已注册且启用的 Agent 主机（未注册？' +
+          '<a href="/agentless" target="_blank">Agent 管理 · 一键安装</a>）';
+      }
+      return;
+    }
+    if ($("t_host")) $("t_host").value = hostname;
+    const agentType = String(opt.getAttribute("data-dbtype") || "").toLowerCase();
+    const taskType = String(($("t_db_type") || {}).value || "").toLowerCase();
+    const warn = (agentType && taskType && agentType !== taskType)
+      ? ' <span class="text-warning">（该 Agent 登记库型为 ' + esc(agentType) +
+        "，与当前数据库类型 " + esc(taskType) + " 不一致，请核对）</span>"
+      : "";
+    if (hint) {
+      hint.innerHTML = '<i class="bi bi-hdd-network text-success me-1"></i>命令将在 <b>' +
+        esc(hostname) + "</b> 上的 Agent 执行（数据库地址 = 该主机，免填 IP 与 SSH 凭据）" + warn;
+    }
+  }
+  window.applyAgentHost = applyAgentHost;
+
+  // 连接方式联动：Agent 模式隐藏「数据库 IP」、显示「Agent 主机」
+  function toggleAgentFields() {
+    const agent = isAgentMode();
+    const ab = $("t_agent_box");
+    const hb = $("t_host_box");
+    if (ab) ab.classList.toggle("d-none", !agent);
+    if (hb) hb.classList.toggle("d-none", agent);
+    const credHint = $("t_agent_cred_hint");
+    if (credHint) credHint.classList.toggle("d-none", !agent);
+    if (!agent) return;
+    if (window.AGENT_HOSTS) {
+      const sel = $("t_agent_host");
+      if (sel && sel.options.length <= 1) fillAgentSelect(window.AGENT_HOSTS);
+    } else {
+      loadAgentOptions();
+    }
+    applyAgentHost();
+  }
+  window.toggleAgentFields = toggleAgentFields;
+
   function resetSshCred() {
     if ($("t_ssh_same")) $("t_ssh_same").checked = false;
     if ($("t_ssh_addr")) $("t_ssh_addr").value = "";
@@ -2057,9 +2164,11 @@
     const need = [
       ["t_biz_system", "业务系统"],
       ["t_name", "任务名称"],
-      ["t_host", "主机地址"],
-      ["t_port", "端口"],
     ];
+    // 连接方式决定必填项：Agent 代理选 Agent 主机（IP 自动取该主机），直连填数据库 IP
+    if (isAgentMode()) need.push(["t_agent_host", "Agent 主机"]);
+    else need.push(["t_host", "数据库 IP 地址"]);
+    need.push(["t_port", "端口"]);
     for (const [id, label] of need) {
       const el = document.getElementById(id);
       if (!el || !String(el.value || "").trim()) {
@@ -2109,8 +2218,14 @@
     html += _wizRow("备份类型", esc(btNames[val("t_backup_type")] || val("t_backup_type") || "-"));
     html += _wizRow("备份文件格式", esc(sel("t_dump_format")));
     html += _wizSection("连接与对象");
-    html += _wizRow("主机 / 端口", esc(val("t_host")) + " : " + esc(val("t_port")));
-    html += _wizRow("用户名", esc(val("t_username")));
+    html += _wizRow("连接方式", esc(sel("t_backup_transport")));
+    if (isAgentMode()) {
+      html += _wizRow("Agent 主机", esc(sel("t_agent_host")));
+      html += _wizRow("数据库 IP 地址", esc(val("t_host")) + ' <span class="text-muted">（= Agent 主机）</span>');
+    } else {
+      html += _wizRow("数据库 IP 地址 / 端口", esc(val("t_host")) + " : " + esc(val("t_port")));
+    }
+    html += _wizRow("数据库用户名", esc(val("t_username")));
     html += _wizRow("数据库 / 实例名", val("t_db_name") ? esc(val("t_db_name")) : '<span class="text-muted">留空 = 全实例备份</span>');
     html += _wizRow("密码", val("t_password") ? "已填写" : (val("t_id") ? "沿用已存密码" : '<span class="text-danger">未填写</span>'));
     html += _wizSection("备份计划");
@@ -2175,6 +2290,21 @@
       collectProbackup(eo);
       const sshId = val("t_ssh_host");
       if (sshId) eo.ssh_host_id = Number(sshId); else delete eo.ssh_host_id;
+      // 连接方式 = Agent 代理：落库所选 Agent 主机 id（后端按 id 直接解析通道，
+      // 不再依赖用数据库地址去匹配 Agent/SSH），并忽略 SSH 通道配置（Agent 免 SSH）。
+      if (isAgentMode()) {
+        const agentId = val("t_agent_host");
+        if (!agentId) {
+          toast("连接方式为「Agent 代理」时，请先选择 Agent 主机", "danger");
+          return;
+        }
+        applyAgentHost();                 // 幂等：确保 host = 所选 Agent 主机
+        eo.agent_host_id = Number(agentId);
+        delete eo.ssh_cred;
+        delete eo.ssh_host_id;
+      } else {
+        delete eo.agent_host_id;
+      }
       // 限速时段（仅填写了起止时间才生效；与带宽=0 互斥无意义自动忽略）
       if ($("t_rate_start") && $("t_rate_end")) {
         const rs = $("t_rate_start").value, re = $("t_rate_end").value;

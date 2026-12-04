@@ -449,7 +449,8 @@ class KingbaseEngine(BackupEngine):
                 return BackupResult(
                     success=True, status=BackupStatus.SUCCESS,
                     backup_path=backup_path,
-                    message=f"通过 SSH 在数据库服务器({hk})恢复成功"
+                    message=f"通过 {'Agent 通道' if (ssh_host or {}).get('transport') == 'agent' else 'SSH 通道'}"
+                            f" 在数据库服务器({hk})恢复成功"
                             f"{f'，目标库: {target_db}' if target_db else ''}")
             except Exception as e:
                 # 远程失败回退本机执行（本机有客户端时）

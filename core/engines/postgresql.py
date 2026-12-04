@@ -969,8 +969,10 @@ exit 0
                 return BackupResult(
                     success=True, status=BackupStatus.SUCCESS,
                     backup_path=backup_path,
-                    message="通过 SSH 在数据库服务器恢复成功（恢复到库 "
-                            + str(actual_db or "") + "）")
+                    message=("通过 "
+                             + ("Agent 通道" if (ssh_host or {}).get("transport") == "agent" else "SSH 通道")
+                             + " 在数据库服务器恢复成功（恢复到库 "
+                             + str(actual_db or "") + "）"))
             except Exception as e:
                 self.logger.error("[%s] 远程恢复也失败: %s", self.task_name, e)
                 reason = f"本机与远程恢复均失败: {e}"

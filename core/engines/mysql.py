@@ -1509,7 +1509,8 @@ class MySQLEngine(BackupEngine):
         res = BackupResult(
             success=True, status=BackupStatus.SUCCESS, backup_path=final_path,
             size_bytes=size, duration_sec=0.0, checksum=info.get("sha256") or "",
-            message=(f"通过 SSH 在数据库服务器({hk})执行 mysqldump 成功 | "
+            message=(f"通过 {'Agent 通道' if (ssh_host or {}).get('transport') == 'agent' else 'SSH 通道'}"
+                     f" 在数据库服务器({hk})执行 mysqldump 成功 | "
                      f"{db.human_size(size)}"
                      + ("（断点续传完成）" if resumed else "")))
         if info.get("fmt") == "multi-db-tar":
@@ -1807,7 +1808,10 @@ class MySQLEngine(BackupEngine):
                 remote_dump.remote_db_restore(
                     self.task, ssh_host, "mysql", dump_bytes)
                 target_db = kwargs.get("target_db") or self.task.get("db_name")
-                msg = "通过 SSH 在数据库服务器恢复成功" + (f"（目标库: {target_db}）" if target_db else "")
+                _ch = ("Agent 通道" if (ssh_host or {}).get("transport") == "agent"
+                       else "SSH 通道")
+                msg = f"通过 {_ch} 在数据库服务器恢复成功" + (
+                    f"（目标库: {target_db}）" if target_db else "")
                 logs.append(f"[远程恢复] {msg}")
                 return BackupResult(
                     success=True, status=BackupStatus.SUCCESS,

@@ -156,23 +156,32 @@ def precheck_backup(task: dict) -> dict:
                  db_type, task.get("host"), task.get("port"),
                  task.get("username")))
 
-    # 2) SSH 通道（配置了 SSH 主机时）
+    # 2) 执行通道（Agent 代理 / SSH 主机 / 本机）
+    #    任务选了「连接方式 = Agent」时这里解析出的就是 Agent 通道，文案不能再写
+    #    「SSH 通道」（用户明明没在用 SSH，报错会指向错误的排查方向）。
     ssh_host = None
+    _ch_err = ""
     try:
         ssh_host = remote_dump.resolve_ssh_host(task)
-    except Exception:
-        pass
+    except Exception as e:                              # noqa: BLE001
+        _ch_err = str(e) or type(e).__name__
+    _is_agent = bool(ssh_host and ssh_host.get("transport") == "agent")
+    _ch_name = "Agent 通道" if _is_agent else "SSH 通道"
     if ssh_host:
         try:
             client = remote_dump._connect(ssh_host)
             client.close()
             _add(items, "ssh_channel", "pass",
-                 "SSH 通道连通（%s）" % ssh_host.get("host_key"))
-        except Exception as e:
+                 "%s连通（%s）" % (_ch_name, ssh_host.get("host_key")))
+        except Exception as e:                          # noqa: BLE001
             _add(items, "ssh_channel", "fail",
-                 "SSH 通道不可达: %s" % str(e)[:120])
+                 "%s不可达: %s" % (_ch_name, str(e)[:120]))
+    elif _ch_err:
+        # 指定的 Agent 记录被删/停用等：如实报原因，不再误报成「本机通道」
+        _add(items, "ssh_channel", "fail",
+             "执行通道解析失败: %s" % _ch_err[:160])
     else:
-        _add(items, "ssh_channel", "skip", "未配置 SSH 主机（本机通道）")
+        _add(items, "ssh_channel", "skip", "未指定执行主机（本机通道）")
 
     # 2.5) 归档/日志健康：备份成功 ≠ 能恢复到任意时间点。归档没开时只能
     # 恢复到备份时刻，必须在这里明说（移植自 ZBackup 的 dbprobe 思路）。

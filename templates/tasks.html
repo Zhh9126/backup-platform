@@ -100,13 +100,13 @@
                   </select>
                 </div>
                 <div class="col-md-3">
-                  <label class="form-label">备份通道</label>
-                  <select class="form-select" id="t_backup_transport">
-                    <option value="auto">自动（有 Agent 走 LAN-Free）</option>
-                    <option value="lanfree">LAN-Free（Agent 通道）</option>
-                    <option value="lan">LAN（TCP/IP 直连，不用 Agent）</option>
+                  <label class="form-label">连接方式</label>
+                  <select class="form-select" id="t_backup_transport" onchange="toggleAgentFields()">
+                    <option value="auto">自动（有 Agent 优先走 Agent）</option>
+                    <option value="lanfree">Agent 代理（选 Agent 主机，免填主机 IP）</option>
+                    <option value="lan">直连（TCP/IP，不用 Agent）</option>
                   </select>
-                  <div class="form-text">与数据库类型无关，对所有插件生效：LAN-Free 表示备份数据流经目标主机 Agent（不经业务 LAN 直连数据库）；LAN 表示平台或 SSH 直连；自动表示优先使用在线 Agent。</div>
+                  <div class="form-text">Agent 代理 = 命令下发到目标机上的 Agent 执行（数据库服务器无需开 SSH）；直连 = 平台/SSH 直接连库；自动 = 有在线 Agent 时优先用 Agent。</div>
                 </div>
                 <div class="col-md-3">
                   <label class="form-label">备份方式 *</label>
@@ -169,9 +169,19 @@
                     </div>
                   </div>
                 </div>
-                <div class="col-md-6">
-                  <label class="form-label">主机地址 *</label>
-                  <input class="form-control" id="t_host" placeholder="IP 或主机名">
+                <div class="col-md-6 d-none" id="t_agent_box">
+                  <label class="form-label">Agent 主机 *</label>
+                  <select class="form-select" id="t_agent_host" onchange="applyAgentHost()">
+                    <option value="">加载中…</option>
+                  </select>
+                  <div class="form-text" id="t_agent_hint">
+                    <i class="bi bi-hdd-network me-1"></i>选择目标机上已注册的 Agent：数据库地址即该 Agent 主机，无需再填 IP。
+                    <a href="/agentless" target="_blank">Agent管理 · 一键安装</a>
+                  </div>
+                </div>
+                <div class="col-md-6" id="t_host_box">
+                  <label class="form-label" id="t_host_label">数据库 IP 地址 *</label>
+                  <input class="form-control" id="t_host" placeholder="数据库服务器 IP 或主机名（如 192.168.1.10）">
                   <div class="form-text" id="t_channel_hint">
                     <i class="bi bi-plug me-1"></i>执行通道：默认 SSH（无 Agent）。目标主机安装执行器插件后自动优先走 Agent（
                     <a href="/agentless" target="_blank">Agent管理 · 一键安装</a>）
@@ -182,12 +192,13 @@
                   <input type="number" class="form-control" id="t_port" value="3306">
                 </div>
                 <div class="col-md-2">
-                  <label class="form-label">用户名</label>
+                  <label class="form-label">数据库用户名</label>
                   <input class="form-control" id="t_username" value="root">
                 </div>
                 <div class="col-md-2">
-                  <label class="form-label">密码</label>
+                  <label class="form-label">数据库密码</label>
                   <input class="form-control" id="t_password" type="password" placeholder="留空表示不修改">
+                  <div class="form-text d-none" id="t_agent_cred_hint">Agent 只替代主机通道，数据库账号仍按实际填写；「测试连接」在平台侧探测，平台到库不通时属正常，可用「预检」验证 Agent 通道</div>
                 </div>
                 <div class="col-md-6">
                   <label class="form-label" id="t_db_name_label">数据库 / 实例名</label>

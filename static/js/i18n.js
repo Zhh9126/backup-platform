@@ -6220,6 +6220,30 @@ window.I18N = (function () {
     "Agent：": "Agent: ",
   });
 
+  Object.assign(EN, {
+  // 备份任务：连接方式（Agent 代理 / 直连）2026-12-04
+    "连接方式": "Connection mode",
+    "自动（有 Agent 优先走 Agent）": "Auto (prefer Agent when online)",
+    "Agent 代理（选 Agent 主机，免填主机 IP）": "Agent proxy (pick an Agent host, no IP needed)",
+    "直连（TCP/IP，不用 Agent）": "Direct (TCP/IP, no Agent)",
+    "Agent 代理 = 命令下发到目标机上的 Agent 执行（数据库服务器无需开 SSH）；直连 = 平台/SSH 直接连库；自动 = 有在线 Agent 时优先用 Agent。":
+      "Agent proxy: commands run on the target host's Agent (no SSH needed on the database server). Direct: platform/SSH reaches the database. Auto: prefer an online Agent.",
+    "Agent 主机 *": "Agent host *",
+    "Agent 主机": "Agent host",
+    "选择目标机上已注册的 Agent：数据库地址即该 Agent 主机，无需再填 IP。":
+      "Pick the Agent registered on the target host: the database address is that host, so no IP is needed.",
+    "请选择 Agent 主机": "Select an Agent host",
+    "数据库 IP 地址 *": "Database IP *",
+    "数据库 IP 地址": "Database IP",
+    "数据库 IP 地址 / 端口": "Database IP / port",
+    "数据库服务器 IP 或主机名（如 192.168.1.10）": "Database server IP or hostname (e.g. 192.168.1.10)",
+    "数据库用户名": "Database user",
+    "数据库密码": "Database password",
+    "Agent 只替代主机通道，数据库账号仍按实际填写；「测试连接」在平台侧探测，平台到库不通时属正常，可用「预检」验证 Agent 通道":
+      "The Agent only replaces the host channel; the database account is still required. \"Test connection\" probes from the platform host, so it may fail while the Agent channel is fine — use Precheck to verify the Agent channel.",
+    "（= Agent 主机）": "(= Agent host)",
+  });
+
   return {
     t: t,
     apply: apply,

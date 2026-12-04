@@ -48,6 +48,40 @@ def resolve_ssh_host(task: dict):
         except Exception:
             extra = {}
 
+    # 0) 任务表单显式选择的 Agent 主机（extra_options.agent_host_id）：
+    #    「连接方式 = Agent 代理」时前端写入，**优先于一切地址匹配**——用户已明确
+    #    指定在目标机 Agent 上执行，不再按数据库地址去猜 Agent/SSH，也不会因为
+    #    地址没匹配上而静默回退 SSH（那正是「选了 Agent 却仍要求密码」的根源）。
+    _aid = extra.get("agent_host_id") or task.get("agent_host_id")
+    if _aid:
+        from core import agent_hosts as _ah0
+        try:
+            rec = _ah0.get_by_id(int(_aid))
+        except (TypeError, ValueError):
+            rec = {}
+        if not rec:
+            raise ValueError(
+                "任务指定的 Agent 主机（id=%s）不存在，已被删除或从未注册；"
+                "请在「Agent 管理」确认后重新选择" % _aid)
+        if not rec.get("enabled"):
+            raise ValueError(
+                "任务指定的 Agent 主机 %s 已停用，请先在「Agent 管理」启用后再执行"
+                % (rec.get("name") or rec.get("hostname") or _aid))
+        _hname = (rec.get("hostname") or "").strip()
+        if not _hname:
+            raise ValueError("任务指定的 Agent 主机（id=%s）未登记主机地址" % _aid)
+        return {
+            "name": rec.get("name") or _hname,
+            "host_key": rec.get("host_key") or ("agent@%s:%s" % (
+                _hname, rec.get("port") or 8466)),
+            "hostname": _hname,
+            "port": int(rec.get("port") or 8466),
+            "transport": "agent",
+            "agent_token": _ah0.get_token(rec),
+            "os_type": "linux",
+            "remark": "Agent 代理通道（任务表单指定，免 SSH）",
+        }
+
     # 0) 任务自带凭据（免纳管）：{host, port, username, password(密文)}
     cred = extra.get("ssh_cred") or {}
     if isinstance(cred, dict) and (cred.get("host") or cred.get("hostname")):

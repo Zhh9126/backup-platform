@@ -162,6 +162,14 @@
     }
 
     function show() {
+      if (dlg.hasAttribute('data-inline-editor')) {
+        if (!dlg.isConnected) {
+          (document.querySelector('main') || document.body).appendChild(dlg);
+        }
+        if (!dlg.open) dlg.show();
+        dlg.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        return dlg;
+      }
       // 动态弹窗可能尚未挂载（未 appendChild 就 show），showModal 会抛 InvalidStateError
       if (!dlg.isConnected) document.body.appendChild(dlg.__stxHost || dlg);
       if (typeof dlg.showModal === 'function') {

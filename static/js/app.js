@@ -5835,6 +5835,7 @@
     const hosts = FILE_HOSTS || [];
     const wrap = document.createElement("dialog");
     wrap.className = "stx-modal stx-modal--lg";
+    wrap.setAttribute("data-inline-editor", "");
     wrap.innerHTML = `
         <div class="stx-modal-head"><h3 class="stx-modal-title"><i class="bi bi-broadcast-pin"></i> ${id ? "编辑" : "新建"}文件实时同步</h3>
           <button type="button" class="stx-modal-x" data-close aria-label="关闭"><i class="bi bi-x-lg"></i></button></div>
@@ -5869,7 +5870,7 @@
           <button type="button" class="stx-btn stx-btn--outline" data-close>取消</button>
           <button type="button" class="stx-btn" id="fsm_save">保存</button>
         </footer>`;
-    document.body.appendChild(wrap);
+    (document.querySelector('main') || document.body).appendChild(wrap);
     const modal = STX.modal(wrap);
     wrap.addEventListener("stx:closed", () => { try { wrap.remove(); } catch (e) { /* noop */ } });
     const modeSel = wrap.querySelector("#fsm_mode");

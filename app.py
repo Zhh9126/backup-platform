@@ -107,6 +107,8 @@ def create_app() -> Flask:
         except Exception:
             pass
     db.init_schema()
+    from core import ai_protection
+    ai_protection.init_schema()
     # 启动自愈：只把「已消亡进程」遗留的 running 记录标记 failed。
     # 多 worker / 多容器共享元数据库时，别的 worker 正在跑的任务必须放过，
     # 否则 B 进程启动会把 A 的在途备份直接判失败（见 core/runtime_registry）。

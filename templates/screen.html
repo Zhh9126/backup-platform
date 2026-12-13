@@ -65,7 +65,7 @@
     background:linear-gradient(90deg,transparent,rgba(47,230,255,.42) 16%,
       rgba(139,123,255,.38) 50%,rgba(47,230,255,.42) 84%,transparent);
     box-shadow:0 0 20px rgba(47,230,255,.22)}
-  /* 头部左栏留空（品牌块已按用户口径移除，保留栅格占位让标题居中） */
+  /* 时钟与全屏控制 */
   .head-left{display:flex;align-items:center;gap:12px;min-width:0}
 
   .title-wrap{justify-self:center;text-align:center;position:relative;padding:0 74px}
@@ -355,19 +355,9 @@
   /* ---------- 中列：全息主视觉 ---------- */
   .hero{position:relative;flex:1;min-height:0;display:flex;align-items:center;
     justify-content:center;overflow:hidden}
-  .hero-rings{position:absolute;left:50%;top:50%;transform:translate(-50%,-50%);
-    width:100%;height:100%;pointer-events:none}
-  .hero-rings .spin{transform-box:fill-box;transform-origin:center;
-    animation:spin 40s linear infinite}
-  .hero-rings .spin-r{transform-box:fill-box;transform-origin:center;
-    animation:spin 26s linear infinite reverse}
   @keyframes spin{to{transform:rotate(360deg)}}
   .hero-core{position:relative;z-index:2;text-align:center;display:flex;
     flex-direction:column;align-items:center;gap:2px}
-  .hero-core .halo{position:absolute;left:50%;top:46%;width:190px;height:190px;
-    transform:translate(-50%,-50%);border-radius:50%;
-    background:radial-gradient(circle,rgba(47,230,255,.22),rgba(47,230,255,0) 66%);
-    filter:blur(3px)}
   .hero-num{position:relative;display:flex;align-items:flex-start;gap:2px}
   .hero-num b{font-family:var(--font-num);font-size:62px;line-height:.98;font-weight:700;letter-spacing:-1px;
     font-variant-numeric:tabular-nums;color:#F4FEFF;
@@ -417,7 +407,7 @@
   .hv-empty{padding:14px 6px;text-align:center;font-size:12px;color:#6E8AA6}
   .hv-empty.ok{color:#38E8A8}
 
-  /* ---------- 右列：整体指标 ---------- */
+  /* ---------- 右列：今日作业概览 ---------- */
   .big-metrics{display:grid;grid-template-columns:1fr 1fr;gap:9px;flex:0 0 auto}
   .bm{position:relative;padding:8px 12px;border:1px solid rgba(47,230,255,.13);
     background:linear-gradient(150deg,rgba(20,56,100,.5),rgba(5,13,26,.72))}
@@ -438,7 +428,7 @@
 
   /* =========================================================
      2026-11-28 v4：组件级统一切角 HUD 风（接上一轮只做了外壳的部分）
-     - 指标环 / 失败分布条 / 全息主视觉 / 失败与告警表 / 整体指标卡
+     - 指标环 / 失败分布条 / 全息主视觉 / 失败与告警表 / 今日作业概览卡
        全部对齐 .panel 的切角、四角括号、内发光与 token 配色
      ========================================================= */
 
@@ -521,12 +511,6 @@
     background: radial-gradient(closest-side, rgba(47, 230, 255, .18), transparent 78%);
     filter: blur(2px); pointer-events: none;
   }
-  .hero-rings { opacity: .96; animation: heroFloat 7s ease-in-out infinite; }
-  @keyframes heroFloat {
-    0%, 100% { transform: translate(-50%, -50%) scale(1); }
-    50% { transform: translate(-50%, -50%) scale(1.012); }
-  }
-  .hero-core .halo { width: 210px; height: 210px; }
   .hero-num b {
     font-size: 66px; letter-spacing: -2.4px;
     background: linear-gradient(180deg, #FFFFFF, #B7E8FF 48%, #3EA9F5);
@@ -576,7 +560,7 @@
   .hv-table .t-type { color: #7FE9FF; }
   .hv-empty.ok { color: var(--green); }
 
-  /* ---------- 右列：整体指标 / 迷你卡 ---------- */
+  /* ---------- 右列：今日作业概览 / 迷你卡 ---------- */
   .big-metrics { gap: 9px; }
   .bm { padding: 9px 12px; }
   .bm b {
@@ -696,6 +680,47 @@
   /* 数值很长时（可用恢复点上千）自动缩字，不撑破格子 */
   .hchip b { font-variant-numeric: tabular-nums; }
 
+
+  /* 指挥中心的仪表与信息层级 */
+  .head { background:radial-gradient(ellipse at 50% 115%,#125ba7aa,transparent 56%); }
+  .head-left .clock { border:0; padding:0; font-size:28px; }
+  .clock small { text-align:left; font-size:13px; }
+  #expand { color:#acf4ff; background:#09324e; border:1px solid #247293; padding:8px 14px; cursor:pointer; font-size:14px; margin-left:12px; }
+  #expand:hover { background:#125878; }
+  .title { font-size:38px; letter-spacing:8px; }
+  .title-wrap::before,.title-wrap::after { width:52px; background:repeating-linear-gradient(90deg,#38ddff 0 6px,transparent 6px 11px); }
+  .stx-badge { display:flex; align-items:center; gap:7px; font-size:14px; color:#cde5ff; }
+  .panel { background:radial-gradient(ellipse at top left,#10386988,transparent 55%),linear-gradient(#0b203c,#051327); border-color:#205072; }
+  .p-title { font-size:17px; letter-spacing:1.2px; }
+  .p-title i { transform:skew(-18deg); width:5px; height:15px; margin-right:6px; box-shadow:7px 0 #2385cc,0 0 12px #24dcff; }
+  .p-title span.tag,#trendPeriod { font-size:13px; color:#83dfff; }
+  .col:nth-child(2) .panel:first-child { background:radial-gradient(ellipse at center,#143d7e 0%,#061936 55%,#051024 100%); border-color:#25799b; }
+  .hero { background:radial-gradient(ellipse,#217bff38,transparent 65%),radial-gradient(#4986aa44 1px,transparent 1px) center/20px 20px; }
+  #orb,.dial { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; pointer-events:none; }
+  .rotor { transform-origin:390px 170px; animation:dialTurn 36s linear infinite; }
+  .orbit { animation:stream 8s linear infinite; filter:drop-shadow(0 0 5px cyan); }
+  #scoreArc { transition:stroke-dasharray 1s ease; filter:drop-shadow(0 0 5px #1fdfff); }
+  @keyframes dialTurn { to { transform:rotate(360deg); } }
+  @keyframes stream { to { stroke-dashoffset:-100; } }
+  .hero-core { width:235px; height:235px; border-radius:50%; justify-content:center; background:radial-gradient(#031329 8%,#041831e8 47%,transparent 72%); }
+  .shield { width:36px; height:39px; margin-bottom:8px; filter:drop-shadow(0 0 10px #00bfff); }
+  .hero-num.waiting b { font-size:34px; line-height:1.4; letter-spacing:4px; }
+  .hero-num.waiting span { display:none; }
+  .hero-title { font-size:15px; letter-spacing:3px; }
+  .hero-sub { font-size:12px; color:#a7ccef; letter-spacing:0; max-width:185px; }
+  .hero-chips .hchip { min-width:128px; padding:10px 16px; background:linear-gradient(115deg,#114271aa,#071d39); }
+  .hero-chips .hchip b { font-size:25px; }
+  .hero-chips .hchip span,.rt-sum .s span,.bm span,.mc span { font-size:13px; color:#b6d4ef; }
+  .hv-table .hv-empty.ok,#rtList .empty,#donutBox .empty { display:flex; align-items:center; justify-content:center; gap:14px; width:100%; color:#a4c5df; font-size:15px; }
+  #rtList .empty { margin:auto; }
+  #donutBox .empty::before { content:"0"; display:grid; place-items:center; width:106px; height:106px; border-radius:50%; border:12px solid #1b4264; outline:1px dashed #4187af; outline-offset:5px; margin-right:22px; font:600 30px var(--font-num); color:#b0d8f7; }
+  .hv-wrap:has(.hv-empty) { background:radial-gradient(ellipse at center,#0c416444,transparent 68%); }
+  .hv-table .hv-empty.ok { position:absolute; inset:32px 0 0; flex-direction:column; }
+  .hv-empty::before { content:"✓"; display:grid; place-items:center; width:48px; height:48px; border:1px solid #32e3c9; border-radius:50%; color:#50f5d5; font:26px sans-serif; box-shadow:0 0 0 7px #28eac011, inset 0 0 20px #28eac022; }
+  #alertTable .hv-empty::before { width:86px; height:86px; background:repeating-radial-gradient(circle,#18d6c429 0 1px,transparent 1px 14px),conic-gradient(transparent 70%,#10fcd641,transparent); }
+  @media (prefers-reduced-motion:reduce) {
+    #viewport *,#viewport *::before,#viewport *::after,.scan { animation:none!important; transition:none!important; }
+  }
 </style>
 </head>
 <body>
@@ -703,7 +728,7 @@
 
 <div id="viewport">
   <div class="head">
-    <div class="head-left"><!-- 大屏不展示品牌块（标题已在中央，2026-12-01 用户口径） --></div>
+    <div class="head-left"><div class="clock"><span id="clock">--:--:--</span><small id="date">----</small></div><button id="expand" type="button">全屏显示</button></div>
     <div class="title-wrap">
       <div class="kicker">DATA PROTECTION · COMMAND CENTER</div>
       <div class="title">数据保护指挥中心</div>
@@ -713,7 +738,7 @@
       <div class="stx-badge" id="badgeLive"><span class="dot" id="dotLive"></span><span id="txtLive">数据连接中…</span></div>
       <div class="stx-badge" id="badgeHealth"><span class="dot" id="dotHealth"></span><span id="txtHealth">健康度 --</span></div>
       <div class="stx-badge" id="badgeRpo"><span class="dot" id="dotRpo"></span><span id="txtRpo">RPO 达标 --</span></div>
-      <div class="clock"><span id="clock">--:--:--</span><small id="date">----</small></div>
+
     </div>
   </div>
 
@@ -721,7 +746,7 @@
     <!-- ================= 左列 ================= -->
     <div class="col">
       <div class="panel" style="flex:0 0 232px">
-        <div class="p-title"><i></i>内部指标评价<span class="tag" id="kpiTag">近 24h</span></div>
+        <div class="p-title"><i></i>保护效能<span class="tag" id="kpiTag">近 24h</span></div>
         <div class="ring-grid" id="ringBox"></div>
       </div>
 
@@ -739,53 +764,40 @@
       </div>
 
       <div class="panel" style="flex:1 1 auto;min-height:0">
-        <div class="p-title"><i></i>备份趋势（近 14 天）<span class="tag">成功 / 失败</span></div>
+        <div class="p-title"><i></i>备份趋势<span id="trendPeriod"></span><span class="tag">成功 / 失败</span></div>
         <div id="trendBox"><div class="empty">加载中…</div></div>
       </div>
     </div>
 
     <!-- ================= 中列 ================= -->
     <div class="col">
-      <div class="panel" style="flex:0 0 352px">
-        <div class="p-title"><i></i>全域保护指数<span class="tag">全息总览</span></div>
+      <div class="panel" style="flex:0 0 408px">
+        <div class="p-title"><i></i>全域保护指数<span class="tag">综合评分</span></div>
         <div class="hero">
-          <svg class="hero-rings" viewBox="0 0 900 340" preserveAspectRatio="xMidYMid meet">
+          <canvas id="orb" width="1560" height="680" aria-hidden="true"></canvas>
+          <svg class="dial" viewBox="0 0 780 340" aria-hidden="true">
             <defs>
-              <linearGradient id="hRing" x1="0" y1="0" x2="1" y2="0">
-                <stop offset="0%" stop-color="rgba(47,230,255,.05)"/>
-                <stop offset="45%" stop-color="rgba(47,230,255,.85)"/>
-                <stop offset="55%" stop-color="rgba(139,123,255,.85)"/>
-                <stop offset="100%" stop-color="rgba(139,123,255,.05)"/>
+              <linearGradient id="spectrum">
+                <stop stop-color="#14efff"/><stop offset=".55" stop-color="#4b9aff"/><stop offset="1" stop-color="#a283ff"/>
               </linearGradient>
-              <radialGradient id="hGlow" cx="50%" cy="50%" r="50%">
-                <stop offset="0%" stop-color="rgba(47,230,255,.34)"/>
-                <stop offset="100%" stop-color="rgba(47,230,255,0)"/>
-              </radialGradient>
+              <path id="rail" d="M12 83 H162 L205 126 H248 M12 257 H162 L205 214 H248"/>
             </defs>
-            <ellipse cx="450" cy="180" rx="300" ry="72" fill="url(#hGlow)" opacity=".55"/>
-            <ellipse cx="450" cy="196" rx="392" ry="104" fill="none"
-              stroke="rgba(47,230,255,.20)" stroke-width="1.2"/>
-            <ellipse cx="450" cy="196" rx="330" ry="86" fill="none"
-              stroke="url(#hRing)" stroke-width="2"/>
-            <ellipse cx="450" cy="196" rx="262" ry="66" fill="none"
-              stroke="rgba(139,123,255,.35)" stroke-width="1.4" stroke-dasharray="6 10"/>
-            <ellipse cx="450" cy="196" rx="196" ry="48" fill="none"
-              stroke="rgba(47,230,255,.45)" stroke-width="1.6"/>
-            <ellipse cx="450" cy="170" rx="150" ry="150" fill="none"
-              stroke="rgba(47,230,255,.14)" stroke-width="1"/>
-            <ellipse class="spin" cx="450" cy="170" rx="150" ry="150" fill="none"
-              stroke="rgba(47,230,255,.5)" stroke-width="2" stroke-dasharray="2 16"/>
-            <ellipse class="spin-r" cx="450" cy="170" rx="128" ry="128" fill="none"
-              stroke="rgba(139,123,255,.45)" stroke-width="1.6" stroke-dasharray="1 12"/>
-            <g stroke="rgba(47,230,255,.22)" stroke-width="1">
-              <line x1="450" y1="14" x2="450" y2="34"/>
-              <line x1="450" y1="306" x2="450" y2="326"/>
-              <line x1="252" y1="170" x2="272" y2="170"/>
-              <line x1="628" y1="170" x2="648" y2="170"/>
+            <g fill="none" stroke="url(#spectrum)">
+              <use href="#rail" opacity=".55"/><use href="#rail" transform="translate(780 0) scale(-1 1)" opacity=".55"/>
+              <circle cx="390" cy="170" r="157" stroke-width="7" stroke-dasharray="1 6" opacity=".7"/>
+              <circle class="rotor" cx="390" cy="170" r="148" stroke-width="3" stroke-dasharray="110 16 8 16 8 74.48"/>
+              <circle cx="390" cy="170" r="139" opacity=".42"/>
+              <circle cx="390" cy="170" r="125" stroke-width="6" opacity=".18"/>
+              <circle id="scoreArc" cx="390" cy="170" r="125" pathLength="100" stroke-width="6" stroke-linecap="round" stroke-dasharray="0 100" transform="rotate(-90 390 170)"/>
+              <ellipse cx="390" cy="170" rx="309" ry="67" opacity=".35"/>
+              <ellipse class="orbit" cx="390" cy="170" rx="309" ry="67" pathLength="100" stroke-width="3" stroke-dasharray="4 46"/>
             </g>
           </svg>
           <div class="hero-core">
-            <span class="halo"></span>
+            <svg class="shield" viewBox="0 0 48 52" aria-hidden="true">
+              <path d="M24 3L44 11V24Q43 39 24 49Q5 39 4 24V11Z" fill="#0edaff26" stroke="#60edff" stroke-width="2.5"/>
+              <path d="M24 15V34M15 24H33" stroke="#bafaff" stroke-width="4"/>
+            </svg>
             <div class="hero-num"><b id="idxNum">--</b><span>%</span></div>
             <div class="hero-title">综合保护指数</div>
             <div class="hero-sub" id="idxFormula">成功率 × 60% + 覆盖率 × 40%</div>
@@ -800,7 +812,7 @@
         <div class="list" id="rtList"></div>
       </div>
 
-      <div class="panel" style="flex:0 0 300px">
+      <div class="panel" style="flex:0 0 244px">
         <div class="p-title"><i></i>备份失败作业<span class="tag" id="failJobTag">--</span></div>
         <div class="hv-wrap">
           <table class="stx-table hv-table">
@@ -818,7 +830,7 @@
     <!-- ================= 右列 ================= -->
     <div class="col">
       <div class="panel" style="flex:0 0 218px">
-        <div class="p-title"><i></i>整体指标<span class="tag" id="metricTag">今日</span></div>
+        <div class="p-title"><i></i>今日作业概览<span class="tag" id="metricTag">今日</span></div>
         <div class="big-metrics">
           <div class="bm"><b id="bmObj">-</b><span>保护对象</span></div>
           <div class="bm"><b id="bmJobs">-</b><span>今日作业（成功+失败）</span></div>
@@ -904,6 +916,71 @@
   window.addEventListener("resize", fit);
   fit();
 
+  const expand = $("expand");
+  expand.hidden = !document.fullscreenEnabled;
+  expand.onclick = async function () {
+    try {
+      if (document.fullscreenElement) await document.exitFullscreen();
+      else await document.documentElement.requestFullscreen();
+    } catch {
+      expand.textContent = "请按 F11 全屏";
+    }
+  };
+  document.addEventListener("fullscreenchange", function () {
+    expand.textContent = document.fullscreenElement ? "退出全屏" : "全屏显示";
+    fit();
+  });
+
+  // 装饰球面与业务数据解耦，固定采样点，后台停绘。
+  function startGlobe() {
+    const ctx = $("orb").getContext("2d");
+    if (!ctx) return;
+    const motion = matchMedia("(prefers-reduced-motion: reduce)");
+    const points = [];
+    for (let row = -23; row <= 23; row++) {
+      const latitude = row * Math.PI / 48;
+      const radius = Math.cos(latitude);
+      const count = Math.round(100 * radius);
+      for (let i = 0; i < count; i++) {
+        points.push([radius, Math.sin(latitude), i * 2 * Math.PI / count + row * .045]);
+      }
+    }
+    ctx.setTransform(2, 0, 0, 2, 780, 340);
+    let timer;
+    function paint() {
+      clearTimeout(timer);
+      if (document.hidden) return;
+      const phase = motion.matches ? 0 : performance.now() / 6500;
+      ctx.clearRect(-390, -170, 780, 340);
+      // 两翼光带沿球面收束，中央保留清晰的读数区域。
+      for (const side of [-1, 1]) {
+        ctx.fillStyle = side < 0 ? "#2de5ff" : "#9f8aff";
+        for (let i = 0; i < 110; i++) {
+          const t = i / 110;
+          const wave = Math.sin(8 * t + phase * 5);
+          ctx.globalAlpha = .58 * (1 - t);
+          for (let strand = -4; strand <= 4; strand++) {
+            const offset = strand * (3 + 2 * Math.cos(9 * t + phase * 4));
+            ctx.fillRect(side * (139 + i * 2.3), wave * 23 + offset, 1.7, 1.7);
+          }
+        }
+      }
+      for (const [radius, y, angle] of points) {
+        const x = radius * Math.cos(angle + phase);
+        const z = radius * Math.sin(angle + phase);
+        if (z < 0) continue;
+        ctx.fillStyle = x < 0 ? "#39eaff" : "#8caaff";
+        ctx.globalAlpha = .17 + .73 * (1 - z);
+        ctx.fillRect(135 * (x * .96 - y * .28), 135 * (y * .96 + x * .28), 1.65, 1.65);
+      }
+      if (!motion.matches) timer = setTimeout(paint, 50);
+    }
+    document.addEventListener("visibilitychange", paint);
+    if (motion.addEventListener) motion.addEventListener("change", paint);
+    paint();
+  }
+  startGlobe();
+
   /* ---------- 时钟 ---------- */
   var WEEK = ["日", "一", "二", "三", "四", "五", "六"];
   function tick() {
@@ -921,6 +998,7 @@
     var data = (trend || []).map(function (t) {
       return { d: (t.date || "").slice(5), ok: t.success || t.value || 0, bad: t.failed || 0 };
     });
+    $("trendPeriod").textContent = data.length ? "近 " + data.length + " 天" : "";
     if (!data.length) { box.innerHTML = '<div class="empty">暂无趋势数据</div>'; return; }
 
     var W = Math.max(320, box.clientWidth || 540);
@@ -928,7 +1006,7 @@
     var padL = 40, padR = 16, padT = 26, padB = 36;
     var iw = W - padL - padR, ih = H - padT - padB;
     var max = Math.max(1, Math.max.apply(null, data.map(function (x) { return x.ok + x.bad; })));
-    max = Math.ceil(max * 1.15);
+    max = Math.ceil(max * 1.15 / 4) * 4;
     var step = data.length > 1 ? iw / (data.length - 1) : 0;
     var py = function (v) { return padT + ih - (v / max) * ih; };
     var pts = data.map(function (x, i) { return [padL + step * i, py(x.ok)]; });
@@ -1011,7 +1089,7 @@
     var rest = all.slice(6).reduce(function (s, x) { return s + x[1]; }, 0);
     if (rest > 0) entries.push(["其他", rest]);
     var box = $("donutBox");
-    if (!entries.length) { box.innerHTML = '<div class="empty">暂无数据</div>'; return; }
+    if (!entries.length) { box.innerHTML = '<div class="empty">暂无保护对象</div>'; return; }
     var total = entries.reduce(function (s, x) { return s + x[1]; }, 0) || 1;
     var colorOf = function (name, i) { return name === "其他" ? "#64748B" : PALETTE[i % PALETTE.length]; };
     var R = 66, C = 2 * Math.PI * R, off = 0, arcs = "";
@@ -1324,16 +1402,20 @@
       idx = (sr === null || sr === undefined) ? null : sr;
     }
     var num = $("idxNum");
+    var ready = idx != null && isFinite(Number(idx));
+    num.parentElement.classList.toggle("waiting", !ready);
+    $("scoreArc").style.strokeDasharray = (ready ? Math.max(0, Math.min(100, idx)) : 0) + " 100";
+    $("scoreArc").style.visibility = ready && idx > 0 ? "visible" : "hidden";
     if (num) {
       if (idx === null || idx === undefined || !isFinite(Number(idx))) {
-        num.textContent = "--";
+        num.textContent = "待评估";
       } else {
         tweenNum(num, Math.round(idx));
       }
     }
     var f = $("idxFormula");
     if (f) {
-      f.textContent = (k.success_24h != null)
+      f.textContent = !ready ? "等待保护数据" : (k.success_24h != null)
         ? ("成功率 " + (k.success_rate == null ? "-" : k.success_rate + "%") +
            " × 60% + 覆盖率 " + (k.protect_rate == null ? "-" : k.protect_rate + "%") + " × 40%")
         : "成功率 × 60% + 覆盖率 × 40%";
@@ -1352,7 +1434,7 @@
     if (box) box.innerHTML = chips.join("");
   }
 
-  /* ---------- 右列：整体指标 ---------- */
+  /* ---------- 右列：今日作业概览 ---------- */
   function drawMetrics(dash, board) {
     var k = (board && board.kpi) || {};
     var tot = (board && board.totals) || {};
@@ -1387,7 +1469,7 @@
     }
     if (!rows.length) {
       tb.innerHTML = '<tr><td colspan="5"><div class="hv-empty ok">' +
-        '暂无未恢复的失败作业 · 全部备份成功</div></td></tr>';
+        '暂无未恢复的失败作业</div></td></tr>';
       return;
     }
     tb.innerHTML = rows.map(function (r) {
@@ -1413,7 +1495,7 @@
     }
     if (!rows.length) {
       tb.innerHTML = '<tr><td colspan="5"><div class="hv-empty ok">' +
-        '暂无告警 · 运行正常</div></td></tr>';
+        '当前暂无告警</div></td></tr>';
       return;
     }
     tb.innerHTML = rows.map(function (a) {
@@ -1526,7 +1608,7 @@
     if (dr) lastDr = dr;
     setLive("ok", "实时 · 每 " + (REFRESH_MS / 1000) + "s · 更新 " + hhmmss());
 
-    /* 指标环 / 整体指标（替代旧四宫格 KPI：失败率与覆盖率更有信息量） */
+    /* 指标环 / 今日作业概览（替代旧四宫格 KPI：失败率与覆盖率更有信息量） */
     drawRings(dash, board);
     drawHero(dash, board);
     drawMetrics(dash, board);

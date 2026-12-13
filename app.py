@@ -77,6 +77,12 @@ def create_app() -> Flask:
                 session.permanent = True
         except Exception:
             pass
+        from core import menu_access
+        from auth import _current_user_dict
+        menu_user = _current_user_dict()
+        if (menu_user and not request.path.startswith(("/api/", "/static/"))
+                and not menu_access.can_access(menu_user, request.full_path)):
+            return "403 · 当前账号未获授权访问此菜单", 403
         # 功能项按需启用 / 权限分离：页面级服务端拦截。
         # 前端隐藏菜单只是展示层，不能直接输 URL 绕过。
         try:

@@ -1632,10 +1632,10 @@ document.addEventListener("DOMContentLoaded", function () {
 });
 </script>
 
-<!-- 功能项与权限：按需启用 + 权限分离（内容由下方脚本渲染） -->
+<!-- 角色与菜单权限：按需启用 + 权限分离（内容由下方脚本渲染） -->
 <div class="page-card">
   <div class="card-section-title">
-    <i class="bi bi-toggles me-1"></i> 功能项与权限
+    <i class="bi bi-toggles me-1"></i> 角色与菜单权限
   </div>
   <div id="faRoot"></div>
 </div>
@@ -1644,7 +1644,7 @@ document.addEventListener("DOMContentLoaded", function () {
 
 {% block scripts %}
 <!-- 必须在 base.html 的 bkp-core.js 之后加载：本脚本依赖 BKP.api / BKP.esc -->
-<script src="/static/js/feature_access.js?v=2026120461"></script>
+<script src="/static/js/feature_access.js?v=2026121304"></script>
 <script>
 /* 数据安全摘要：证明这条防线作用在整个平台，而不是一个可选模块 */
 (function () {

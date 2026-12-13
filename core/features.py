@@ -203,6 +203,9 @@ def get_config() -> dict:
                 str(k): [str(x) for x in v if str(x) in _BY_ID]
                 for k, v in val.items() if isinstance(v, list)
             }
+    if isinstance(cfg.get("menus"), dict):
+        from core import menu_access
+        base["menus"] = menu_access.normalize(cfg["menus"])
     return base
 
 
@@ -223,6 +226,9 @@ def save_config(data: dict) -> dict:
                 str(k): [str(x) for x in v if str(x) in _BY_ID]
                 for k, v in val.items() if isinstance(v, list)
             }
+    if "menus" in incoming:
+        from core import menu_access
+        cur["menus"] = menu_access.normalize(incoming["menus"])
     # 受保护项始终启用
     for fid in _PROTECTED:
         cur["enabled"][fid] = True
@@ -270,6 +276,9 @@ def allowed_features(user: Optional[dict]) -> set:
         return _PROTECTED
     username = str(user.get("username") or "")
     role = str(user.get("role") or "")
+    menus = cfg.get("menus") or {}
+    if username in menus.get("users", {}) or role in menus.get("roles", {}):
+        return base
     if username in cfg["users"]:
         granted = set(cfg["users"][username])
     elif role in cfg["roles"]:

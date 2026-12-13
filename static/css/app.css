@@ -2103,3 +2103,21 @@ dialog.stx-modal[data-inline-editor] { scroll-margin-top:80px; }
   body:has([data-inline-editor]) .content-inner > .toolbar:first-child { padding-top:44px; }
   body:has([data-inline-editor]) .toolbar { flex-wrap:wrap; }
 }
+/* 系统参数中的一级、二级菜单授权树。 */
+.fa-layout { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:20px; align-items:start; }
+.fa-panel { border:1px solid var(--border-base); border-radius:10px; padding:20px; min-width:0; background:var(--card-bg); }
+.fa-panel h5 { font-size:16px; margin-bottom:16px; }
+.fa-tree { margin-top:20px; }
+.fa-section { margin-top:18px; border-top:1px solid var(--border-base); padding-top:14px; }
+.fa-section h6 { font-size:12px; color:var(--text-secondary); letter-spacing:1px; margin-bottom:10px; }
+.fa-leaf,.fa-parent { display:flex; align-items:center; gap:9px; min-height:34px; cursor:pointer; font-size:13px; }
+.fa-leaf[hidden] { display:none; }
+.fa-leaf small { margin-left:auto; color:var(--text-secondary); font-size:11px; }
+.fa-parent { font-weight:600; }
+.fa-children { padding-left:20px; border-left:1px solid var(--border-base); margin:4px 0 10px 7px; }
+.fa-actions,.fa-toolbar,.fa-footer { display:flex; gap:10px; flex-wrap:wrap; align-items:center; }
+.fa-toolbar { margin-bottom:20px; }
+.fa-toolbar .stx-input { max-width:320px; }
+.fa-actions { margin:14px 0 0; }
+.fa-footer { margin-top:24px; padding-top:18px; border-top:1px solid var(--border-base); }
+@media(max-width:1100px) { .fa-layout { grid-template-columns:1fr; } }

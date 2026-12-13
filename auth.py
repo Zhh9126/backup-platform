@@ -66,7 +66,18 @@ def _current_user_dict() -> dict:
     """把 session['user'] 标准化为 dict（兼容旧字符串值）。"""
     u = session.get("user")
     if isinstance(u, dict):
-        return u
+        if not u.get("id"):
+            return u
+        if hasattr(g, "_rbac_current_user"):
+            return g._rbac_current_user
+        from core import rbac
+        row = rbac.get_by_id(u["id"])
+        if not row or not row.get("enabled"):
+            session.clear()
+            g._rbac_current_user = {}
+            return {}
+        g._rbac_current_user = row
+        return row
     if isinstance(u, str) and u:
         # 旧 session：回退为内置 admin 角色（一次性升级窗口）
         return {"id": 0, "username": u, "display_name": u,

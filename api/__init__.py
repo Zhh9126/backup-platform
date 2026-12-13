@@ -78,6 +78,11 @@ def _api_security_gate():
                             "error": "首次登录需先修改默认口令",
                             "password_change_required": True}), 428
 
+    from core import menu_access
+    if not menu_access.can_access(user, path, request.method):
+        return jsonify({"error": "当前账号未获授权访问此菜单功能",
+                        "menu_denied": True}), 403
+
     # 3) 功能项按需启用 / 权限分离：GET 也要拦，不能只靠前端隐藏菜单。
     #    未配置时 features.can_access 恒放行（零破坏）。
     try:

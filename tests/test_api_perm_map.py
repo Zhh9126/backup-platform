@@ -108,7 +108,8 @@ def _stub(app, monkeypatch, paths_and_methods):
 def _client(app, role="viewer", extra=None):
     c = app.test_client()
     with c.session_transaction() as s:
-        s["user"] = {"id": 1, "username": "u", "display_name": "u", "role": role}
+        # 使用无数据库身份的合成会话，专门验证角色矩阵。
+        s["user"] = {"id": 0, "username": "u", "display_name": "u", "role": role}
         if extra:
             s.update(extra)
     return c

@@ -152,6 +152,11 @@ window.BKP = (function () {
       .then(function (r) { return r.ok ? r.json() : {}; })
       .then(function (d) {
         BKP._perms = new Set(d.permissions || []);
+        BKP._menuSet = new Set(d.menus || []);
+        BKP._menuByPath = {};
+        (d.menu_catalog || []).forEach(function (m) {
+          if (m.path) BKP._menuByPath[m.path] = m.id;
+        });
         BKP._featureSet = new Set(d.features || []);
         var byPath = {};
         (d.feature_catalog || []).forEach(function (f) {
@@ -189,6 +194,28 @@ window.BKP = (function () {
         document.querySelectorAll(".sidebar a.nav-link[href]").forEach(function (a) {
           var fid = BKP._featureByPath[a.getAttribute("href")];
           if (fid && !BKP._featureSet.has(fid)) a.style.display = "none";
+        });
+      }
+      if (BKP._menuSet) {
+        document.querySelectorAll(".sidebar a.nav-link[href]").forEach(function (a) {
+          var mid = BKP._menuByPath[a.getAttribute("href")];
+          if (mid) a.style.display = BKP._menuSet.has(mid) ? "" : "none";
+        });
+        document.querySelectorAll(".sidebar [data-nav-group]").forEach(function (parent) {
+          var sub = document.getElementById(parent.getAttribute("data-target"));
+          var visible = sub && Array.from(sub.querySelectorAll("a.nav-link"))
+            .some(function (a) { return a.style.display !== "none"; });
+          parent.style.display = visible ? "" : "none";
+          if (sub) sub.style.display = visible ? "" : "none";
+        });
+        document.querySelectorAll(".sidebar .nav-group-label").forEach(function (heading) {
+          var item = heading.nextElementSibling, visible = false;
+          while (item && !item.classList.contains("nav-group-label")) {
+            if ((item.matches("a.nav-link:not(.logout), [data-nav-group]")) &&
+                item.style.display !== "none") visible = true;
+            item = item.nextElementSibling;
+          }
+          heading.style.display = visible ? "" : "none";
         });
       }
       return any;

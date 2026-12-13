@@ -1,189 +1,176 @@
-/* 功能项与权限：按需启用 + 权限分离（系统设置页）
- * 数据契约：GET/POST /api/rbac/features -> core/features.py
- * 模板只提供 #faRoot 容器，界面由本脚本渲染，避免模板中文反复过 i18n 门禁。
- */
+/* 角色菜单分配。操作权限由现有 RBAC 权限点继续校验。 */
 (function () {
   "use strict";
-  var root = document.getElementById("faRoot");
+  const root = document.getElementById("faRoot");
   if (!root || !window.BKP) return;
-  var esc = BKP.esc || function (s) { return String(s == null ? "" : s); };
-  var api = BKP.api;
-  var toast = BKP.toast || function (m) { window.alert(m); };
-  var state = null;
-  var lastRole = "", lastUser = "";
-
-  function el(id) { return document.getElementById(id); }
-  function checkedIds(box) {
-    return Array.prototype.slice.call(box.querySelectorAll("input[data-fid]"))
-      .filter(function (c) { return c.checked; })
-      .map(function (c) { return c.getAttribute("data-fid"); });
+  const esc = BKP.esc;
+  let state, menu, selectedRole, selectedUser = "";
+  const byId = id => document.getElementById(id);
+  const leaves = () => state.menu_catalog.filter(m => m.path);
+  const allIds = () => leaves().map(m => m.id);
+  const roleIds = role => menu.roles[role] || state.role_menu_defaults[role] || [];
+  const userRole = user => (state.users.find(u => u.username === user) || {}).role;
+  const userIds = user => menu.users[user] || roleIds(userRole(user));
+  const checked = box => Array.from(box.querySelectorAll("[data-mid]:checked")).map(c => c.dataset.mid);
+  function notice(text, bad) {
+    const el = byId("faMsg");
+    el.textContent = text;
+    el.className = "stx-alert " + (bad ? "stx-alert--danger" : "stx-alert--success");
   }
-  function allIds() { return state.catalog.map(function (f) { return f.id; }); }
-  function enabledIds() {
-    return state.catalog.filter(function (f) { return state.config.enabled[f.id]; })
-      .map(function (f) { return f.id; });
-  }
-  function selectedForRole(role) {
-    var v = state.config.roles[role];
-    return Array.isArray(v) ? v : allIds();
-  }
-  function selectedForUser(user) {
-    if (!user) return selectedForRole(el("faRole").value);
-    var v = state.config.users[user];
-    if (Array.isArray(v)) return v;
-    var row = (state.users || []).filter(function (u) { return u.username === user; })[0];
-    return selectedForRole(row && row.role ? row.role : el("faRole").value);
-  }
-
-  function featureBox(selected) {
-    var groups = {}, order = [];
-    state.catalog.forEach(function (f) {
-      if (!groups[f.group]) { groups[f.group] = []; order.push(f.group); }
-      groups[f.group].push(f);
-    });
-    return order.map(function (g) {
-      return '<div class="mb-2"><div class="fw-bold small text-muted mb-1">' +
-        esc(g) + '</div><div class="d-flex flex-wrap gap-2">' +
-        groups[g].map(function (f) {
-          var prot = !!f.protected;
-          var on = prot || selected.indexOf(f.id) >= 0;
-          return '<label class="stx-check small me-2"' +
-            (prot ? ' title="系统必需功能项，不可停用"' : '') + '>' +
-            '<input class="stx-checkbox" type="checkbox" data-fid="' + esc(f.id) + '"' +
-            (on ? " checked" : "") + (prot ? " disabled" : "") + '> ' +
-            esc(f.name) + (prot ? ' <span class="stx-badge stx-badge--outline">必需</span>' : '') +
-            '</label>';
-        }).join("") + '</div></div>';
-    }).join("");
-  }
-
-  function msg(text, ok) {
-    var box = el("faMsg");
-    if (!box) return;
-    box.textContent = text;
-    box.className = "stx-alert " + (ok ? "stx-alert--success" : "stx-alert--danger");
-  }
-
-  function renderShell() {
-    root.innerHTML =
-      '<p class="form-text-hint mb-3">勾选本次部署需要的功能项；停用后菜单、页面与 API 同时不可访问。' +
-      '再按角色或单个用户分配可用功能项，实现权限分离。未保存任何配置时全部启用，不影响存量部署。</p>' +
-      '<div id="faMsg" class="stx-alert d-none"></div>' +
-      '<div class="row g-3"><div class="col-lg-7">' +
-        '<div class="d-flex justify-content-between align-items-center mb-2 flex-wrap gap-2">' +
-          '<h6 class="mb-0">平台功能项（按需启用）</h6><div>' +
-          '<button type="button" class="stx-btn stx-btn--sm stx-btn--outline" id="faAll">全选</button> ' +
-          '<button type="button" class="stx-btn stx-btn--sm stx-btn--outline" id="faMin">仅保留系统项</button>' +
-          '</div></div>' +
-        '<div id="faPlatform" class="border rounded p-3" style="max-height:320px;overflow:auto"></div>' +
-      '</div><div class="col-lg-5">' +
-        '<h6>按角色分配</h6>' +
-        '<select class="stx-select stx-select--sm mb-2" id="faRole"></select>' +
-        '<div id="faRoleBox" class="border rounded p-3 mb-3" style="max-height:210px;overflow:auto"></div>' +
-        '<h6>按用户覆盖（可选）</h6>' +
-        '<select class="stx-select stx-select--sm mb-2" id="faUser"></select>' +
-        '<div id="faUserBox" class="border rounded p-3 mb-2" style="max-height:180px;overflow:auto"></div>' +
-        '<button type="button" class="stx-btn stx-btn--sm stx-btn--outline" id="faClearUser">清除该用户覆盖（跟随角色）</button>' +
-      '</div></div>' +
-      '<div class="mt-3 d-flex gap-2 align-items-center flex-wrap">' +
-        '<button type="button" class="stx-btn stx-btn--sm" id="faSave">保存功能与权限配置</button> ' +
-        '<button type="button" class="stx-btn stx-btn--outline stx-btn--sm" id="faReset">恢复全部启用</button> ' +
-        '<span class="text-muted small" id="faSummary"></span></div>';
-  }
-
-  function renderSelectors() {
-    el("faRole").innerHTML = state.roles.map(function (r) {
-      return '<option value="' + esc(r) + '">' +
-        esc((state.role_labels || {})[r] || r) + '</option>';
-    }).join("");
-    el("faUser").innerHTML = '<option value="">（跟随角色，不单独设置）</option>' +
-      (state.users || []).map(function (u) {
-        return '<option value="' + esc(u.username) + '">' +
-          esc(u.username) + '（' + esc(u.role || "-") + '）</option>';
-      }).join("");
-  }
-
-  function renderBoxes() {
-    el("faPlatform").innerHTML = featureBox(enabledIds());
-    el("faRoleBox").innerHTML = featureBox(selectedForRole(el("faRole").value));
-    el("faUserBox").innerHTML = featureBox(selectedForUser(el("faUser").value));
-    el("faSummary").textContent = "已启用 " + enabledIds().length + "/" +
-      state.catalog.length + " 个功能项";
-  }
-
-  // 切换下拉前把当前勾选写回内存，避免未保存的修改丢失
-  function syncCurrent() {
-    if (!state) return;
-    if (lastRole) state.config.roles[lastRole] = checkedIds(el("faRoleBox"));
-    if (lastUser && el("faUser").value === lastUser) {
-      state.config.users[lastUser] = checkedIds(el("faUserBox"));
+  function stash() {
+    if (selectedRole && byId("faRoleMode").value === "custom") {
+      menu.roles[selectedRole] = checked(byId("faRoleBox"));
     }
-    lastRole = el("faRole").value;
-    lastUser = el("faUser").value;
+    if (selectedUser && byId("faUserMode").value === "custom") {
+      menu.users[selectedUser] = checked(byId("faUserBox"));
+    }
+    menu.enabled = Object.fromEntries(allIds().map(id => [
+      id, byId("faPlatform").querySelector('[data-mid="' + id + '"]').checked
+    ]));
   }
-
-  function save(text, skipUser) {
-    syncCurrent();
-    var enabled = {};
-    state.catalog.forEach(function (f) {
-      var cb = root.querySelector('#faPlatform input[data-fid="' + f.id + '"]');
-      enabled[f.id] = cb ? cb.checked : true;
+  function tree(ids, disabled, scope) {
+    const selected = new Set(ids);
+    function leaf(m) {
+      const protectedMenu = m.id === "dashboard" ||
+        (scope === "role" && selectedRole === "admin" && ["settings", "users"].includes(m.id)) ||
+        (scope === "user" && userRole(selectedUser) === "admin" && ["settings", "users"].includes(m.id));
+      return '<label class="fa-leaf"><input class="stx-checkbox" type="checkbox" data-mid="' + esc(m.id) +
+        '"' + (protectedMenu || selected.has(m.id) ? " checked" : "") +
+        (disabled || protectedMenu ? " disabled" : "") + '> <span>' + esc(m.name) +
+        '</span>' + (protectedMenu ? '<small>保留</small>' : "") + '</label>';
+    }
+    const sections = [...new Set(leaves().map(m => m.section))];
+    return sections.map(section => {
+      let html = '<section class="fa-section"><h6>' + esc(section) + '</h6>';
+      const top = state.menu_catalog.filter(m => m.section === section && !m.parent);
+      top.forEach(m => {
+        if (m.path) html += leaf(m);
+        else {
+          const children = leaves().filter(c => c.parent === m.id);
+          html += '<div class="fa-branch"><label class="fa-parent"><input class="stx-checkbox" type="checkbox" data-parent="' +
+            esc(m.id) + '"' + (disabled ? " disabled" : "") + '> ' + esc(m.name) +
+            '</label><div class="fa-children">' + children.map(leaf).join("") + '</div></div>';
+        }
+      });
+      return html + '</section>';
+    }).join("");
+  }
+  function updateParents(box) {
+    box.querySelectorAll("[data-parent]").forEach(parent => {
+      const children = Array.from(parent.closest(".fa-branch").querySelectorAll("[data-mid]"));
+      parent.checked = children.every(c => c.checked);
+      parent.indeterminate = children.some(c => c.checked) && !parent.checked;
     });
-    var user = el("faUser").value;
-    if (user && !skipUser) state.config.users[user] = checkedIds(el("faUserBox"));
-    api("POST", "/api/rbac/features", {
-      enabled: enabled, roles: state.config.roles, users: state.config.users
-    }).then(function () {
-      toast(text || "功能与权限配置已保存", "success");
-      msg("已保存。刷新页面后侧栏菜单按新配置显示。", true);
-      renderBoxes();
-    }).catch(function (e) { msg("保存失败：" + ((e && e.message) || e), false); });
   }
-
-  function bind() {
-    el("faAll").onclick = function () {
-      root.querySelectorAll("#faPlatform input[data-fid]").forEach(function (c) {
-        if (!c.disabled) c.checked = true;
+  function renderTrees() {
+    const active = leaves().filter(m => menu.enabled[m.id] !== false).map(m => m.id);
+    byId("faPlatform").innerHTML = tree(active, false, "platform");
+    const customRole = Object.hasOwn(menu.roles, selectedRole);
+    byId("faRoleMode").value = customRole ? "custom" : "inherit";
+    byId("faRoleBox").innerHTML = tree(roleIds(selectedRole), !customRole, "role");
+    const customUser = selectedUser && Object.hasOwn(menu.users, selectedUser);
+    byId("faUserMode").value = customUser ? "custom" : "inherit";
+    byId("faUserMode").disabled = !selectedUser;
+    byId("faUserBox").innerHTML = selectedUser ? tree(userIds(selectedUser), !customUser, "user")
+      : '<p class="text-muted">选择用户后可查看其角色继承，或单独分配菜单。</p>';
+    root.querySelectorAll(".fa-tree").forEach(updateParents);
+    byId("faSummary").textContent = "已启用 " + active.length + " / " + leaves().length + " 个菜单";
+  }
+  function panel(title, controls, id) {
+    return '<div class="fa-panel"><h5>' + title + '</h5>' + controls +
+      '<div class="fa-tree" id="' + id + '"></div></div>';
+  }
+  function selectors() {
+    return '<label class="stx-label" for="faRole">角色</label><select class="stx-select" id="faRole">' +
+      state.roles.map(role => '<option value="' + esc(role) + '">' + esc(state.role_labels[role] || role) + '</option>').join("") +
+      '</select><label class="stx-label mt-3" for="faRoleMode">分配方式</label><select class="stx-select" id="faRoleMode">' +
+      '<option value="inherit">使用角色默认菜单</option><option value="custom">自定义一、二级菜单</option></select>';
+  }
+  function render() {
+    root.innerHTML = '<p class="form-text-hint">一级菜单支持整组选择，二级菜单支持独立分配。用户可继承角色或单独分配。菜单授权控制页面与业务接口，执行操作仍需对应角色权限。</p>' +
+      '<div class="stx-alert d-none" id="faMsg" role="status"></div>' +
+      '<div class="fa-toolbar"><label class="stx-label" for="faSearch">查找菜单</label><input id="faSearch" class="stx-input" placeholder="输入菜单名称">' +
+      '<span class="text-muted" id="faSummary"></span></div><div class="fa-layout">' +
+      panel("平台菜单开关", '<p class="text-muted small">关闭后对所有普通账号生效。</p><div class="fa-actions"><button type="button" class="stx-btn stx-btn--outline stx-btn--sm" data-select="faPlatform">全选</button><button type="button" class="stx-btn stx-btn--outline stx-btn--sm" data-clear="faPlatform">清空可选项</button></div>', "faPlatform") +
+      panel("按角色分配", selectors() + '<div class="fa-actions"><button type="button" class="stx-btn stx-btn--outline stx-btn--sm" data-select="faRoleBox">全选</button><button type="button" class="stx-btn stx-btn--outline stx-btn--sm" data-clear="faRoleBox">清空可选项</button></div>', "faRoleBox") +
+      panel("按用户分配", '<label class="stx-label" for="faUser">用户</label><select class="stx-select" id="faUser"><option value="">请选择用户</option>' +
+        state.users.map(u => '<option value="' + esc(u.username) + '">' + esc(u.username) + ' · ' + esc(state.role_labels[u.role] || u.role) + '</option>').join("") +
+        '</select><label class="stx-label mt-3" for="faUserMode">分配方式</label><select class="stx-select" id="faUserMode"><option value="inherit">继承用户所属角色</option><option value="custom">单独分配菜单</option></select>' +
+        '<div class="fa-actions"><button type="button" class="stx-btn stx-btn--outline stx-btn--sm" data-select="faUserBox">全选</button><button type="button" class="stx-btn stx-btn--outline stx-btn--sm" data-clear="faUserBox">清空可选项</button></div>', "faUserBox") +
+      '</div><div class="fa-footer"><button type="button" class="stx-btn" id="faSave">保存菜单权限</button><span class="text-muted small">角色与用户分配保存后，对已有登录会话的后续请求生效。超级管理员保留系统参数与用户管理入口。</span></div>';
+    selectedRole = byId("faRole").value;
+    renderTrees();
+    byId("faRole").onchange = () => { stash(); selectedRole = byId("faRole").value; renderTrees(); };
+    byId("faUser").onchange = () => { stash(); selectedUser = byId("faUser").value; renderTrees(); };
+    byId("faRoleMode").onchange = () => {
+      stash();
+      if (byId("faRoleMode").value === "custom") menu.roles[selectedRole] = [...roleIds(selectedRole)];
+      else delete menu.roles[selectedRole];
+      renderTrees();
+    };
+    byId("faUserMode").onchange = () => {
+      stash();
+      if (byId("faUserMode").value === "custom") menu.users[selectedUser] = [...userIds(selectedUser)];
+      else delete menu.users[selectedUser];
+      renderTrees();
+    };
+    root.addEventListener("change", e => {
+      if (e.target.dataset.parent) {
+        e.target.closest(".fa-branch").querySelectorAll("[data-mid]").forEach(c => {
+          if (!c.disabled) c.checked = e.target.checked;
+        });
+      }
+      const box = e.target.closest(".fa-tree");
+      if (box) updateParents(box);
+    });
+    root.addEventListener("click", e => {
+      const button = e.target.closest("[data-select], [data-clear]");
+      if (!button) return;
+      const box = byId(button.dataset.select || button.dataset.clear);
+      box.querySelectorAll("[data-mid]").forEach(c => {
+        if (!c.disabled) c.checked = Boolean(button.dataset.select);
+      });
+      updateParents(box);
+    });
+    byId("faSearch").oninput = e => {
+      const query = e.target.value.trim().toLowerCase();
+      root.querySelectorAll(".fa-leaf").forEach(label => {
+        label.hidden = !label.textContent.toLowerCase().includes(query);
       });
     };
-    el("faMin").onclick = function () {
-      root.querySelectorAll("#faPlatform input[data-fid]").forEach(function (c) {
-        if (!c.disabled) c.checked = false;
-      });
-    };
-    el("faRole").onchange = function () { syncCurrent(); renderBoxes(); };
-    el("faUser").onchange = function () { syncCurrent(); renderBoxes(); };
-    el("faSave").onclick = function () { save(); };
-    el("faReset").onclick = function () {
-      if (!window.confirm("恢复全部功能项启用并清除所有角色/用户分配？")) return;
-      state.config = { enabled: {}, roles: {}, users: {} };
-      allIds().forEach(function (id) { state.config.enabled[id] = true; });
-      lastRole = el("faRole").value; lastUser = el("faUser").value;
-      renderBoxes();
-      save("已恢复全部启用");
-    };
-    el("faClearUser").onclick = function () {
-      var u = el("faUser").value;
-      if (!u) { msg("请先选择要清除覆盖的用户", false); return; }
-      delete state.config.users[u];
-      renderBoxes();
-      save("已清除该用户覆盖", true);
+    byId("faSave").onclick = async () => {
+      stash();
+      const button = byId("faSave");
+      button.disabled = true;
+      try {
+        // 新菜单授权替代角色的旧功能项分配，平台功能开关同步到细化后的菜单。
+        leaves().forEach(m => {
+          const siblings = leaves().filter(x => x.feature === m.feature);
+          state.config.enabled[m.feature] = siblings.some(x => menu.enabled[x.id] !== false);
+        });
+        state.config.menus = menu;
+        const response = await BKP.api("POST", "/api/rbac/features", state.config);
+        state.config = response.config;
+        menu = state.config.menus;
+        renderTrees();
+        BKP._perms = null;
+        await BKP.applyMenuPerms();
+        notice("菜单权限已保存。已登录用户的后续页面和接口请求立即按新分配校验。");
+      } catch (e) {
+        notice("保存失败：" + e.message, true);
+      } finally {
+        button.disabled = false;
+      }
     };
   }
-
-  api("GET", "/api/rbac/features").then(function (d) {
-    state = d;
-    state.config = state.config || { enabled: {}, roles: {}, users: {} };
-    state.config.roles = state.config.roles || {};
-    state.config.users = state.config.users || {};
-    renderShell();
-    renderSelectors();
-    renderBoxes();
-    lastRole = el("faRole").value;
-    lastUser = el("faUser").value;
-    bind();
-  }).catch(function (e) {
-    root.innerHTML = '<div class="stx-alert stx-alert--danger">加载功能项配置失败：' +
-      esc((e && e.message) || e) + '</div>';
+  BKP.api("GET", "/api/rbac/features").then(data => {
+    state = data;
+    menu = state.config.menus || { enabled: {}, roles: {}, users: {} };
+    if (!state.config.menus) {
+      leaves().forEach(m => { menu.enabled[m.id] = state.config.enabled[m.feature] !== false; });
+    }
+    render();
+  }).catch(e => {
+    root.textContent = "加载菜单权限失败：" + e.message;
   });
 })();

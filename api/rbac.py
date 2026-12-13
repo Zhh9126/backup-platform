@@ -42,7 +42,7 @@ def me():
     uid = u.get("id") if isinstance(u, dict) else 0
     row = rbac.get_by_id(uid) if uid else None
     role = (row or {}).get("role") or (u.get("role") if isinstance(u, dict) else "admin")
-    from core import features as _features
+    from core import features as _features, menu_access
     _who = row if row else (u if isinstance(u, dict) else {})
     payload = {
         "username": (row or {}).get("username") or (u.get("username") if isinstance(u, dict) else ""),
@@ -53,6 +53,8 @@ def me():
         # 当前账号可用功能项 + 全量清单（前端按 paths 反查隐藏菜单）
         "features": sorted(_features.allowed_features(_who)),
         "feature_catalog": _features.catalog(),
+        "menus": sorted(menu_access.allowed(_who)),
+        "menu_catalog": menu_access.catalog(),
         "must_change_password": (row or {}).get("must_change_password", 0),
         "password_change_required": bool(session.get("pwd_change_required")),
         "force_password_change_enabled": rbac.force_password_change_enabled(),
@@ -201,12 +203,15 @@ def password_change_policy():
 @api_bp.route("/rbac/features", methods=["GET"])
 @login_required
 @permission_required("system.settings")
+@permission_required("users.manage")
 def feature_config_get():
     """返回功能项清单、当前配置、角色与用户（管理界面用）。"""
-    from core import features
+    from core import features, menu_access
     return jsonify({
         "ok": True,
         "catalog": features.catalog(),
+        "menu_catalog": menu_access.catalog(),
+        "role_menu_defaults": {r: sorted(menu_access.defaults({"role": r})) for r in rbac.VALID_ROLES},
         "config": features.get_config(),
         "roles": rbac.VALID_ROLES,
         "role_labels": rbac.ROLE_LABELS,
@@ -221,11 +226,15 @@ def feature_config_get():
 @api_bp.route("/rbac/features", methods=["POST"])
 @login_required
 @permission_required("system.settings")
+@permission_required("users.manage")
 def feature_config_save():
     """保存平台功能开关 + 角色/用户功能分配。"""
     from core import features
     data = request.get_json(silent=True) or {}
-    cfg = features.save_config(data)
+    try:
+        cfg = features.save_config(data)
+    except ValueError as exc:
+        return jsonify({"error": str(exc)}), 400
     import core.db as _db
     _operator = (session.get("user") or {}).get("username", "")
     _db.add_log("WARNING", "auth", "功能项配置已更新（操作者 %s）" % _operator)

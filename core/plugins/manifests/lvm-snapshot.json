@@ -45,5 +45,7 @@
   "verify_after_install": [
     "lvs --version"
   ],
-  "fallback_note": "未安装时文件备份仍可用（tar 零安装通道），只是缺少一致性快照能力"
+  "fallback_note": "未安装时文件备份仍可用（tar 零安装通道），只是缺少一致性快照能力",
+  "server_provided": true,
+  "server_provided_note": "随操作系统提供（lvm2：lvcreate/lvs/dmsetup/thin_delta），用于 LVM 快照与 IO 级 CDP；平台只调用，不安装。缺失时在受保护主机执行 yum install -y lvm2。"
 }

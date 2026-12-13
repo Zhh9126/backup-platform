@@ -134,12 +134,80 @@ def _get_extra(task: dict) -> dict:
         return {}
 
 
+def is_agent_ref(ref) -> bool:
+    """主机引用是否为 Agent 通道（``agent:<agent_hosts.id>``）。"""
+    return str(ref or "").strip().lower().startswith("agent:")
+
+
+def channel_label(host_ref) -> str:
+    """执行通道人话：Agent 通道 / SSH 通道 / 本地。
+
+    记录消息里必须能看出这次备份走的是哪条通道——用户明明选了 Agent，
+    消息只写「全量备份完成」，事后追查根本分不清是 SSH 还是 Agent（真机测出来）。
+    """
+    h = str(host_ref or "").strip()
+    if not h or h.lower() in ("local", "本机"):
+        return "本地"
+    if h.lower().startswith("agent:"):
+        return "Agent 通道"
+    return "SSH 通道"
+
+
+def _agent_channel_client(ref: str):
+    """``agent:<id>`` → Agent 通道的 paramiko 兼容客户端（被备份主机零 SSH）。
+
+    与 SSH 通道的关系：Agent 客户端同样提供 exec_command / open_sftp，
+    文件引擎整套（tar 打包、指纹扫描、SFTP 拉取/推送、恢复）无需分支。
+    记录不存在/停用必须给出可执行原因，绝不静默回退 SSH。
+    """
+    from core import agent_hosts as _ah
+    from core.agent_client import connect_agent
+
+    raw = str(ref or "").strip().split(":", 1)[1] if ":" in str(ref) else ""
+    try:
+        aid = int(str(raw).strip())
+    except (TypeError, ValueError):
+        raise ValueError("Agent 主机引用格式应为 agent:<id>，实际为 %r" % ref)
+    rec = _ah.get_by_id(aid) or {}
+    if not rec:
+        raise ValueError("Agent 主机（id=%s）不存在，可能已被删除；"
+                         "请到「Agent 管理」确认或改用 SSH 纳管主机" % aid)
+    if not rec.get("enabled"):
+        raise ValueError("Agent 主机 %s 已停用，请先在「Agent 管理」启用后再执行"
+                         % (rec.get("name") or rec.get("hostname") or aid))
+    hostname = (rec.get("hostname") or "").strip()
+    if not hostname:
+        raise ValueError("Agent 主机（id=%s）未登记主机地址" % aid)
+    return connect_agent(hostname, int(rec.get("port") or 8466),
+                         _ah.get_token(rec), timeout=30)
+
+
+def _ssh_host_id_client(ref: str):
+    """``s:<id>`` → 纳管 SSH 主机（ssh_hosts）客户端，凭据从纳管记录取。
+
+    文件迁移等"按主机清单选目标"的场景用的是纳管 id 引用，不是 host_key；
+    这里统一解析，避免把 ``s:16`` 当主机名去做 DNS（真机踩过）。
+    """
+    from core import ssh_hosts
+    raw = str(ref).split(":", 1)[1] if ":" in str(ref) else ""
+    try:
+        hid = int(str(raw).strip())
+    except (TypeError, ValueError):
+        raise ValueError("SSH 主机引用格式应为 s:<id>，实际为 %r" % ref)
+    h = ssh_hosts.get_host(hid, include_secret=True) or {}
+    if not h:
+        raise ValueError("纳管主机不存在: s:%s" % hid)
+    return _get_ssh_client(h.get("host_key"),
+                           password=h.get("password") or None,
+                           private_key=h.get("private_key") or None)
+
+
 def _get_ssh_client(host_key: str, password: str = None,
                     private_key: str = None):
     """
-    获取或创建 SSH 连接（带连接池复用 + 活性探测）。
-    host_key 格式: "user@hostname:port" 或 "user@hostname"
-    密码优先从参数取，其次从 ssh_hosts 表查询。
+    获取或创建执行通道客户端（SSH 或 Agent，带连接池复用 + 活性探测）。
+    host_key 格式: "user@hostname:port" / "user@hostname" / "agent:<id>"
+    密码优先从参数取，其次从 ssh_hosts 表查询；agent: 前缀走 Agent 通道免 SSH。
 
     背景：长时间空闲后，中间防火墙/NAT 会静默断开 TCP，但 paramiko 的
     transport.is_active() 仍可能返回 True，导致复用死连接时 exec_command
@@ -147,6 +215,21 @@ def _get_ssh_client(host_key: str, password: str = None,
     探测连接是否真正可用，不可用则丢弃重建。
     """
     import paramiko
+
+    host_key = str(host_key or "")
+    # 纳管主机 id 引用（s:<id>）：解析成真实 host_key + 纳管凭据
+    if host_key.startswith("s:"):
+        return _ssh_host_id_client(host_key)
+    # Agent 通道：HTTP 短连接（无 TCP 长连接可死），直接按主机复用客户端对象
+    if is_agent_ref(host_key):
+        with _ssh_lock:
+            cached = _ssh_pool.get(host_key)
+        if cached is not None:
+            return cached
+        cli = _agent_channel_client(host_key)
+        with _ssh_lock:
+            _ssh_pool[host_key] = cli
+        return cli
 
     with _ssh_lock:
         if host_key in _ssh_pool:
@@ -499,7 +582,7 @@ def _ssh_exec_stream(client, cmd: str, *, out_file=None, timeout: int = 0,
                      idle_timeout: int = 0, input_data: bytes = None,
                      note: str = "SSH 数据管道", label: str = "",
                      progress_every: float = 30.0, rate_kbps: int = 0,
-                     want_digest: bool = True) -> dict:
+                     want_digest: bool = True, progress_cb=None) -> dict:
     """统一的 SSH 数据通道：执行命令并流式接收 stdout。
 
     参数：
@@ -527,7 +610,8 @@ def _ssh_exec_stream(client, cmd: str, *, out_file=None, timeout: int = 0,
                     idle_timeout=idle_timeout, input_data=input_data,
                     note=(note or "") + "（Agent 通道不支持 stdin → 已改走同机 SSH 通道）",
                     label=label, progress_every=progress_every,
-                    rate_kbps=rate_kbps, want_digest=want_digest)
+                    rate_kbps=rate_kbps, want_digest=want_digest,
+                    progress_cb=progress_cb)
     t = client.get_transport()
     if not t or not t.is_active():
         raise RuntimeError("SSH transport dead")
@@ -648,9 +732,36 @@ def _ssh_exec_stream(client, cmd: str, *, out_file=None, timeout: int = 0,
                                 f" [{label}]" if label else "")
                 except Exception:
                     pass
+                if progress_cb is not None:
+                    # 调用方（如 OS 整机备份）据此把"已收 X / 速率"写回记录，
+                    # 页面才能看到进度，而不是失败后才知道收了 7.9GB。
+                    try:
+                        progress_cb(written, spd, now - start)
+                    except Exception:
+                        pass
                 last_hb = now
                 hb_bytes = written
-            if sess.exit_status_ready() and not sess.recv_ready():
+            if sess.exit_status_ready():
+                # **退出码到达 ≠ 数据读完**：SSH 的 exit-status 请求可能先到，
+                # 而 stdout 里仍有未消费的尾部数据（paramiko 缓冲区/内核缓冲/
+                # 网络在途）。旧实现在这里 `and not sess.recv_ready()` 直接
+                # break，实测把 22MB 归档的最后 4.4MB 静默丢掉且 rc=0 ——
+                # 上层拿到"成功"，产物却是截断的（tar 报 unexpected end of
+                # data / 数据库 dump 缺尾部语句）。必须读到 EOF（recv 返回空）
+                # 才算收完；用 drain 截止时间 + channel settimeout 双重兜底。
+                drain_deadline = _time.time() + max(30, min(int(timeout or 300), 600))
+                while _time.time() < drain_deadline:
+                    chunk = sess.recv(_SSH_CHUNK)
+                    if not chunk:
+                        break
+                    if buf is None:
+                        out_file.write(chunk)
+                    else:
+                        buf += chunk
+                    written += len(chunk)
+                    if digest is not None:
+                        digest.update(chunk)
+                    last_data = _time.time()
                 break
             if timeout and (now - start) > timeout:
                 timed_out = (f"SSH 命令超时（{timeout}s，已收 {db.human_size(written)}）："
@@ -756,7 +867,8 @@ def _ssh_exec_pipe_to_file(client, cmd: str, out_path: str, *, timeout: int = 0,
                            idle_timeout: int = 0, input_data: bytes = None,
                            label: str = "", rate_kbps: int = 0,
                            resume: bool = True, tee_writer=None,
-                           append_from=None) -> dict:
+                           append_from=None, progress_cb=None,
+                           progress_every: float = 30.0) -> dict:
     """执行命令并把 stdout **流式写入本地文件**（内存恒定，支持断点续传）。
 
     断点续传：out_path 已存在且 resume=True 时，从已有字节数继续追加。
@@ -814,7 +926,8 @@ def _ssh_exec_pipe_to_file(client, cmd: str, out_path: str, *, timeout: int = 0,
         r = _ssh_exec_stream(
             client, _cmd, out_file=sink, timeout=timeout, idle_timeout=idle_timeout,
             input_data=input_data, note="SSH 数据落盘", label=label,
-            rate_kbps=rate_kbps, want_digest=(offset == 0))
+            rate_kbps=rate_kbps, want_digest=(offset == 0),
+            progress_every=progress_every, progress_cb=progress_cb)
         if f is not None:
             try:
                 f.flush()
@@ -2492,7 +2605,8 @@ class FileBackupEngine(BackupEngine):
             self._save_snapshot(sf, full_path=final, hashes=_win_hashes,
                                 layout=_snapshot_layout(entries))
 
-        message = f"全量备份完成 | {len(paths)} 个源 | {db.human_size(size)}"
+        message = ("全量备份完成 | %s | %d 个源 | %s"
+                   % (channel_label(src.get("host")), len(paths), db.human_size(size)))
         if multi:
             # 明确告知归档布局：多源按「去掉首个 / 的绝对路径」作前缀，
             # 恢复后得到同样层级的目录树（不再是两个源混在根目录）。
@@ -2818,7 +2932,8 @@ class FileBackupEngine(BackupEngine):
             backup_path=final, size_bytes=size,
             original_size_bytes=original, compress_algo=algo, compress_ratio=ratio,
             checksum=checksum,
-            message=("增量备份完成 | 变化=%d 删除=%d | %s%s" % (
+            message=("增量备份完成 | %s | 变化=%d 删除=%d | %s%s" % (
+                channel_label(src.get("host")),
                 len(changed), len(deleted), db.human_size(size),
                 (" | 多源前缀: " + ", ".join("%s/" % (e["prefix"] or "")
                                             for e in entries)) if multi else "")),
@@ -3234,6 +3349,23 @@ class FileBackupEngine(BackupEngine):
             cmd = " ".join(shlex.quote(p) for p in parts)
             payload = "\n".join(changed).encode("utf-8")
         client = _ensure_alive(_get_ssh_client(host_key), host_key)
+        # Agent 通道（HTTP /exec-stream）的远端 stdin 是 DEVNULL：`tar -T -` 收不到
+        # 清单会一直等 stdin（表现为任务卡死/空产物）。清单改写被备份主机的临时
+        # 文件后用 `-T <file>`，两端通道行为一致（2026-12-04 文件增量真机实测）。
+        listf = ""
+        if payload is not None and is_agent_ref(host_key):
+            listf = "/tmp/.aidbm_tarlist_%d_%d.lst" % (os.getpid(), int(time.time()))
+            try:
+                _sftp = client.open_sftp()
+                with _sftp.open(listf, "wb") as _f:
+                    _f.write(payload)
+                if " -T -" in cmd:
+                    cmd = cmd.replace(" -T -", " -T " + shlex.quote(listf))
+                payload = None
+            except Exception as exc:              # noqa: BLE001
+                raise RuntimeError(
+                    "增量文件清单写入被备份主机失败（Agent 通道 %s）：%s"
+                    % (host_key, str(exc) or type(exc).__name__))
         # 2026-11-27 整改：原通道 `_ssh_exec_pipe` 把整个增量归档读进 bytearray，
         # 大增量（GB 级）会直接把平台内存打爆；改为流式落盘（内存恒定），
         # 并在任务开启直采时同步切块入去重池，避免备份完再整文件搬运一遍。
@@ -3263,6 +3395,12 @@ class FileBackupEngine(BackupEngine):
             except OSError:
                 pass
             raise
+        finally:
+            if listf:                       # 远端清单临时文件：成败都清掉
+                try:
+                    _ssh_exec(client, "rm -f " + shlex.quote(listf), timeout=20)
+                except Exception:           # noqa: BLE001
+                    pass
         try:
             os.replace(tmp_path, archive_path)
         except OSError as exc:

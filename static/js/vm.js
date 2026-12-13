@@ -20,7 +20,7 @@
       success: ["bg-success", "成功"]
     };
     const pair = map[s] || ["bg-secondary", s || "-"];
-    return '<span class="badge ' + pair[0] + '">' + pair[1] + "</span>";
+    return '<span class="stx-badge ' + pair[0] + '">' + pair[1] + "</span>";
   };
 
   const rpBadge = (t) => {
@@ -29,7 +29,7 @@
       synthetic_full: ["bg-success", "合成全量"]
     };
     const pair = map[t] || ["bg-secondary", t || "-"];
-    return '<span class="badge ' + pair[0] + '">' + pair[1] + "</span>";
+    return '<span class="stx-badge ' + pair[0] + '">' + pair[1] + "</span>";
   };
 
   async function loadProviders() {
@@ -39,13 +39,43 @@
       (list || []).forEach((p) => {
         const o = document.createElement("option");
         o.value = p.id;
-        o.textContent = p.name + " — " + p.desc;
+        // 2026-12-04：能力如实标注——只有控制面的平台，选之前就能看见
+        o.textContent = p.name + (p.data_plane === false ? "（仅纳管 / 不可备份）" : "")
+          + " — " + p.desc;
         o.dataset.desc = p.desc || "";
         $("hv_provider").appendChild(o);
       });
       if (list && list.length) $("hv_provider_hint").textContent = list[0].desc || "";
     } catch (e) {
       window.BKP.toast("加载平台类型失败: " + e.message, "danger");
+    }
+  }
+
+  /* 虚拟化平台覆盖矩阵（2026-12-04）：能备 / 仅纳管 / 未接入一次说清 */
+  async function loadCapabilities() {
+    const tb = $("hvCapTable");
+    if (!tb) return;
+    try {
+      const d = await window.BKP.api("GET", "/api/vm/capabilities");
+      const rows = (d.providers || []).map((p) => {
+        const able = p.data_plane !== false;
+        return "<tr><td><b>" + window.BKP.esc(p.name) + "</b></td>" +
+          '<td class="small">' + window.BKP.esc(p.platforms || "-") + "</td>" +
+          '<td class="small">' + window.BKP.esc(p.backup || p.desc || "-") + "</td>" +
+          '<td class="small">' +
+          (able ? '<span class="stx-badge stx-badge--success-outline">可备份</span>'
+                 : '<span class="stx-badge stx-badge--outline">仅纳管</span>') +
+          " " + window.BKP.esc(p.verified || "-") + "</td></tr>";
+      }).join("");
+      tb.innerHTML = rows || '<tr><td colspan="4" class="text-muted small">暂无</td></tr>';
+      if ($("hvPlanned") && (d.planned || []).length) {
+        $("hvPlanned").innerHTML = "未接入：" + d.planned.map((x) =>
+          window.BKP.esc(x.name) + "（" + window.BKP.esc(x.route) + " · " +
+          window.BKP.esc(x.status) + "）").join("；");
+      }
+    } catch (e) {
+      tb.innerHTML = '<tr><td colspan="4" class="text-danger small">' +
+        window.BKP.esc(e.message) + "</td></tr>";
     }
   }
 
@@ -61,8 +91,11 @@
         if (!this.value) return;
         const h = await window.BKP.api("GET", "/api/hosts/" + this.value);
         const provider = $("hv_provider").value;
-        $("hv_endpoint").value = provider === "pve"
-          ? "https://" + h.hostname + ":8006" : h.hostname;
+        // 按平台给默认 https 端口（FusionCompute 的 REST 是 7443，不是 Web 的 8443）
+        const httpsPort = { pve: "8006", fusioncompute: "7443",
+                            h3c_cas: "443", sangfor_hci: "443" }[provider];
+        $("hv_endpoint").value = httpsPort
+          ? "https://" + h.hostname + ":" + httpsPort : h.hostname;
         $("hv_username").value = h.username || "";
         $("hv_password").value = "";
       });
@@ -84,25 +117,27 @@
           <td>${badge(r.status)}</td>
           <td class="small">${window.BKP.fmtTime(r.last_check_at)}</td>
           <td class="text-end">
-            <button class="btn btn-sm btn-outline-primary" onclick="vmDiscover(${r.id})">
+            <button class="stx-btn stx-btn--sm stx-btn--outline" onclick="vmDiscover(${r.id})">
               <i class="bi bi-search"></i> 资产发现</button>
-            <button class="btn btn-sm btn-outline-secondary" onclick="vmEditHv(${r.id})"
+            <button class="stx-btn stx-btn--sm stx-btn--outline" onclick="vmEditHv(${r.id})"
                     title="修改纳管配置（名称/地址/凭据/暂存目录等）">
               <i class="bi bi-pencil-square"></i> 编辑</button>
-            <button class="btn btn-sm btn-outline-danger" onclick="vmDelHv(${r.id})">
+            <button class="stx-btn stx-btn--sm stx-btn--danger-outline" onclick="vmDelHv(${r.id})">
               <i class="bi bi-trash3"></i></button>
           </td>
         </tr>`).join("") || '<tr><td colspan="8" class="text-center text-muted py-3">尚未纳管虚拟化平台</td></tr>';
       Pager.attach("vmHv", $("hvTable"), pg.page, pg.pages, pg.total, vmLoadHv);
       const sel = $("rpVmFilter");
-      sel.innerHTML = '<option value="">全部虚拟机</option>';
       const vms = await window.BKP.api("GET", "/api/vm/protected");
-      (vms || []).forEach((v) => {
-        const o = document.createElement("option");
-        o.value = v.id;
-        o.textContent = v.vm_name || ("VM" + v.id);
-        sel.appendChild(o);
-      });
+      if (sel) {
+        sel.innerHTML = '<option value="">全部虚拟机</option>';
+        (vms || []).forEach((v) => {
+          const o = document.createElement("option");
+          o.value = v.id;
+          o.textContent = v.vm_name || ("VM" + v.id);
+          sel.appendChild(o);
+        });
+      }
     } catch (e) {
       window.BKP.toast("加载虚拟化平台失败: " + e.message, "danger");
     }
@@ -122,7 +157,7 @@
     _hvId = hvId;
     $("discoverTable").innerHTML = '<tr><td colspan="8" class="text-center py-3">正在扫描该平台上的虚拟机…</td></tr>';
     $("discoverCaps").textContent = "正在探测平台能力…";
-    bootstrap.Modal.getOrCreateInstance($("discoverModal")).show();
+    STX.modal($("discoverModal")).show();
     try {
       const rows = await window.BKP.api("GET", "/api/vm/hypervisors/" + hvId + "/vms");
       const caps = (rows && rows[0] && rows[0].provider_supports_incremental !== undefined)
@@ -132,7 +167,7 @@
       $("discoverTable").innerHTML = (rows || []).map((v) => {
         const ex = (v.excluded_disks || []);
         return `<tr>
-          <td><input class="form-check-input" type="checkbox" value="${esc(v.ref)}" data-ref="${esc(v.ref)}"></td>
+          <td><input class="stx-checkbox" type="checkbox" value="${esc(v.ref)}" data-ref="${esc(v.ref)}"></td>
           <td>${esc(v.name)}</td>
           <td class="small">${esc(v.ref)}</td>
           <td>${badge(v.power_state)}</td>
@@ -162,7 +197,7 @@
         retention_count: Number($("pr_count").value) || 60
       });
       window.BKP.toast(res.message || "已建立保护");
-      bootstrap.Modal.getInstance($("discoverModal")).hide();
+      STX.modal($("discoverModal")).close();
       vmLoadAll();
     } catch (e) { window.BKP.toast("建立保护失败: " + e.message, "danger"); }
   };
@@ -185,11 +220,11 @@
           <td class="small">${window.BKP.fmtTime(v.last_rp)}</td>
           <td>${badge(v.last_status || "never")}</td>
           <td class="text-end">
-            <button class="btn btn-sm btn-outline-success" onclick="vmBackup(${v.id},'full')"
+            <button class="stx-btn stx-btn--sm stx-btn--outline" onclick="vmBackup(${v.id},'full')"
               title="立即全量"><i class="bi bi-hdd"></i> 全量</button>
-            <button class="btn btn-sm btn-outline-primary" onclick="vmBackup(${v.id},'incremental')"
+            <button class="stx-btn stx-btn--sm stx-btn--outline" onclick="vmBackup(${v.id},'incremental')"
               title="立即增量（不支持时后端会如实回退全量）"><i class="bi bi-lightning"></i> 增量</button>
-            <button class="btn btn-sm btn-outline-danger" onclick="vmUnprotect(${v.id})">
+            <button class="stx-btn stx-btn--sm stx-btn--danger-outline" onclick="vmUnprotect(${v.id})">
               <i class="bi bi-x-lg"></i></button>
           </td>
         </tr>`).join("") || '<tr><td colspan="11" class="text-center text-muted py-3">尚无受保护的虚拟机</td></tr>';
@@ -222,7 +257,10 @@
 
   // ---------------- 恢复点 ----------------
   async function vmLoadRps() {
-    const vmId = $("rpVmFilter").value;
+    // 恢复点表已统一到「备份记录」页（2026-12-04 用户要求）：本页不再展示该表，
+    // 恢复入口走「备份记录 → 恢复」（/restore?cat=vm&rp_id=…）。
+    if (!$("rpTable")) return;
+    const vmId = $("rpVmFilter") ? $("rpVmFilter").value : "";
     const url = "/api/vm/recovery-points" + (vmId ? ("?vm_id=" + vmId) : "");
     try {
       const rows = await window.BKP.api("GET", url);
@@ -236,17 +274,17 @@
           <td class="small">${esc(r.consistency || "-")}</td>
           <td>${human(r.size_bytes)}</td>
           <td class="small text-muted" title="${esc(r.checksum || "")}">${(r.checksum || "-").slice(0, 10)}</td>
-          <td class="small">${r.verified ? '<span class="badge bg-success">已通过</span>'
-            : (r.verify_msg ? '<span class="badge bg-danger" title="' + esc(r.verify_msg) + '">未通过</span>'
+          <td class="small">${r.verified ? '<span class="stx-badge stx-badge--success">已通过</span>'
+            : (r.verify_msg ? '<span class="stx-badge stx-badge--danger" title="' + esc(r.verify_msg) + '">未通过</span>'
               : '<span class="text-muted">未验证</span>')}</td>
           <td class="text-end">
-            <a class="btn btn-sm btn-outline-warning" href="/restore?cat=vm&rp_id=${r.id}"
+            <a class="stx-btn stx-btn--sm stx-btn--outline" href="/restore?cat=vm&rp_id=${r.id}"
               title="统一恢复入口：到「数据恢复 → 虚拟机恢复」做原位还原 / 克隆 / 隔离网络启动"><i class="bi bi-arrow-counterclockwise"></i> 恢复</a>
-            <button class="btn btn-sm btn-outline-primary" onclick="vmOpenClone(${r.id})"
+            <button class="stx-btn stx-btn--sm stx-btn--outline" onclick="vmOpenClone(${r.id})"
               title="克隆为新虚拟机"><i class="bi bi-layers"></i> 克隆</button>
-            <button class="btn btn-sm btn-outline-success" onclick="vmVerify(${r.id})"
+            <button class="stx-btn stx-btn--sm stx-btn--outline" onclick="vmVerify(${r.id})"
               title="自动恢复验证：隔离网络拉起 + 健康检查"><i class="bi bi-patch-check"></i> 验证</button>
-            <button class="btn btn-sm btn-outline-danger" onclick="vmDelRp(${r.id})">
+            <button class="stx-btn stx-btn--sm stx-btn--danger-outline" onclick="vmDelRp(${r.id})">
               <i class="bi bi-trash3"></i></button>
           </td>
         </tr>`).join("") || '<tr><td colspan="9" class="text-center text-muted py-3">暂无恢复点</td></tr>';
@@ -286,7 +324,7 @@
 
   window.vmOpenClone = function (rpId) {
     $("cl_rp_id").value = rpId;
-    bootstrap.Modal.getOrCreateInstance($("cloneModal")).show();
+    STX.modal($("cloneModal")).show();
   };
 
   window.vmClone = async function () {
@@ -304,7 +342,7 @@
         ttl_hours: Number($("cl_ttl").value) || 0
       });
       window.BKP.toast(res.message || "克隆作业已提交");
-      bootstrap.Modal.getInstance($("cloneModal")).hide();
+      STX.modal($("cloneModal")).close();
       switchTab("tab-jobs");
       startPolling();
     } catch (e) { window.BKP.toast("克隆失败: " + e.message, "danger", 6000); }
@@ -325,13 +363,13 @@
           <td>${esc(modeName[j.mode] || j.mode)}</td>
           <td class="small">${esc(j.target_name || j.target_ref || "-")}</td>
           <td>${badge(j.status)}</td>
-          <td>${j.isolate_network ? '<span class="badge bg-success">是</span>'
-            : '<span class="badge bg-warning text-dark">否</span>'}</td>
+          <td>${j.isolate_network ? '<span class="stx-badge stx-badge--success">是</span>'
+            : '<span class="stx-badge stx-badge--warning">否</span>'}</td>
           <td class="small">${j.ttl_hours ? (j.ttl_hours + " 小时") : "-"}</td>
           <td class="small text-break" style="max-width:320px">${esc(j.message || "-")}</td>
           <td class="text-end">
             ${(j.target_ref && j.status !== "deleted")
-        ? `<button class="btn btn-sm btn-outline-danger" onclick="vmDestroy(${j.id})">
+        ? `<button class="stx-btn stx-btn--sm stx-btn--danger-outline" onclick="vmDestroy(${j.id})">
                  <i class="bi bi-trash3"></i> 销毁目标 VM</button>` : ""}
           </td>
         </tr>`).join("") || '<tr><td colspan="9" class="text-center text-muted py-3">暂无作业</td></tr>';
@@ -411,15 +449,15 @@
     $("hv_storage").value = ex.storage || ex.uri || "";
     $("hv_ws_lib").value = ex.library_dirs || "";
     $("hv_ws_vmrun").value = ex.vmrun_path || "";
-    const title = document.querySelector("#hvModal .modal-title");
+    const title = document.querySelector("#hvModal .stx-modal-title, #hvModal .modal-title");
     if (title) title.textContent = "编辑虚拟化平台 · " + (row.name || "");
     syncWsFields();
-    bootstrap.Modal.getOrCreateInstance($("hvModal")).show();
+    STX.modal($("hvModal")).show();
   };
 
   function resetHvForm() {
     hvEditId = null;
-    const title = document.querySelector("#hvModal .modal-title");
+    const title = document.querySelector("#hvModal .stx-modal-title, #hvModal .modal-title");
     if (title) title.textContent = "纳管虚拟化平台";
     ["hv_name", "hv_endpoint", "hv_username", "hv_password", "hv_iso",
      "hv_work", "hv_storage", "hv_ws_lib", "hv_ws_vmrun"].forEach((id) => {
@@ -461,7 +499,7 @@
         await window.BKP.api("POST", "/api/vm/hypervisors", payload);
         window.BKP.toast("已纳管");
       }
-      bootstrap.Modal.getInstance($("hvModal")).hide();
+      STX.modal($("hvModal")).close();
       resetHvForm();
       vmLoadAll();
     } catch (e) {
@@ -504,18 +542,19 @@
 
   document.addEventListener("DOMContentLoaded", function () {
     loadProviders();
+    loadCapabilities();
     loadVmSshHosts();
     vmLoadAll();
     $("hv_provider").addEventListener("change", syncWsFields);
     syncWsFields();
     $("newHvBtn").addEventListener("click", function () {
       resetHvForm();
-      bootstrap.Modal.getOrCreateInstance($("hvModal")).show();
+      STX.modal($("hvModal")).show();
     });
     $("hvSaveBtn").addEventListener("click", saveHv);
     $("hvTestBtn").addEventListener("click", testHv);
     $("protectBtn").addEventListener("click", window.vmProtect);
     $("cloneSubmitBtn").addEventListener("click", window.vmClone);
-    $("rpVmFilter").addEventListener("change", vmLoadRps);
+    if ($("rpVmFilter")) $("rpVmFilter").addEventListener("change", vmLoadRps);
   });
 })();

@@ -4,8 +4,8 @@
   <div class="d-flex align-items-center mb-2">
     <h5 class="mb-0"><i class="bi bi-clipboard2-pulse me-2"></i>容灾巡检</h5>
     <div class="ms-auto d-flex gap-2 align-items-center">
-      <a class="btn btn-sm btn-outline-secondary" href="/dr">容灾总览</a>
-      <button class="btn btn-sm btn-primary" id="diRunBtn"><i class="bi bi-play-fill me-1"></i>立即巡检</button>
+      <a class="stx-btn stx-btn--sm stx-btn--outline" href="/dr">容灾总览</a>
+      <button class="stx-btn stx-btn--sm" id="diRunBtn"><i class="bi bi-play-fill me-1"></i>立即巡检</button>
     </div>
   </div>
   <div class="text-muted small mb-3">
@@ -14,19 +14,19 @@
   </div>
   <div class="row g-3 align-items-end">
     <div class="col-md-3">
-      <label class="form-label">定时自动巡检</label>
-      <select class="form-select" id="diEnabled">
+      <label class="stx-label">定时自动巡检</label>
+      <select class="stx-select" id="diEnabled">
         <option value="1">启用</option>
         <option value="0">停用</option>
       </select>
     </div>
     <div class="col-md-4">
-      <label class="form-label">巡检周期（cron）</label>
-      <input class="form-control" id="diCron" placeholder="0 8 * * *">
-      <div class="form-text">5 段：分 时 日 月 周，默认每日 08:00。</div>
+      <label class="stx-label">巡检周期（cron）</label>
+      <input class="stx-input" id="diCron" placeholder="0 8 * * *">
+      <div class="stx-hint">5 段：分 时 日 月 周，默认每日 08:00。</div>
     </div>
     <div class="col-md-2">
-      <button class="btn btn-outline-primary w-100" id="diSaveCfg">保存配置</button>
+      <button class="stx-btn stx-btn--outline stx-btn--block" id="diSaveCfg">保存配置</button>
     </div>
     <div class="col-md-3 d-flex align-items-end">
       <span class="small text-muted" id="diCfgSaved"></span>
@@ -39,8 +39,8 @@
     <h6 class="text-muted mb-0"><i class="bi bi-clock-history me-1"></i>巡检记录</h6>
   </div>
   <div class="table-responsive">
-    <table class="table table-sm align-middle mb-0">
-      <thead class="table-light"><tr>
+    <table class="stx-table stx-table--compact align-middle mb-0">
+      <thead class=""><tr>
         <th style="width:60px">#</th><th>结论</th><th>链路</th><th>正常 / 警告 / 异常</th>
         <th>摘要</th><th>触发方式</th><th>时间</th><th class="text-end">操作</th>
       </tr></thead>
@@ -50,26 +50,26 @@
 </div>
 
 <!-- 巡检详情弹窗 -->
-<div class="modal fade" id="diModal" tabindex="-1">
-  <div class="modal-dialog modal-lg modal-dialog-scrollable">
-    <div class="modal-content">
-      <div class="modal-header py-2">
-        <h6 class="modal-title">巡检详情 <span id="diHead" class="text-muted small"></span></h6>
+<dialog class="stx-modal stx-modal--lg" id="diModal">
+  
+    
+      <div class="stx-modal-head">
+        <h6 class="stx-modal-title">巡检详情 <span id="diHead" class="text-muted small"></span></h6>
         <div class="ms-auto d-flex gap-2">
-          <a class="btn btn-sm btn-outline-secondary" id="diExpCsv" href="#">导出 CSV</a>
-          <a class="btn btn-sm btn-outline-secondary" id="diExpXlsx" href="#">导出 Excel</a>
-          <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+          <a class="stx-btn stx-btn--sm stx-btn--outline" id="diExpCsv" href="#">导出 CSV</a>
+          <a class="stx-btn stx-btn--sm stx-btn--outline" id="diExpXlsx" href="#">导出 Excel</a>
+          <button type="button" class="stx-modal-x" data-close aria-label="关闭"><i class="bi bi-x-lg"></i></button>
         </div>
       </div>
-      <div class="modal-body">
+      <div class="stx-modal-body">
         <div id="diSummary" class="small mb-2"></div>
         <div id="diDetail"></div>
         <h6 class="small text-muted mt-3 mb-1">DNS 服务巡检</h6>
         <div id="diDns"></div>
       </div>
-    </div>
-  </div>
-</div>
+    
+  
+</dialog>
 {% endblock %}
 
 {% block scripts %}
@@ -84,13 +84,13 @@
     var m = { ok: ["badge-ok", "正常"], warn: ["badge-warn", "警告"],
               fail: ["badge-fail", "异常"] };
     var x = m[o] || ["bg-secondary", o || "-"];
-    return '<span class="badge ' + x[0] + '">' + x[1] + '</span>';
+    return '<span class="stx-badge ' + x[0] + '">' + x[1] + '</span>';
   }
   function stBadge(s) {
     var m = { ok: ["badge-ok", "正常"], warn: ["badge-warn", "警告"],
               fail: ["badge-fail", "异常"] };
     var x = m[s] || ["bg-secondary", s || "-"];
-    return '<span class="badge ' + x[0] + '">' + x[1] + '</span>';
+    return '<span class="stx-badge ' + x[0] + '">' + x[1] + '</span>';
   }
 
   function loadCfg() {
@@ -149,8 +149,8 @@
           '<td class="small">' + esc(r.triggered_by || "-") + '</td>' +
           '<td class="small text-muted">' + esc((r.created_at || "").slice(0, 19).replace("T", " ")) + '</td>' +
           '<td class="text-end btn-row">' +
-            '<button class="btn btn-sm btn-outline-secondary" data-show="' + r.id + '">详情</button>' +
-            '<button class="btn btn-sm btn-outline-danger" data-del="' + r.id + '">删除</button>' +
+            '<button class="stx-btn stx-btn--sm stx-btn--outline" data-show="' + r.id + '">详情</button>' +
+            '<button class="stx-btn stx-btn--sm stx-btn--danger-outline" data-del="' + r.id + '">删除</button>' +
           '</td></tr>';
       }).join("");
     });
@@ -199,8 +199,8 @@
       el("diDns").innerHTML =
         '<div class="small mb-1">服务状态：' + stBadge(dns.ok ? "ok" : "fail") +
         (recs.length ? '' : ' <span class="text-muted">（无 A 记录或未部署 DNS）</span>') + '</div>' +
-        (recs.length ? '<table class="table table-sm table-bordered small mb-0">' +
-          '<thead class="table-light"><tr><th>域名</th><th>配置 IP</th><th>实际解析</th><th>一致</th></tr></thead><tbody>' +
+        (recs.length ? '<table class="stx-table stx-table--compact small mb-0">' +
+          '<thead class=""><tr><th>域名</th><th>配置 IP</th><th>实际解析</th><th>一致</th></tr></thead><tbody>' +
           recs.map(function (x) {
             return '<tr><td>' + esc(x.domain) + '</td><td>' + esc(x.ip || "-") + '</td>' +
               '<td>' + esc(x.resolved || "解析失败") + '</td>' +
@@ -210,7 +210,7 @@
           ? '<div class="text-danger small mt-1">' + dns.errors.map(esc).join("<br>") + '</div>' : "");
       el("diExpCsv").href = "/api/dr-inspections/" + rid + "/export?format=csv";
       el("diExpXlsx").href = "/api/dr-inspections/" + rid + "/export?format=xlsx";
-      modalInst = modalInst || new bootstrap.Modal(el("diModal"));
+      modalInst = modalInst || STX.modal(el("diModal"));
       modalInst.show();
     }).catch(function (e) {
       BKP.toast("加载详情失败: " + e.message, "danger");

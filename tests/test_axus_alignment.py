@@ -180,7 +180,12 @@ def test_frontend_controls_and_cache_stamp():
     assert 'id="t_interval_minutes"' in t and 'min="1"' in t
     f = io.open(os.path.join(ROOT, "templates/file_backup.html"), encoding="utf-8").read()
     assert 'id="f_dedup_scope"' in f and 'id="f_mirror_full_tree"' in f
-    assert 'win_protect.js?v=' in f
+    # 2026-12-04：文件实时同步 / Windows 客户端防护已独立成「实时备份」二级菜单，
+    # 控件契约随之迁到各自页面（仍在，只是换了落点）
+    wp = io.open(os.path.join(ROOT, "templates/win_protect.html"), encoding="utf-8").read()
+    assert 'win_protect.js?v=' in wp and 'id="wpRuleTable"' in wp
+    fs = io.open(os.path.join(ROOT, "templates/file_sync.html"), encoding="utf-8").read()
+    assert 'id="fsTaskTable"' in fs
     b = io.open(os.path.join(ROOT, "templates/base.html"), encoding="utf-8").read()
     # 只要求「升过戳」，不写死某个版本：后续每次改 JS 升戳不应打破回归
     m = re.search(r"app\.js\?v=(\d+)", b)

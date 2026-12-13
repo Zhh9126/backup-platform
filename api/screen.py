@@ -127,13 +127,20 @@ def screen_board():
         except Exception:
             running_jobs = []
 
-    # ---- 最近失败明细（按时间倒序，最多 20 条） ----
+    # ---- 当前仍未解决的失败作业（按时间倒序，最多 20 条） ----
+    # 口径（2026-12-01 现场反馈）：**只展示「该任务最近一次执行仍失败」的作业**。
+    # 任务下次跑成功了，旧失败就必须从大屏消失——用 NOT EXISTS 排掉「之后还有
+    # 一次执行」的记录，等价于"每个任务只看最后一次执行，且那次失败"。
     failed_jobs = []
     try:
         rows = db.query(
-            "SELECT id, task_id, started_at, finished_at, size_bytes, message, "
-            "db_type, quarantined FROM backup_records "
-            "WHERE status='failed' ORDER BY started_at DESC LIMIT 30")
+            "SELECT r.id, r.task_id, r.started_at, r.finished_at, r.size_bytes, "
+            "r.message, r.db_type, r.quarantined FROM backup_records r "
+            "WHERE r.status='failed' AND NOT EXISTS ("
+            "  SELECT 1 FROM backup_records s WHERE s.task_id = r.task_id AND ("
+            "    s.started_at > r.started_at OR "
+            "    (s.started_at = r.started_at AND s.id > r.id))"
+            ") ORDER BY r.started_at DESC LIMIT 30")
         for r in rows:
             tid = _safe_int(r.get("task_id"))
             task = task_by_id.get(tid) or {}

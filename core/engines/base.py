@@ -1168,11 +1168,13 @@ class BackupEngine:
         size = os.path.getsize(out_path)
         checksum = db.sha256_file(out_path)
         hk = (ssh_host or {}).get("host_key", "remote")
+        # 通道名如实：任务选了「连接方式 = Agent」时不能说「通过 SSH」
+        _ch = "Agent 通道" if (ssh_host or {}).get("transport") == "agent" else "SSH 通道"
         return BackupResult(
             success=True, status=BackupStatus.SUCCESS,
             backup_path=out_path, size_bytes=size, duration_sec=0.0,
             checksum=checksum,
-            message=f"通过 SSH 在数据库服务器({hk})执行 {label} 成功 | {db.human_size(size)}",
+            message=f"通过 {_ch} 在数据库服务器({hk})执行 {label} 成功 | {db.human_size(size)}",
         )
 
     def _backup_logical_remote_file(self, ssh_host: dict, backup_type: BackupType,
@@ -1275,12 +1277,13 @@ class BackupEngine:
         note = ("（" + "，".join(notes) + "）") if notes else ""
         hk = (ssh_host or {}).get("host_key", "remote")
         label = dumpall_label if fmt == "dumpall" and dumpall_label else single_label
+        _ch = "Agent 通道" if (ssh_host or {}).get("transport") == "agent" else "SSH 通道"
         _res = BackupResult(
             success=True, status=BackupStatus.SUCCESS,
             backup_path=out_path, size_bytes=size, duration_sec=0.0,
             checksum=res_d.get("sha256") or "",
             compress_algo=calgo,
-            message=(f"通过 SSH 在数据库服务器({hk})执行 {label} 成功 | "
+            message=(f"通过 {_ch} 在数据库服务器({hk})执行 {label} 成功 | "
                      f"{db.human_size(size)}{note}{par_note}"),
         )
         if _tee is not None:

@@ -1,0 +1,91 @@
+/* ============================================================================
+ * stx · Table (components/table.css)
+ * ----------------------------------------------------------------------------
+ * 用法：
+ *   <div class="stx-table-wrap">
+ *     <table class="stx-table">
+ *       <thead><tr><th>#</th><th>名称</th><th class="stx-td-num">行数</th><th></th></tr></thead>
+ *       <tbody><tr><td>1</td><td>…</td><td class="stx-td-num">5</td>
+ *         <td class="stx-td-actions">…</td></tr></tbody>
+ *     </table>
+ *   </div>
+ *
+ * 修饰：--compact（紧凑行高） --striped --sticky（表头吸顶，需容器限高）
+ * 单元格：.stx-td-num（等宽数字右对齐） .stx-td-actions（操作列右对齐） .stx-td-muted
+ * ========================================================================== */
+
+.stx-table-wrap {
+  width: 100%;
+  overflow: auto;
+  border: 1px solid var(--stx-border);
+  border-radius: var(--stx-radius-lg);
+  background: var(--stx-bg);
+  -webkit-overflow-scrolling: touch;
+}
+
+.stx-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: var(--stx-fs-sm);
+  color: var(--stx-fg-muted);
+}
+
+.stx-table thead th {
+  position: relative;
+  padding: 10px 13px;
+  text-align: left;
+  font-size: var(--stx-fs-xs);
+  font-weight: 600;
+  letter-spacing: .2px;
+  color: var(--stx-fg-subtle);
+  background: var(--stx-bg-subtle);
+  border-bottom: 1px solid var(--stx-border);
+  white-space: nowrap;
+}
+
+.stx-table tbody td {
+  padding: 10px 13px;
+  border-bottom: 1px solid var(--stx-border);
+  vertical-align: middle;
+  line-height: 1.5;
+}
+.stx-table tbody tr:last-child td { border-bottom: 0; }
+.stx-table tbody tr { transition: background var(--stx-transition); }
+.stx-table tbody tr:hover td { background: var(--stx-bg-subtle); }
+
+/* 行内主标识（名称/任务名）用近黑加粗，与次要列拉开层级 */
+.stx-table td.stx-td-strong { color: var(--stx-fg); font-weight: 500; }
+.stx-table td.stx-td-muted { color: var(--stx-fg-subtle); }
+.stx-table td.stx-td-num {
+  text-align: right;
+  font-family: var(--stx-font-mono);
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+.stx-table td.stx-td-actions { text-align: right; white-space: nowrap; }
+.stx-table td.stx-td-actions > * + * { margin-left: 4px; }
+
+.stx-table--compact tbody td,
+.stx-table--compact thead th { padding: 6px 10px; }
+
+.stx-table--striped tbody tr:nth-child(even) td { background: color-mix(in srgb, var(--stx-bg-subtle) 55%, transparent); }
+
+/* 吸顶表头：容器需设 max-height（否则不生效），配合 .stx-table-wrap 滚动 */
+.stx-table--sticky thead th { position: sticky; top: 0; z-index: 2; }
+
+/* 选中行：左缘强调（与全站表格风格一致） */
+.stx-table tbody tr.is-selected td { background: var(--stx-primary-subtle); }
+.stx-table tbody tr.is-selected td:first-child { box-shadow: inset 3px 0 0 var(--stx-primary); }
+
+/* 行级语义态（替代 Bootstrap 的 table-danger / table-warning / table-light）：
+ * 只染底色，正文与边框保持中性，避免整行彩字在数据密集表里噪。 */
+.stx-table tbody tr.is-danger td { background: var(--stx-danger-subtle); }
+.stx-table tbody tr.is-warning td { background: var(--stx-warning-subtle); }
+.stx-table tbody tr.is-muted td { background: var(--stx-bg-subtle); color: var(--stx-fg-subtle); }
+
+/* 行内小操作按钮组 */
+.stx-row-actions { display: inline-flex; align-items: center; gap: 4px; justify-content: flex-end; }
+
+/* 分页条容器（配合 static/js/pager.js 挂载） */
+.stx-pager-host { display: flex; justify-content: flex-end; padding: 10px 13px; border-top: 1px solid var(--stx-border); }

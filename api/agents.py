@@ -197,36 +197,66 @@ def agent_platform_url():
 
 @api_bp.route("/agents/manifest", methods=["GET"])
 def agent_manifest():
-    """Agent 自更新清单（令牌鉴权）：Agent 端据此判断是否需要更新。"""
+    """Agent 自更新清单（令牌鉴权）：Agent 端据此判断是否需要更新。
+
+    **缺二进制包时返回 200 + ``available=false``**：Agent 端据此跳过本轮
+    更新并只在本地记一条日志——不再每小时抛一次 500 堆栈把平台日志刷爆。
+    """
     token = _agent_token_from_request()
     rec = _find_agent_by_token(token)
     if not rec:
         return jsonify({"error": "Agent 令牌无效或已注销"}), 401
     from core.agent_distribution import agent_manifest as _manifest
-    data = _manifest()
+    try:
+        data = _manifest(request.args.get("arch") or "",
+                         request.args.get("os") or "")
+    except ValueError as exc:
+        return jsonify({"available": False, "mode": "elf",
+                        "error": str(exc)[:300],
+                        "platform_version": _platform_version()})
     data["agent_id"] = rec["id"]
     data["hostname"] = rec["hostname"]
     return jsonify(data)
 
 
+def _platform_version():
+    try:
+        import config as _cfg
+        return getattr(_cfg, "PLATFORM_VERSION", "")
+    except Exception:  # noqa: BLE001
+        return ""
+
+
 @api_bp.route("/agents/download", methods=["GET"])
 def agent_download():
-    """下载统一发布物（Python 源码包，令牌鉴权）：Agent 自更新用。"""
+    """下载 Agent 二进制（令牌鉴权）：Agent 自更新用。"""
     token = _agent_token_from_request()
     rec = _find_agent_by_token(token)
     if not rec:
         return jsonify({"error": "Agent 令牌无效或已注销"}), 401
-    from core.agent_distribution import source_bundle
+    from core.agent_distribution import artifact
+    os_name = (request.args.get("os") or "linux").strip().lower()
     try:
-        bundle = source_bundle()
+        path, metadata = artifact(request.args.get("arch") or "x86_64", os_name)
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 404
-    path, metadata = bundle["path"], bundle["metadata"]
-    response = send_file(path, as_attachment=True,
-                         download_name="aidbm-agent-src.tar.gz",
-                         mimetype="application/octet-stream", conditional=True)
+    fmt = metadata.get("format", "")
+    if os_name == "windows":
+        name = ("aidbm-agent-windows-%s.zip" % metadata.get("arch", "x86_64")
+                if "bundle" in fmt else "aidbm-agent.exe")
+        mimetype = "application/zip" if "bundle" in fmt else "application/octet-stream"
+    else:
+        name = "aidbm-agent"
+        mimetype = "application/octet-stream"
+    response = send_file(path, as_attachment=True, download_name=name,
+                         mimetype=mimetype, conditional=True)
+    # 压缩后浏览器/PS 仍能读到这几个头（Installer 用来校验完整性）
     response.headers["X-Artifact-SHA256"] = metadata["sha256"]
     response.headers["X-Artifact-Version"] = metadata.get("version", "")
+    response.headers["X-Artifact-Mode"] = metadata.get("format", "") or (
+        "EXE-onefile" if os_name == "windows" else "ELF-onefile")
+    response.headers["Access-Control-Expose-Headers"] = (
+        "X-Artifact-SHA256, X-Artifact-Version, X-Artifact-Mode")
     return response
 
 
@@ -241,48 +271,46 @@ def agent_packages():
 
     没跑过 scripts/build_agent.py 也能一键安装（源码包始终可用）。
     """
-    from core.agent_distribution import artifact, source_bundle, agent_source_dir
+    from core.agent_distribution import (availability as _availability,
+                                         windows_artifact_meta)
+    snapshot = _availability()
     packages = []
-    unified = None
-    try:
-        agent_source_dir()
-        bundle = source_bundle()
-        unified = dict(bundle["metadata"], mode="python", arch="any",
-                       unified=True,
-                       note="统一发布物：一个包通吃所有架构与系统，能力随平台升级自动更新")
-        packages.append(unified)
-    except ValueError:
-        unified = None
-    for arch in ("x86_64", "aarch64", "loongarch64", "mips64", "sw_64"):
-        try:
-            _, metadata = artifact(arch)
-            metadata = dict(metadata, mode="elf", unified=False,
-                            note="兜底包（目标机无 python3 时使用；能力为构建时快照）")
-            packages.append(metadata)
-        except ValueError:
-            continue
+    for metadata in snapshot["packages"]:
+        packages.append(dict(metadata, mode="elf", unified=True,
+                             note="Agent 二进制（Linux ELF 单文件，目标机零依赖、零源码落盘）"))
+    # Windows 包：便携包 zip（平台机自构建）或 exe 单文件（Windows 构建机），存在即列出
+    _wpath, _wmeta = windows_artifact_meta()
+    if _wmeta:
+        _wmode = "bundle" if "bundle" in (_wmeta.get("format") or "") else "exe"
+        packages.append(dict(_wmeta, mode=_wmode, unified=True,
+                             note="Agent 二进制（Windows 便携包：embeddable Python + 编译字节码，"
+                                  "目标机零 Python 安装、零源码落盘）"
+                                  if _wmode == "bundle" else
+                                  "Agent 二进制（Windows EXE 单文件，目标机零 Python、零源码落盘）"))
     return jsonify({"packages": packages,
-                    "unified": bool(unified),
-                    "default_mode": "python" if unified else (
-                        packages[0]["mode"] if packages else ""),
-                    "note": ("统一发布物：源码包一个包通吃所有架构与系统；"
-                             "ELF 仅在目标机无 python3 时兜底。")})
+                    "available": snapshot["available"],
+                    "unified": True,
+                    "default_mode": "elf" if packages else "",
+                    "reason": snapshot.get("reason", ""),
+                    "note": ("Agent 只以二进制下发：官方镜像内置 linux-x86_64 包；"
+                             "其它架构请在同架构 Linux 构建机运行 scripts/build_agent.py。")})
 
 
 @api_bp.get("/agents/package")
 @permission_required("agent.use")
 def agent_package_download():
-    """下载 Agent 发布包：arch=<CPU 架构> 取 ELF；arch=source 取 Python 源码包。"""
-    from core.agent_distribution import artifact, source_bundle
+    """下载 Agent 二进制发布包（arch=<CPU 架构>）。
+
+    源码包（arch=source）已按 2026-12-01 口径停用：Agent 只以二进制下发。
+    """
+    from core.agent_distribution import artifact
     arch = (request.args.get("arch") or "x86_64").strip().lower()
+    if arch in ("source", "python", "any"):
+        return jsonify({"error": "源码下发已停用：Agent 只以二进制（ELF）发布，"
+                                 "请用 arch=x86_64 下载对应架构的二进制"}), 404
     try:
-        if arch in ("source", "any", "python"):
-            bundle = source_bundle()
-            path, metadata = bundle["path"], bundle["metadata"]
-            name = "aidbm-agent-src.tar.gz"
-        else:
-            path, metadata = artifact(arch)
-            name = "aidbm-agent"
+        path, metadata = artifact(arch)
+        name = "aidbm-agent"
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 404
     response = send_file(path, as_attachment=True, download_name=name,
@@ -300,9 +328,8 @@ def install_cmd(aid):
     统一发布物口径：一次安装、全部能力、不按架构/类型分流。脚本自带
     SHA256 校验、systemd 单元与令牌写入；升级时重复执行即可刷新到最新。
     """
-    from core.agent_distribution import (artifact, source_bundle, unit_text,
-                                         LAUNCHER, BINARY, UNIT, ENVIRONMENT,
-                                         AGENT_SOURCE_FILES, STATE_FILE)
+    from core.agent_distribution import (artifact, unit_text,
+                                         BINARY, UNIT, ENVIRONMENT)
     rec = agent_hosts.get_by_id(aid)
     if not rec:
         return jsonify({"error": "注册记录不存在"}), 404
@@ -318,76 +345,87 @@ def install_cmd(aid):
         # Windows 目标机：systemd 不可用，改用计划任务托管（能力等价）。
         # 返回可直接整段粘贴到管理员 PowerShell 的脚本，参数已预置。
         if (request.args.get("os") or "").lower() == "windows":
-            from core.agent_distribution import agent_source_dir
-            ps1_path = agent_source_dir() / "install_agent_windows.ps1"
-            if not ps1_path.is_file():
-                return jsonify({"error": "Windows 安装脚本缺失（请升级平台版本后重试）"}), 500
+            from core.agent_distribution import windows_artifact_meta, windows_installer
+            # 二进制口径：Windows 也要 aidbm-agent.exe，不再下发 Python 源码
+            # （源码形态要求目标机装 Python，与"客户端零安装/零源码"冲突）。
+            wpath, wmeta = windows_artifact_meta()
+            if wpath is None:
+                return jsonify({
+                    "error": "平台未内置 Windows 版 Agent 发布包（dist/agents/windows-<arch>/）。"
+                             "在平台机执行 `python scripts/build_agent_windows.py` 即可构建便携包"
+                             "（embeddable Python + 编译字节码，目标机零安装零源码；首次需联网取 "
+                             "embeddable Python，之后离线可重建），构建后重启平台；"
+                             "期间该主机可先用 SSH 通道备份（无需 Agent）"
+                }), 400
+            ps1_path = windows_installer()
+            if ps1_path is None:
+                return jsonify({"error": "Windows 安装脚本缺失（dist/agents/installers/"
+                                         "install_agent_windows.ps1），请升级平台版本后重试"}), 404
             body = ps1_path.read_text(encoding="utf-8")
             header = ("$env:AIDBM_PLATFORM_URL = '%s'\n"
                       "$env:AIDBM_TOKEN = '%s'\n"
                       "$env:AIDBM_AGENT_PORT = '%d'\n"
+                      "$env:AIDBM_ALLOW_DIRS = ''\n"
                       % (platform_url, token, port))
             return jsonify({
                 "script": header + body,
                 "mode": "windows",
                 "language": "powershell",
-                "package": {"os": "windows", "arch": "any", "mode": "python"},
+                "package": {"os": "windows", "arch": wmeta.get("arch", ""),
+                            "version": wmeta.get("version", ""),
+                            "sha256": wmeta.get("sha256", ""), "mode": "binary"},
+                "download_url": "/api/v1/agents/download?os=windows",
                 "instructions": ("以【管理员】身份打开 PowerShell，整段粘贴执行。"
-                                 "脚本会下载发布物、注册开机自启计划任务、放行端口并探活；"
-                                 "重复执行即为升级。Windows 上文件实时同步自动降级为"
-                                 "指纹轮询；块级 CDP/BMR/应用快照仅 Linux 支持（会如实自报）。"),
+                                 "脚本自动获取 Agent 发布物（便携包：embeddable Python + 编译字节码，"
+                                 "或 exe 单文件——目标机均零 Python 安装、零源码）、校验 SHA256、"
+                                 "注册开机自启计划任务、放行端口并探活；重复执行即为升级。"
+                                 "Windows 上文件实时同步自动降级为指纹轮询；"
+                                 "块级 CDP/BMR/应用快照仅 Linux 支持（会如实自报）。"),
             })
-        if mode == "elf":
-            _, metadata = artifact(request.args.get("arch", "x86_64"))
-            script = (
-                "set -eu\numask 077\n"
-                "test \"$(sha256sum /tmp/aidbm-agent | cut -d' ' -f1)\" = '" + metadata["sha256"] + "'\n"
-                "install -d -m 750 /opt/aidbm-agent\n"
-                "install -d -m 700 /etc/aidbm-agent\n"
-                "install -m 700 /tmp/aidbm-agent " + BINARY + ".new\n"
-                "printf '%s\\n' 'AIDBM_AGENT_TOKEN=" + token + "' > " + ENVIRONMENT + "\n"
-                "cat > " + UNIT + " <<'UNIT_EOF'\n" + unit_text(port, "elf") + "UNIT_EOF\n"
-                "chmod 600 " + ENVIRONMENT + " " + UNIT + "\n"
-                "mv -f " + BINARY + ".new " + BINARY + "\n"
-                "systemctl daemon-reload\nsystemctl enable aidbm-agent\n"
-                "systemctl restart aidbm-agent\nsystemctl is-active aidbm-agent\n"
-                "rm -f /opt/aidbm-agent/backup_agent.py /opt/aidbm-agent/agent_loader.py "
-                "/opt/aidbm-agent/agent_payload.enc /tmp/aidbm-agent\n")
-            return jsonify({"script": script, "package": metadata, "mode": "elf",
-                            "package_url": "/api/agents/package?arch=" + metadata["arch"],
-                            "instructions": "先下载单文件包并复制到目标机 /tmp/aidbm-agent，再执行脚本。"})
-        # 默认：统一发布物（源码包）
-        bundle = source_bundle()
-        metadata = bundle["metadata"]
-        extract = "\n".join(
-            "tar -xzf /tmp/aidbm-agent-src.tar.gz -C /opt/aidbm-agent " + name
-            for name in AGENT_SOURCE_FILES)
+        if mode in ("source", "python"):
+            return jsonify({"error": "源码安装已停用：Agent 只以二进制（ELF）下发，"
+                                     "请使用默认安装方式"}), 400
+        _, metadata = artifact(request.args.get("arch", "x86_64"))
         script = (
             "set -eu\numask 077\n"
-            "test \"$(sha256sum /tmp/aidbm-agent-src.tar.gz | cut -d' ' -f1)\" = '"
-            + metadata["sha256"] + "'\n"
+            "test \"$(sha256sum /tmp/aidbm-agent | cut -d' ' -f1)\" = '" + metadata["sha256"] + "'\n"
             "install -d -m 750 /opt/aidbm-agent\n"
             "install -d -m 700 /etc/aidbm-agent\n"
-            + extract + "\n"
-            "chmod 600 /opt/aidbm-agent/" + " /opt/aidbm-agent/".join(AGENT_SOURCE_FILES) + "\n"
-            "cat > " + BINARY + " <<'LAUNCHER_EOF'\n" + LAUNCHER + "LAUNCHER_EOF\n"
-            "chmod 700 " + BINARY + "\n"
+            "install -m 700 /tmp/aidbm-agent " + BINARY + ".new\n"
             "printf '%s\\n' 'AIDBM_AGENT_TOKEN=" + token + "' 'AIDBM_PLATFORM_URL="
             + platform_url + "' 'AIDBM_AGENT_SELFUPDATE=1' > " + ENVIRONMENT + "\n"
-            "printf '%s\\n' '{\"sha256\": \"" + metadata["sha256"] + "\", \"version\": \""
-            + metadata.get("version", "") + "\"}' > " + STATE_FILE + "\n"
-            "chmod 600 " + ENVIRONMENT + " " + STATE_FILE + "\n"
-            "cat > " + UNIT + " <<'UNIT_EOF'\n" + unit_text(port, "python") + "UNIT_EOF\n"
-            "chmod 600 " + UNIT + "\n"
+            "cat > " + UNIT + " <<'UNIT_EOF'\n" + unit_text(port, "elf") + "UNIT_EOF\n"
+            "chmod 600 " + ENVIRONMENT + " " + UNIT + "\n"
+            "mv -f " + BINARY + ".new " + BINARY + "\n"
             "systemctl daemon-reload\nsystemctl enable aidbm-agent\n"
-            "systemctl restart aidbm-agent\nsystemctl is-active aidbm-agent\n")
-        return jsonify({"script": script, "package": metadata, "mode": "python",
-                        "package_url": "/api/agents/package?arch=source",
-                        "instructions": "先下载统一发布物（源码包）并复制到目标机 "
-                                       "/tmp/aidbm-agent-src.tar.gz，再以 root 执行脚本；"
-                                       "重复执行即为升级（能力随平台更新自动到位）。"})
+            "systemctl restart aidbm-agent\nsystemctl is-active aidbm-agent\n"
+            "rm -f /opt/aidbm-agent/backup_agent.py /opt/aidbm-agent/agent_loader.py "
+            "/opt/aidbm-agent/agent_payload.enc /tmp/aidbm-agent\n")
+        return jsonify({"script": script, "package": metadata, "mode": "elf",
+                        "package_url": "/api/agents/package?arch=" + metadata["arch"],
+                        "instructions": "先下载二进制包并复制到目标机 /tmp/aidbm-agent，再执行脚本；"
+                                        "重复执行即升级（Agent 也会按清单自动跟随平台版本）。"})
     except ValueError as exc:
         return jsonify({"error": str(exc)}), 400
+
+
+def _ssh_connect_hint(host, exc):
+    """SSH 连接失败的中文可执行提示（区分超时/拒绝/认证失败，Windows/Linux 各有口径）。"""
+    text = str(exc)
+    low = text.lower()
+    target = "%s:%s" % (host.get("hostname"), host.get("port") or 22)
+    if "timed out" in low or "timeout" in low or "errno 110" in low:
+        return ("平台无法连通目标机 SSH（%s）：连接超时。请依次确认：1) 目标机在线且与本平台"
+                "网络互通（可在目标机上 ping 平台地址验证回向路由）；2) Windows 主机已启用 "
+                "OpenSSH Server 且防火墙放行 22 端口——Windows 网络若被识别为『公用』默认挡"
+                "入站，需改为『专用』或添加放行规则；3) 纳管主机地址/端口填写正确" % target)
+    if "refused" in low or "errno 111" in low:
+        return ("目标机 %s 拒绝连接：SSH 服务未运行。Windows 请安装并启动 OpenSSH Server"
+                "（Add-WindowsCapability -Online -Name OpenSSH.Server~~~~0.0.1.0 后 "
+                "Start-Service sshd）；Linux 请启动 sshd" % target)
+    if "authentication" in low or "password" in low:
+        return "SSH 认证失败（%s）：请核对纳管主机的用户名/密码/密钥" % target
+    return "SSH 连接失败（%s）：%s" % (target, text[:200])
 
 
 @api_bp.post("/agents/remote-install")
@@ -405,8 +443,11 @@ def remote_install():
         platform_url = _platform_url_for_agent(request, data.get("platform_url") or "")
         if not 1 <= port <= 65535 or phase not in ("precheck", "stage", "install"):
             raise ValueError("部署端口或阶段非法")
-        if prefer not in ("auto", "python", "elf"):
-            raise ValueError("发布物形态仅支持 auto / python / elf")
+        if prefer not in ("auto", "elf"):
+            # 产品口径：Agent 只以二进制（ELF 单文件）下发，目标机零源码落盘
+            return jsonify({"ok": False,
+                            "error": "Agent 只以二进制（ELF 单文件）下发：prefer 仅支持 "
+                                     "auto / elf；源码形态已停用"}), 400
     except (ValueError, TypeError):
         return jsonify({"ok": False, "error": "host_id、端口或部署阶段非法"}), 400
     host = ssh_hosts.get_host(host_id, include_secret=True)
@@ -422,7 +463,11 @@ def remote_install():
                        allow_agent=False, look_for_keys=False)
         key = ssh_hosts.load_pkey(host.get("private_key") or "") if host.get("private_key") else None
         options.update({"pkey": key} if key is not None else {"password": host.get("password") or ""})
-        client.connect(**options)
+        try:
+            client.connect(**options)
+        except Exception as exc:  # noqa: BLE001
+            # 连接阶段失败（超时/拒绝/认证）：给可执行提示，而不是裸 Errno
+            raise ValueError(_ssh_connect_hint(host, exc)) from None
         result = agent_distribution.deploy(client, host["hostname"], port, phase,
                                            platform_url=platform_url, prefer=prefer)
         db = agent_distribution.db
@@ -430,8 +475,19 @@ def remote_install():
                    f"Agent {host['hostname']} 阶段 {phase}，成功={result['ok']}")
         return jsonify(result)
     except Exception as exc:
-        return jsonify({"ok": False, "error": str(exc)[:300],
-                        "hint": "请检查部署包、SSH、systemd 和目标版本兼容性"}), 502
+        message = str(exc)[:400]
+        # 错误原文已带处置建议（含"请…"）时不再追加通用提示：
+        # 现场反馈「同一条提示显示两次」，页面只应看到一条可执行结论。
+        payload = {"ok": False, "error": message}
+        if "请" not in message:
+            os_type = str(host.get("os_type") or "").lower()
+            if os_type == "windows" or "Windows" in message:
+                payload["hint"] = ("Windows 目标机排障：查看 C:\\ProgramData\\aidbm-agent\\"
+                                   "agent.out.log 与计划任务 'AIDBM Agent'；常见原因：SSH 账号"
+                                   "非管理员、杀毒软件拦截、8466 端口被占用")
+            else:
+                payload["hint"] = "请检查部署包、SSH 连通性、systemd 与目标机架构/glibc 兼容性"
+        return jsonify(payload), 502
     finally:
         if client:
             client.close()

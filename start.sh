@@ -9,6 +9,9 @@ export PATH="/opt/database/bin:$PATH"
 # 平台机缺包管理源（CentOS7 EOL）时随仓库 tools/ 目录交付
 export PATH="$PWD/tools:$PATH"
 export LD_LIBRARY_PATH="$PWD/tools:$PWD/lib:${LD_LIBRARY_PATH:-}"
+# 内置工具执行位兜底：经 git/镜像/拷盘分发时 +x 可能丢失（tools/redis-cli
+# 曾丢位，导致插件市场把平台自带的 redis-cli 误报成"待安装"）。幂等补回。
+chmod +x "$PWD/tools/redis-cli" "$PWD"/tools/mongodb/bin/* 2>/dev/null || true
 # 规避 CodeBuddy/工作台环境的 safe-delete 拦截钩子（PYTHONPATH sitecustomize）：
 # 该钩子会在平台清理过期备份等删除操作时因状态文件损坏抛 SystemExit(1) 杀死服务；
 # 非该环境下此变量无任何副作用。

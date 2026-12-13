@@ -3,41 +3,41 @@
 <div class="page-card mb-3">
   <div class="d-flex align-items-center mb-2">
     <h5 class="mb-0"><i class="bi bi-hdd-stack me-2"></i>存储介质总览</h5>
-    <span class="badge bg-secondary ms-2" id="smGenAt">—</span>
+    <span class="stx-badge stx-badge--outline ms-2" id="smGenAt">—</span>
     <div class="ms-auto d-flex gap-2">
-      <button class="btn btn-sm btn-outline-secondary" id="smRefresh"><i class="bi bi-arrow-clockwise me-1"></i>刷新</button>
-      <a class="btn btn-sm btn-outline-primary" href="/storage">存储池配置</a>
+      <button class="stx-btn stx-btn--sm stx-btn--outline" id="smRefresh"><i class="bi bi-arrow-clockwise me-1"></i>刷新</button>
+      <a class="stx-btn stx-btn--sm stx-btn--outline" href="/storage">存储池配置</a>
     </div>
   </div>
   <div class="row g-3">
-    <div class="col"><div class="card p-3"><div class="text-muted small">介质总数</div><div class="fs-4" id="smTotal">—</div></div></div>
-    <div class="col"><div class="card p-3"><div class="text-muted small">健康</div><div class="fs-4 text-success" id="smOk">—</div></div></div>
-    <div class="col"><div class="card p-3"><div class="text-muted small">异常</div><div class="fs-4 text-danger" id="smErr">—</div></div></div>
-    <div class="col"><div class="card p-3"><div class="text-muted small">未测试</div><div class="fs-4 text-warning" id="smUntested">—</div></div></div>
-    <div class="col"><div class="card p-3"><div class="text-muted small">已采集用量</div><div class="fs-4" id="smUsed">—</div></div></div>
+    <div class="col"><div class="stx-card p-3"><div class="text-muted small">介质总数</div><div class="fs-4" id="smTotal">—</div></div></div>
+    <div class="col"><div class="stx-card p-3"><div class="text-muted small">健康</div><div class="fs-4 text-success" id="smOk">—</div></div></div>
+    <div class="col"><div class="stx-card p-3"><div class="text-muted small">异常</div><div class="fs-4 text-danger" id="smErr">—</div></div></div>
+    <div class="col"><div class="stx-card p-3"><div class="text-muted small">未测试</div><div class="fs-4 text-warning" id="smUntested">—</div></div></div>
+    <div class="col"><div class="stx-card p-3"><div class="text-muted small">已采集用量</div><div class="fs-4" id="smUsed">—</div></div></div>
   </div>
 </div>
 
 <div class="page-card">
   <div class="d-flex flex-wrap gap-2 align-items-center mb-2">
-    <select class="form-select form-select-sm" id="smCategory" style="max-width:160px">
+    <select class="stx-select stx-select--sm" id="smCategory" style="max-width:160px">
       <option value="">全部分类</option>
       <option value="存储池">存储池</option>
       <option value="磁带库">磁带库</option>
     </select>
-    <select class="form-select form-select-sm" id="smStatus" style="max-width:160px">
+    <select class="stx-select stx-select--sm" id="smStatus" style="max-width:160px">
       <option value="">全部状态</option>
       <option value="ok">健康</option>
       <option value="error">异常</option>
       <option value="untested">未测试</option>
       <option value="disabled">已禁用</option>
     </select>
-    <input class="form-control form-control-sm" id="smSearch" placeholder="搜索名称 / 类型 / 地址" style="max-width:280px">
+    <input class="stx-input stx-input--sm" id="smSearch" placeholder="搜索名称 / 类型 / 地址" style="max-width:280px">
     <span class="text-muted small ms-auto" id="smCount">—</span>
   </div>
   <div class="table-responsive">
-    <table class="table table-sm align-middle mb-0">
-      <thead class="table-light"><tr>
+    <table class="stx-table stx-table--compact align-middle mb-0">
+      <thead class=""><tr>
         <th>介质</th><th>分类</th><th>地址 / 桶</th><th>状态</th>
         <th style="min-width:180px">用量</th><th>最近备份</th><th class="text-end">操作</th>
       </tr></thead>
@@ -64,7 +64,7 @@
   }
   function pill(st, text) {
     var m = { ok: "badge-ok", error: "badge-fail", untested: "badge-warn", disabled: "bg-secondary" };
-    return '<span class="badge ' + (m[st] || "bg-secondary") + '">' + BKP.esc(text || st) + '</span>';
+    return '<span class="stx-badge ' + (m[st] ||"bg-secondary") + '">' + BKP.esc(text || st) + '</span>';
   }
   function usageCell(r) {
     if (r.used_bytes === null || r.used_bytes === undefined) {
@@ -111,13 +111,13 @@
     tb.innerHTML = list.map(function (r) {
       var addr = r.endpoint || "-";
       if (r.bucket) addr += (addr === "-" ? "" : " · ") + "桶:" + r.bucket;
-      var ops = '<a class="btn btn-sm btn-outline-secondary me-1" href="' + r.detail_url + '">配置</a>';
+      var ops = '<a class="stx-btn stx-btn--sm stx-btn--outline me-1" href="' + r.detail_url + '">配置</a>';
       if (r.probe) {
-        ops += '<button class="btn btn-sm btn-outline-primary" data-probe="' + r.target_id + '">探测</button>';
+        ops += '<button class="stx-btn stx-btn--sm stx-btn--outline" data-probe="' + r.target_id + '">探测</button>';
       }
       return '<tr>' +
         '<td><strong>' + BKP.esc(r.name) + '</strong>' +
-          (r.is_default ? ' <span class="badge bg-primary">默认</span>' : "") +
+          (r.is_default ? ' <span class="stx-badge stx-badge--outline">默认</span>' : "") +
           '<div class="text-muted small">Tier ' + (r.tier || "-") + '</div></td>' +
         '<td class="small">' + BKP.esc(r.category) + '<div class="text-muted">' + BKP.esc(r.type_label) + '</div></td>' +
         '<td class="small text-break">' + BKP.esc(addr) + '</td>' +

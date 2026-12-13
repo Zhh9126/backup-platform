@@ -29,9 +29,9 @@
     const el = $("rwNotice");
     if (!el) return;
     el.textContent = msg;
-    el.className = "alert py-2 small " + (ok ? "alert-success" : "alert-danger");
+    el.className = "stx-alert py-2 small " + (ok ? "stx-alert--success" : "stx-alert--danger");
     clearTimeout(notice._t);
-    notice._t = setTimeout(() => { el.className = "alert d-none py-2 small"; }, 6000);
+    notice._t = setTimeout(() => { el.className = "stx-alert d-none py-2 small"; }, 6000);
   }
 
   async function api(method, path, body) {
@@ -89,10 +89,10 @@
     const box = document.getElementById("rwScopeGates");
     if (box) {
       box.innerHTML = on.map((k) =>
-        '<span class="badge bg-success-subtle text-success-emphasis me-1">' +
+        '<span class="stx-badge stx-badge--success text-success-emphasis me-1">' +
         esc(names[k]) + "</span>").join("") +
         off.map((k) =>
-          '<span class="badge bg-secondary-subtle text-secondary-emphasis me-1">' +
+          '<span class="stx-badge bg-secondary-subtle text-secondary-emphasis me-1">' +
           esc(names[k]) + "（关）</span>").join("");
     }
   }
@@ -100,15 +100,12 @@
   function renderConfig(s) {
     $("rwConfig").innerHTML = Object.keys(CFG_LABELS).map((k) => `
       <div class="col-md-6">
-        <div class="form-check form-switch small">
-          <input class="form-check-input rw-cfg" type="checkbox" id="cfg_${k}" data-key="${k}"
-                 ${s.config[k] ? "checked" : ""}>
-          <label class="form-check-label" for="cfg_${k}">${esc(CFG_LABELS[k])}</label>
-        </div>
+        <label class="stx-check small" for="cfg_${k}"><input class="stx-switch rw-cfg" type="checkbox" id="cfg_${k}" data-key="${k}"
+                 ${s.config[k] ? "checked" : ""}>${esc(CFG_LABELS[k])}</label>
       </div>`).join("");
     const fs = s.fs_capability || {};
     $("rwFs").innerHTML = `
-      <div class="mb-2"><span class="badge ${fs.available ? "bg-success" : "bg-secondary"}">
+      <div class="mb-2"><span class="stx-badge ${fs.available ?"bg-success" : "bg-secondary"}">
         ${fs.available ? "能力可用" : "不可用"}</span>
         <span class="ms-2">${fs.enabled ? "已启用" : "未启用"}</span></div>
       <div class="text-muted">${esc(fs.reason || "-")}</div>
@@ -130,12 +127,12 @@
         <td>${r.id}</td>
         <td class="small">任务 ${esc(r.task_id)}</td>
         <td>${esc(r.db_type || "-")}</td>
-        <td><span class="badge bg-danger">${esc(r.security_level || "-")}</span></td>
-        <td>${r.quarantined ? '<span class="badge bg-warning">已隔离</span>' : "-"}</td>
+        <td><span class="stx-badge stx-badge--outline">${esc(r.security_level || "-")}</span></td>
+        <td>${r.quarantined ? '<span class="stx-badge stx-badge--outline">已隔离</span>' : "-"}</td>
         <td>${r.locked ? "是" : "否"}</td>
         <td>
-          <button class="btn btn-sm btn-outline-secondary" onclick="rwRescan(${r.id})">重扫</button>
-          ${r.quarantined ? `<button class="btn btn-sm btn-outline-warning" onclick="rwRelease(${r.id})">解除隔离</button>` : ""}
+          <button class="stx-btn stx-btn--sm stx-btn--outline" onclick="rwRescan(${r.id})">重扫</button>
+          ${r.quarantined ? `<button class="stx-btn stx-btn--sm stx-btn--outline" onclick="rwRelease(${r.id})">解除隔离</button>` : ""}
         </td>
       </tr>`).join("");
   }
@@ -150,7 +147,7 @@
     $("rwEvents").innerHTML = rows.map((e) => `
       <tr>
         <td class="small text-nowrap">${esc((e.at || "").slice(5, 19).replace("T", " "))}</td>
-        <td class="small"><span class="badge ${e.level === "critical" ? "bg-danger" : "bg-secondary"}">${esc(EVENT_NAMES[e.event] || e.event)}</span></td>
+        <td class="small"><span class="stx-badge ${e.level ==="critical" ? "bg-danger" : "bg-secondary"}">${esc(EVENT_NAMES[e.event] || e.event)}</span></td>
         <td class="small text-muted">${esc((e.detail || "").slice(0, 90))}</td>
       </tr>`).join("");
   }

@@ -37,5 +37,7 @@
   "verify_after_install": [
     "qemu-img --version"
   ],
-  "fallback_note": "未安装时虚拟机备份仅支持文件级（rsync/tar），无磁盘块级导出"
+  "fallback_note": "未安装时虚拟机备份仅支持文件级（rsync/tar），无磁盘块级导出",
+  "server_provided": true,
+  "server_provided_note": "随 qemu-img 包提供，用于虚拟机镜像转换与校验；平台只调用，不安装。缺失时 yum install -y qemu-img。"
 }

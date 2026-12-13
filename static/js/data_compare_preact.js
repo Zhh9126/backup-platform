@@ -24,7 +24,7 @@ class ModalBoundary extends Component {
   }
   render(props, state) {
     if (state.err) {
-      return html`<div class="alert alert-danger mb-0">
+      return html`<div class="stx-alert stx-alert--danger mb-0">
         报告弹窗渲染失败：${String((state.err && state.err.message) || state.err)}
       </div>`;
     }
@@ -67,12 +67,12 @@ const StatusBadge = ({ s }) =>
   html`<span dangerouslySetInnerHTML=${{ __html: statusBadge(s || "running") }} />`;
 
 const LastStatus = ({ s }) => !s
-  ? html`<span class="badge bg-secondary">未运行</span>`
+  ? html`<span class="stx-badge stx-badge--outline">未运行</span>`
   : html`<${StatusBadge} s=${s} />`;
 
 const EnableBadge = ({ on }) => on
-  ? html`<span class="badge badge-ok">启用</span>`
-  : html`<span class="badge bg-secondary">停用</span>`;
+  ? html`<span class="stx-badge stx-badge--success stx-badge--dot">启用</span>`
+  : html`<span class="stx-badge stx-badge--outline">停用</span>`;
 
 const endpointLabel = (t, side) =>
   dbTypeZh(t[side + "_db_type"]) + " " + (t[side + "_host"] || "-") + ":" +
@@ -83,10 +83,10 @@ const rowStr = (row) => !row ? "（无此行）" : "[" + row.join(", ") + "]";
 // 先让 Bootstrap 完成 hide 动画再卸载组件，避免过渡中断
 const hideThen = (ref, then) => {
   const el = ref && ref.current;
-  const inst = el && window.bootstrap ? bootstrap.Modal.getInstance(el) : null;
+  const inst = el && window.STX ? STX.modal(el) : null;
   if (inst) {
-    el.addEventListener("hidden.bs.modal", () => then(), { once: true });
-    inst.hide();
+    el.addEventListener("stx:closed", () => then(), { once: true });
+    inst.close();
   } else {
     then();
   }
@@ -133,15 +133,15 @@ const PagerBar = ({ pg, onGo }) => html`
   <div class="d-flex align-items-center justify-content-between flex-wrap gap-2 px-3 py-2 border-top">
     <span class="text-muted small">共 ${pg.total} 条 · 第 ${pg.page}/${pg.pages} 页 · 每页 ${pg.pageSize} 条</span>
     ${pg.pages > 1 && html`
-      <div class="btn-group btn-group-sm" role="group">
-        <button type="button" class="btn btn-outline-secondary" disabled=${pg.page <= 1}
+      <div class="stx-btn-group" role="group">
+        <button type="button" class="stx-btn stx-btn--outline" disabled=${pg.page <= 1}
                 onClick=${() => onGo(pg.page - 1)}>‹ 上一页</button>
         ${pageNums(pg.page, pg.pages).map((n, i) => n === "…"
-          ? html`<span key=${"e" + i} class="btn btn-outline-secondary border-0 disabled">…</span>`
+          ? html`<span key=${"e" + i} class="stx-btn stx-btn--outline border-0 disabled">…</span>`
           : html`<button type="button" key=${"p" + n}
-                   class="btn ${n === pg.page ? "btn-primary" : "btn-outline-secondary"}"
+                   class="stx-btn ${n === pg.page ?"" : "stx-btn--outline"}"
                    onClick=${() => onGo(n)}>${n}</button>`)}
-        <button type="button" class="btn btn-outline-secondary" disabled=${pg.page >= pg.pages}
+        <button type="button" class="stx-btn stx-btn--outline" disabled=${pg.page >= pg.pages}
                 onClick=${() => onGo(pg.page + 1)}>下一页 ›</button>
       </div>`}
   </div>`;
@@ -149,10 +149,9 @@ const PagerBar = ({ pg, onGo }) => html`
 // ---------- KPI 卡片 ----------
 const StatCard = ({ icon, color, num, label }) => html`
   <div class="col-md-3">
-    <div class="card-stat">
-      <div class=${"stat-icon " + color}><i class=${"bi bi-" + icon}></i></div>
-      <div class="stat-num">${num}</div>
-      <div class="stat-label">${label}</div>
+    <div class="stx-stat">
+      <div class="stx-stat-label"><i class=${"bi bi-" + icon + " stat-icon " + (color || "")}></i>${label}</div>
+      <div class="stx-stat-value">${num}</div>
     </div>
   </div>`;
 
@@ -172,8 +171,8 @@ function TaskTable({ tasks, onRun, onEdit, onDelete }) {
             <td class="small">${endpointLabel(t, "target")}</td>
             <td class="small">
               ${tables}
-              ${t.enable_checksum && html`<div><span class="badge bg-info bg-opacity-10 text-info">含校验和</span></div>`}
-              ${t.compare_level && html`<div><span class="badge bg-secondary bg-opacity-10 text-secondary">校验级别: ${LV_NAMES[t.compare_level] || t.compare_level}</span></div>`}
+              ${t.enable_checksum && html`<div><span class="stx-badge stx-badge--outline bg-opacity-10 text-info">含校验和</span></div>`}
+              ${t.compare_level && html`<div><span class="stx-badge stx-badge--outline bg-opacity-10 text-secondary">校验级别: ${LV_NAMES[t.compare_level] || t.compare_level}</span></div>`}
             </td>
             <td class="small">${scheduleLabel(t)}</td>
             <td><${EnableBadge} on=${!!t.enabled} /></td>
@@ -183,14 +182,14 @@ function TaskTable({ tasks, onRun, onEdit, onDelete }) {
                 : html`<span class="text-muted">—</span>`}
             </td>
             <td class="text-end">
-              <button class="btn btn-sm btn-outline-primary me-1" disabled=${running}
+              <button class="stx-btn stx-btn--sm stx-btn--outline me-1" disabled=${running}
                       onClick=${() => onRun(t.id)} title="立即对比">
                 <i class="bi bi-play-fill"></i> 对比
               </button>
-              <button class="btn btn-sm btn-outline-secondary me-1" onClick=${() => onEdit(t.id)} title="编辑">
+              <button class="stx-btn stx-btn--sm stx-btn--outline me-1" onClick=${() => onEdit(t.id)} title="编辑">
                 <i class="bi bi-pencil"></i>
               </button>
-              <button class="btn btn-sm btn-outline-danger" onClick=${() => onDelete(t.id)} title="删除">
+              <button class="stx-btn stx-btn--sm stx-btn--danger-outline" onClick=${() => onDelete(t.id)} title="删除">
                 <i class="bi bi-trash"></i>
               </button>
             </td>
@@ -220,7 +219,7 @@ function ReportTable({ reports, onShow, loadingId }) {
             <td>${fmtDuration(r.duration_sec)}</td>
             <td>${r.created_at ? fmtTime(r.created_at) : "-"}</td>
             <td class="text-end">
-              <button class="btn btn-sm btn-outline-primary" disabled=${loadingId === r.id}
+              <button class="stx-btn stx-btn--sm stx-btn--outline" disabled=${loadingId === r.id}
                       onClick=${() => onShow(r.id)}>
                 <i class="bi bi-eye"></i> ${loadingId === r.id ? "加载中…" : "明细"}
               </button>
@@ -235,7 +234,7 @@ function TaskModal({ state, onSave, onClose }) {
   const [f, setF] = useState(state.values);
   const ref = useRef(null);
   useEffect(() => {
-    if (ref.current) new bootstrap.Modal(ref.current).show();
+    if (ref.current) STX.modal(ref.current).show();
   }, []);
   const set = (k) => (e) => setF({ ...f, [k]: e.target.type === "checkbox" ? e.target.checked : e.target.value });
   const sides = ["source", "target"];
@@ -250,40 +249,37 @@ function TaskModal({ state, onSave, onClose }) {
     hideThen(ref, () => onSave(payload));
   };
   return html`
-    <div class="modal fade" id="dcTaskModal" tabindex="-1" ref=${ref}>
-      <div class="modal-dialog modal-xl">
-        <div class="modal-content">
-          <div class="modal-header">
-            <h5 class="modal-title">${state.id ? "编辑对比任务" : "新建对比任务"}</h5>
-            <button type="button" class="btn-close" data-bs-dismiss="modal" onClick=${() => hideThen(ref, onClose)}></button>
+    <dialog class="stx-modal stx-modal--xl" id="dcTaskModal" ref=${ref}>
+      
+        
+          <div class="stx-modal-head">
+            <h5 class="stx-modal-title">${state.id ? "编辑对比任务" : "新建对比任务"}</h5>
+            <button type="button" class="stx-modal-x" data-close onClick=${() => hideThen(ref, onClose)} aria-label="关闭"><i class="bi bi-x-lg"></i></button>
           </div>
-          <div class="modal-body">
+          <div class="stx-modal-body">
             <div class="row g-3">
               <div class="col-md-4">
-                <label class="form-label">任务名称 *</label>
-                <input class="form-control" value=${f.name} onInput=${set("name")} placeholder="例如：恢复库 vs 生产库（每日）" />
+                <label class="stx-label">任务名称 *</label>
+                <input class="stx-input" value=${f.name} onInput=${set("name")} placeholder="例如：恢复库 vs 生产库（每日）" />
               </div>
               <div class="col-md-4">
-                <label class="form-label">表清单（逗号分隔，留空=两端共有表）</label>
-                <input class="form-control" value=${f.tables} onInput=${set("tables")} placeholder="t1,t2,t3" />
+                <label class="stx-label">表清单（逗号分隔，留空=两端共有表）</label>
+                <input class="stx-input" value=${f.tables} onInput=${set("tables")} placeholder="t1,t2,t3" />
               </div>
               <div class="col-md-2">
-                <label class="form-label">校验级别</label>
-                <select class="form-select" value=${f.compare_level || "standard"} onChange=${set("compare_level")}>
+                <label class="stx-label">校验级别</label>
+                <select class="stx-select" value=${f.compare_level || "standard"} onChange=${set("compare_level")}>
                   <option value="quick">快检（行数+结构）</option>
                   <option value="standard">标准（行数+结构+校验和+随机抽样）</option>
                   <option value="deep">深度（行数+结构+主键全量归并）</option>
                 </select>
               </div>
               <div class="col-md-2">
-                <label class="form-label">抽样行数</label>
-                <input class="form-control" type="number" min="0" value=${f.sample_rows} onInput=${set("sample_rows")} />
+                <label class="stx-label">抽样行数</label>
+                <input class="stx-input" type="number" min="0" value=${f.sample_rows} onInput=${set("sample_rows")} />
               </div>
               <div class="col-md-2 d-flex align-items-end pb-1">
-                <div class="form-check form-switch">
-                  <input class="form-check-input" type="checkbox" id="dc_ck" checked=${f.enable_checksum} onClick=${set("enable_checksum")} />
-                  <label class="form-check-label" for="dc_ck">全表校验和</label>
-                </div>
+                <label class="stx-check" for="dc_ck"><input class="stx-switch" type="checkbox" id="dc_ck" checked=${f.enable_checksum} onClick=${set("enable_checksum")} />全表校验和</label>
               </div>
             </div>
             ${sides.map((side) => html`
@@ -294,8 +290,8 @@ function TaskModal({ state, onSave, onClose }) {
                 </div>
                 <div class="col-md-6"></div>
                 <div class="col-md-3">
-                  <label class="form-label">类型 *</label>
-                  <select class="form-select" value=${f[side + "_db_type"]} onChange=${set(side + "_db_type")}>
+                  <label class="stx-label">类型 *</label>
+                  <select class="stx-select" value=${f[side + "_db_type"]} onChange=${set(side + "_db_type")}>
                     <optgroup label="MySQL 协议族">
                       <option value="mysql">MySQL</option>
                       <option value="mariadb">MariaDB</option>
@@ -320,34 +316,34 @@ function TaskModal({ state, onSave, onClose }) {
                   </select>
                 </div>
                 <div class="col-md-3">
-                  <label class="form-label">主机 *</label>
-                  <input class="form-control" value=${f[side + "_host"]} onInput=${set(side + "_host")} />
+                  <label class="stx-label">主机 *</label>
+                  <input class="stx-input" value=${f[side + "_host"]} onInput=${set(side + "_host")} />
                 </div>
                 <div class="col-md-2">
-                  <label class="form-label">端口</label>
-                  <input class="form-control" type="number" value=${f[side + "_port"]} onInput=${set(side + "_port")} />
+                  <label class="stx-label">端口</label>
+                  <input class="stx-input" type="number" value=${f[side + "_port"]} onInput=${set(side + "_port")} />
                 </div>
                 <div class="col-md-2">
-                  <label class="form-label">用户名</label>
-                  <input class="form-control" value=${f[side + "_username"]} onInput=${set(side + "_username")} />
+                  <label class="stx-label">用户名</label>
+                  <input class="stx-input" value=${f[side + "_username"]} onInput=${set(side + "_username")} />
                 </div>
                 <div class="col-md-2">
-                  <label class="form-label">密码</label>
-                  <input class="form-control" type="password" value=${f[side + "_password"]} onInput=${set(side + "_password")} placeholder="留空不修改" />
+                  <label class="stx-label">密码</label>
+                  <input class="stx-input" type="password" value=${f[side + "_password"]} onInput=${set(side + "_password")} placeholder="留空不修改" />
                 </div>
                 <div class="col-md-3">
-                  <label class="form-label">数据库 / 服务名</label>
-                  <input class="form-control" value=${f[side + "_database"]} onInput=${set(side + "_database")} />
+                  <label class="stx-label">数据库 / 服务名</label>
+                  <input class="stx-input" value=${f[side + "_database"]} onInput=${set(side + "_database")} />
                 </div>
                 <div class="col-md-3">
-                  <label class="form-label">Schema（PG/Oracle）</label>
-                  <input class="form-control" value=${f[side + "_schema"]} onInput=${set(side + "_schema")} />
+                  <label class="stx-label">Schema（PG/Oracle）</label>
+                  <input class="stx-input" value=${f[side + "_schema"]} onInput=${set(side + "_schema")} />
                 </div>
               </div>`)}
             <div class="row g-3 mt-1">
               <div class="col-md-4">
-                <label class="form-label">调度类型</label>
-                <select class="form-select" value=${f.schedule_type} onChange=${set("schedule_type")}>
+                <label class="stx-label">调度类型</label>
+                <select class="stx-select" value=${f.schedule_type} onChange=${set("schedule_type")}>
                   <option value="manual">手动</option>
                   <option value="cron">Cron 表达式</option>
                   <option value="interval">固定间隔(分钟)</option>
@@ -355,35 +351,32 @@ function TaskModal({ state, onSave, onClose }) {
               </div>
               ${f.schedule_type === "cron" && html`
                 <div class="col-md-4">
-                  <label class="form-label">Cron 表达式</label>
-                  <input class="form-control" value=${f.cron_expr} onInput=${set("cron_expr")} placeholder="0 3 * * 1" />
+                  <label class="stx-label">Cron 表达式</label>
+                  <input class="stx-input" value=${f.cron_expr} onInput=${set("cron_expr")} placeholder="0 3 * * 1" />
                 </div>`}
               ${f.schedule_type === "interval" && html`
                 <div class="col-md-4">
-                  <label class="form-label">间隔分钟数</label>
-                  <input class="form-control" type="number" min="5" value=${f.interval_minutes} onInput=${set("interval_minutes")} />
+                  <label class="stx-label">间隔分钟数</label>
+                  <input class="stx-input" type="number" min="5" value=${f.interval_minutes} onInput=${set("interval_minutes")} />
                 </div>`}
               <div class="col-md-4 d-flex align-items-end pb-1">
-                <div class="form-check form-switch">
-                  <input class="form-check-input" type="checkbox" id="dc_en" checked=${f.enabled} onClick=${set("enabled")} />
-                  <label class="form-check-label" for="dc_en">启用任务</label>
-                </div>
+                <label class="stx-check" for="dc_en"><input class="stx-switch" type="checkbox" id="dc_en" checked=${f.enabled} onClick=${set("enabled")} />启用任务</label>
               </div>
             </div>
           </div>
-          <div class="modal-footer">
-            <button class="btn btn-secondary" data-bs-dismiss="modal" onClick=${() => hideThen(ref, onClose)}>取消</button>
-            <button class="btn btn-primary" onClick=${submit}>保存</button>
-          </div>
-        </div>
-      </div>
-    </div>`;
+          <footer class="stx-modal-foot">
+            <button class="stx-btn stx-btn--outline" data-close onClick=${() => hideThen(ref, onClose)}>取消</button>
+            <button class="stx-btn" onClick=${submit}>保存</button>
+          </footer>
+        
+      
+    </dialog>`;
 }
 
 // ---------- 差异类型徽标 ----------
 const OP_ZH = {
   missing_in_target: ["目标缺行", "bg-danger"],
-  extra_in_target: ["目标多行", "bg-warning text-dark"],
+  extra_in_target: ["目标多行", "stx-badge--warning"],
   changed: ["数据不同", "bg-primary"],
 };
 const DiffBadge = ({ op }) => {
@@ -394,25 +387,24 @@ const DiffBadge = ({ op }) => {
 // ---------- 修复二次确认模态框 ----------
 function RepairModal({ reportId, groups, busy, result, onConfirm, onClose }) {
   const ref = useRef(null);
-  useEffect(() => { if (ref.current) new bootstrap.Modal(ref.current).show(); }, []);
+  useEffect(() => { if (ref.current) STX.modal(ref.current).show(); }, []);
   const stmts = (preview) => (preview || []).flatMap((g) => g.statements || []);
   const list = result ? (result.data && result.data.results || []) : stmts(groups);
   const total = result ? (result.data && result.data.executed || 0) + (result.data && result.data.failed || 0) : list.length;
   return html`
-    <div class="modal fade" id="dcRepairModal" tabindex="-1" ref=${ref}
-         style=${result ? "" : "z-index:1075"}>
-      <div class="modal-dialog modal-lg">
-        <div class="modal-content">
-          <div class="modal-header">
-            <h5 class="modal-title">
+    <dialog class="stx-modal stx-modal--lg" id="dcRepairModal" ref=${ref} style=${result ? "" : "z-index:1075"}>
+      
+        
+          <div class="stx-modal-head">
+            <h5 class="stx-modal-title">
               <i class="bi bi-wrench-adjustable me-1"></i>
               ${result ? "修复执行结果" : "修复确认（第二步）"}
             </h5>
-            <button type="button" class="btn-close" data-bs-dismiss="modal" onClick=${onClose}></button>
+            <button type="button" class="stx-modal-x" data-close onClick=${onClose} aria-label="关闭"><i class="bi bi-x-lg"></i></button>
           </div>
-          <div class="modal-body">
+          <div class="stx-modal-body">
             ${!result && html`
-              <div class="alert alert-warning py-2 small mb-2">
+              <div class="stx-alert stx-alert--warning py-2 small mb-2">
                 <i class="bi bi-exclamation-triangle me-1"></i>
                 即将在<b>目标库（恢复端）</b>执行 <b>${total}</b> 条修复 SQL，源端（生产端）只读不受影响。
                 请逐条核对后再确认。
@@ -422,7 +414,7 @@ function RepairModal({ reportId, groups, busy, result, onConfirm, onClose }) {
                 ${result.message || (result.success ? "修复完成" : "修复存在失败项")}
               </div>`}
             <div class="table-responsive" style="max-height:50vh; overflow:auto">
-              <table class="table table-sm table-bordered align-middle mb-0">
+              <table class="stx-table stx-table--compact align-middle mb-0">
                 <thead><tr>
                   ${result && html`<th>结果</th>`}
                   <th>表</th><th>主键</th><th>类型</th><th>修复 SQL</th>
@@ -431,8 +423,8 @@ function RepairModal({ reportId, groups, busy, result, onConfirm, onClose }) {
                   ${list.map((s, i) => html`
                     <tr key=${i}>
                       ${result && html`<td>${s.ok
-                        ? html`<span class="badge badge-ok">成功</span>`
-                        : html`<span class="badge bg-danger">失败</span><div class="small text-danger">${s.error || ""}</div>`}</td>`}
+                        ? html`<span class="stx-badge stx-badge--success stx-badge--dot">成功</span>`
+                        : html`<span class="stx-badge stx-badge--outline">失败</span><div class="small text-danger">${s.error || ""}</div>`}</td>`}
                       <td class="small">${s.table}</td>
                       <td>${s.pk}</td>
                       <td><${DiffBadge} op=${s.op} /></td>
@@ -442,18 +434,18 @@ function RepairModal({ reportId, groups, busy, result, onConfirm, onClose }) {
               </table>
             </div>
           </div>
-          <div class="modal-footer">
+          <footer class="stx-modal-foot">
             ${!result && html`
-              <button class="btn btn-secondary" data-bs-dismiss="modal" onClick=${onClose}>取消</button>
-              <button class="btn btn-danger" disabled=${busy || !total} onClick=${onConfirm}>
+              <button class="stx-btn stx-btn--outline" data-close onClick=${onClose}>取消</button>
+              <button class="stx-btn stx-btn--danger-outline" disabled=${busy || !total} onClick=${onConfirm}>
                 <i class="bi bi-check2-circle me-1"></i>确认执行（${total} 条）
               </button>`}
             ${result && html`
-              <button class="btn btn-primary" data-bs-dismiss="modal" onClick=${onClose}>关闭</button>`}
-          </div>
-        </div>
-      </div>
-    </div>`;
+              <button class="stx-btn" data-close onClick=${onClose}>关闭</button>`}
+          </footer>
+        
+      
+    </dialog>`;
 }
 
 // ---------- 报告明细模态框 ----------
@@ -472,46 +464,18 @@ function ReportModal({ report, onClose, onRepaired }) {
       toast("报告弹窗节点未就绪，请重试", "danger");
       return;
     }
-    let inst = null;
-    try {
-      inst = bootstrap.Modal.getOrCreateInstance(el);
-      // 防御：Bootstrap 实例可能残留「已显示」标记而 DOM 实际是关闭的
-      //（上次 hide 动画被打断时会发生）。此时 show() 会被直接 return，
-      // 用户表现就是「点了没反应」——先复位实例状态。
-      if (inst._isShown && !el.classList.contains("show")) {
-        inst._isShown = false;
-        inst._isTransitioning = false;
-      }
-      inst.show();
-    } catch (e) {
-      // 兜底：Bootstrap 实例不可用时手动显示，保证「点明细一定有反应」
-      try {
-        el.style.display = "block";
-        el.classList.add("show");
-        el.removeAttribute("aria-hidden");
-        document.body.classList.add("modal-open");
-        if (!document.querySelector('.modal-backdrop[data-dc-fallback="1"]')) {
-          const bd = document.createElement("div");
-          bd.className = "modal-backdrop fade show";
-          bd.setAttribute("data-dc-fallback", "1");
-          document.body.appendChild(bd);
-        }
-      } catch (e2) { /* 兜底本身失败则仅提示 */ }
-      toast("报告弹窗降级显示：" + ((e && e.message) || e), "warning");
+    // 原生 <dialog> 由 STX.modal 统一管理：无实例残留状态，无需手动遮罩
+    const inst = STX.modal(el);
+    if (!inst) {
+      toast("报告弹窗节点未就绪，请重试", "danger");
+      return;
     }
-    const onHidden = () => {
-      // 兜底模式下必须手动清理遮罩，否则残留 backdrop 会拦截整页点击
-      const bd = document.querySelector('.modal-backdrop[data-dc-fallback="1"]');
-      if (bd && bd.parentNode) bd.parentNode.removeChild(bd);
-      document.body.classList.remove("modal-open");
-      if (onClose) onClose();
-    };
-    el.addEventListener("hidden.bs.modal", onHidden);
+    inst.show();
+    const onClosed = () => { if (onClose) onClose(); };
+    el.addEventListener("stx:closed", onClosed);
     return () => {
-      el.removeEventListener("hidden.bs.modal", onHidden);
-      try { if (inst) inst.hide(); } catch (e) { /* 实例已销毁 */ }
-      const bd = document.querySelector('.modal-backdrop[data-dc-fallback="1"]');
-      if (bd && bd.parentNode) bd.parentNode.removeChild(bd);
+      el.removeEventListener("stx:closed", onClosed);
+      try { inst.close(); } catch (e) { /* 节点已卸载 */ }
     };
   }, []);
   if (!report) return null;
@@ -578,24 +542,24 @@ function ReportModal({ report, onClose, onRepaired }) {
   };
 
   return html`
-    <div class="modal fade" id="dcReportModal" tabindex="-1" ref=${ref}>
-      <div class="modal-dialog modal-xl">
-        <div class="modal-content">
-          <div class="modal-header">
-            <h5 class="modal-title">对比报告明细</h5>
+    <dialog class="stx-modal stx-modal--xl" id="dcReportModal" ref=${ref}>
+      
+        
+          <div class="stx-modal-head">
+            <h5 class="stx-modal-title">对比报告明细</h5>
             <div class="ms-auto d-flex gap-1">
-              <a class="btn btn-sm btn-outline-success" title="导出 Excel（概要/表级/差异三工作表）"
+              <a class="stx-btn stx-btn--sm stx-btn--outline" title="导出 Excel（概要/表级/差异三工作表）"
                  href=${"/api/data-compare-reports/" + report.id + "/export?format=xlsx"}>
                 <i class="bi bi-file-earmark-excel me-1"></i>导出 Excel
               </a>
-              <a class="btn btn-sm btn-outline-secondary" title="导出 CSV（差异优先）"
+              <a class="stx-btn stx-btn--sm stx-btn--outline" title="导出 CSV（差异优先）"
                  href=${"/api/data-compare-reports/" + report.id + "/export?format=csv"}>
                 <i class="bi bi-filetype-csv me-1"></i>导出 CSV
               </a>
-              <button type="button" class="btn-close align-self-center" data-bs-dismiss="modal" onClick=${() => hideThen(ref, onClose)}></button>
+              <button type="button" class="stx-modal-x align-self-center" data-close onClick=${() => hideThen(ref, onClose)} aria-label="关闭"><i class="bi bi-x-lg"></i></button>
             </div>
           </div>
-          <div class="modal-body">
+          <div class="stx-modal-body">
             <div class="mb-2">
               <span class=${"badge " + (report.status === "success" ? "badge-ok" : "bg-danger")}>${report.status}</span>
               <span class="text-muted ms-2">${report.message || ""}</span>
@@ -611,21 +575,21 @@ function ReportModal({ report, onClose, onRepaired }) {
               <div class="d-flex justify-content-between align-items-center mb-1">
                 <div class="small text-muted">已定位 ${diffRows.length} 处差异，勾选需修复的行</div>
                 <div>
-                  <button class="btn btn-sm btn-outline-secondary me-1" onClick=${selectAll}>
+                  <button class="stx-btn stx-btn--sm stx-btn--outline me-1" onClick=${selectAll}>
                     ${diffRows.every(({ table, diff }) => sel[selKey(table, diff.pk)]) ? "全不选" : "全选"}
                   </button>
-                  <button class="btn btn-sm btn-warning" disabled=${selCount === 0 || busy} onClick=${askRepair}>
+                  <button class="stx-btn stx-btn--sm stx-btn--outline" disabled=${selCount === 0 || busy} onClick=${askRepair}>
                     <i class="bi bi-wrench-adjustable me-1"></i>修复选中差异（${selCount}）…
                   </button>
                 </div>
               </div>`}
-            <table class="table table-sm table-bordered align-middle mb-2">
+            <table class="stx-table stx-table--compact align-middle mb-2">
               <thead><tr>
                 <th>表</th><th>源行数</th><th>目标行数</th><th>行数</th><th>校验和</th><th>差异</th><th>说明</th>
               </tr></thead>
               <tbody>
                 ${tables.map((t) => html`
-                  <tr key=${t.table} class=${t.status === "mismatch" ? "table-danger" : (t.status === "failed" ? "table-warning" : "")}>
+                  <tr key=${t.table} class=${t.status === "mismatch" ? "is-danger" : (t.status === "failed" ? "is-warning" : "")}>
                     <td class="fw-bold">${t.table}</td>
                     <td>${t.source_rows === null ? "—" : t.source_rows}</td>
                     <td>${t.target_rows === null ? "—" : t.target_rows}</td>
@@ -642,7 +606,7 @@ function ReportModal({ report, onClose, onRepaired }) {
                         ${t.diffs && t.diffs.length > 0 && html`
                           <details open class="mt-1">
                             <summary class="text-primary small fw-bold">差异行明细（${t.diffs.length} 条）</summary>
-                            <table class="table table-sm table-bordered mt-1 mb-0">
+                            <table class="stx-table stx-table--compact mt-1 mb-0">
                               <thead><tr><th style="width:2em"></th><th>类型</th><th>主键</th><th>源端行</th><th>目标端行</th><th>修复 SQL</th></tr></thead>
                               <tbody>
                                 ${t.diffs.map((d) => {
@@ -678,8 +642,8 @@ function ReportModal({ report, onClose, onRepaired }) {
               <i class="bi bi-info-circle me-1"></i>修复仅作用于目标库（恢复端）；执行前会二次确认，修复后建议重新对比验证。
             </div>
           </div>
-        </div>
-      </div>
+        
+      
       ${repairPreview && !repairResult && html`
         <${RepairModal} reportId=${report.id} groups=${repairPreview} busy=${busy}
           onConfirm=${doRepair}
@@ -687,7 +651,7 @@ function ReportModal({ report, onClose, onRepaired }) {
       ${repairResult && html`
         <${RepairModal} reportId=${report.id} groups=${repairPreview} busy=${false} result=${repairResult}
           onClose=${() => { setRepairResult(null); setRepairPreview(null); }} />`}
-    </div>`;
+    </dialog>`;
 }
 
 const LV_NAMES = { quick: "快检", standard: "标准", deep: "深度" };
@@ -823,7 +787,7 @@ function App() {
           <div class="fw-bold"><i class="bi bi-list-check me-1"></i>对比任务</div>
         </div>
         <div class="table-responsive" style="flex:1">
-          <table class="table table-hover align-middle mb-0">
+          <table class="stx-table align-middle mb-0">
             <thead><tr>
               <th>任务</th><th>生产库（源）</th><th>恢复库（目标）</th><th>对比范围</th>
               <th>调度</th><th>状态</th><th>上次运行</th><th class="text-end">操作</th>
@@ -839,7 +803,7 @@ function App() {
           <div class="fw-bold"><i class="bi bi-file-earmark-diff me-1"></i>对比报告</div>
         </div>
         <div class="table-responsive" style="flex:1">
-          <table class="table table-hover align-middle mb-0">
+          <table class="stx-table align-middle mb-0">
             <thead><tr>
               <th>任务</th><th>结果</th><th>表(总/一致/差异/失败)</th><th>耗时</th><th>时间</th><th class="text-end">操作</th>
             </tr></thead>

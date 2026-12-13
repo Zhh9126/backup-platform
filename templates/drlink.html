@@ -82,12 +82,12 @@
     <h6 class="mb-0"><i class="bi bi-globe2 me-1"></i>DNS 记录管理
       <span class="text-muted small ms-2" id="dnsConfPath"></span></h6>
     <div class="d-flex gap-2 align-items-center">
-      <button class="btn btn-sm btn-primary" onclick="dnsShowAdd()"><i class="bi bi-plus-lg me-1"></i>新增记录</button>
-      <button class="btn btn-sm btn-outline-secondary" onclick="dnsLoad()"><i class="bi bi-arrow-clockwise me-1"></i>刷新</button>
+      <button class="stx-btn stx-btn--sm" onclick="dnsShowAdd()"><i class="bi bi-plus-lg me-1"></i>新增记录</button>
+      <button class="stx-btn stx-btn--sm stx-btn--outline" onclick="dnsLoad()"><i class="bi bi-arrow-clockwise me-1"></i>刷新</button>
     </div>
   </div>
   <div class="table-responsive">
-    <table class="table table-sm align-middle mb-0">
+    <table class="stx-table stx-table--compact align-middle mb-0">
       <thead><tr>
         <th>域名</th><th>指向 IP</th><th>实时解析</th><th>状态</th><th class="text-end">操作</th>
       </tr></thead>
@@ -105,10 +105,10 @@
 <div class="page-card mb-3">
   <div class="d-flex justify-content-between align-items-center flex-wrap gap-2">
     <div class="d-flex gap-2">
-      <button class="btn btn-primary btn-sm" onclick="openLinkModal()">
+      <button class="stx-btn stx-btn--sm" onclick="openLinkModal()">
         <i class="bi bi-plus-lg me-1"></i>新增容灾链路
       </button>
-      <button class="btn btn-outline-secondary btn-sm" onclick="loadLinks()">
+      <button class="stx-btn stx-btn--outline stx-btn--sm" onclick="loadLinks()">
         <i class="bi bi-arrow-clockwise me-1"></i>刷新
       </button>
     </div>
@@ -124,14 +124,14 @@
 <div class="row g-3" id="linkList"></div>
 
 <!-- 链路编辑模态框 -->
-<div class="modal fade" id="linkModal" tabindex="-1">
-  <div class="modal-dialog modal-lg modal-dialog-scrollable">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h5 class="modal-title" id="linkModalTitle">新增容灾链路</h5>
-        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+<dialog class="stx-modal stx-modal--lg" id="linkModal">
+  
+    
+      <div class="stx-modal-head">
+        <h5 class="stx-modal-title" id="linkModalTitle">新增容灾链路</h5>
+        <button type="button" class="stx-modal-x" data-close aria-label="关闭"><i class="bi bi-x-lg"></i></button>
       </div>
-      <div class="modal-body">
+      <div class="stx-modal-body">
         <input type="hidden" id="l_id">
         <input type="hidden" id="l_source_kind" value="manual">
         <input type="hidden" id="l_source_id" value="">
@@ -150,30 +150,27 @@
             主站点 / 备站点 / 路由策略将自动回填（回填后仍可在第二步手工调整）。
           </p>
           <!-- 无可用数据源引导 -->
-          <div class="alert alert-warning py-2 d-none" role="alert" id="linkNoSource" style="font-size:var(--font-size-sm)">
+          <div class="stx-alert stx-alert--warning py-2 d-none" role="alert" id="linkNoSource" style="font-size:var(--font-size-sm)">
             <i class="bi bi-exclamation-triangle"></i> 暂无可用数据源，无法创建容灾链路。
             <a href="/sync" class="alert-link ms-1">去创建数据同步任务 →</a>
             <a href="/rt-timeline" class="alert-link ms-2">去开启实时保护 →</a>
           </div>
           <div id="linkSourceList"></div>
-          <div class="form-check mt-2">
-            <input class="form-check-input" type="checkbox" id="l_manual_mode">
-            <label class="form-check-label text-muted" for="l_manual_mode" style="font-size:var(--font-size-xs)">
+          <label class="stx-check mt-2 text-muted" for="l_manual_mode" style="font-size:var(--font-size-xs)"><input  type="checkbox" id="l_manual_mode">
               手工模式（不关联数据源，全部字段手工填写；仅用于兼容存量链路）
             </label>
-          </div>
         </div>
 
         <!-- ===== 第二步：链路参数 ===== -->
         <div class="row g-3 d-none" id="linkStep2">
           <div class="col-12" id="linkSrcSummary"></div>
           <div class="col-md-6">
-            <label class="form-label">链路名称 *</label>
-            <input class="form-control" id="l_name" placeholder="如 北京-上海核心交易库容灾">
+            <label class="stx-label">链路名称 *</label>
+            <input class="stx-input" id="l_name" placeholder="如 北京-上海核心交易库容灾">
           </div>
           <div class="col-md-3">
-            <label class="form-label">状态</label>
-            <select class="form-select" id="l_status">
+            <label class="stx-label">状态</label>
+            <select class="stx-select" id="l_status">
               <option value="standby">standby 待命</option>
               <option value="active">active 主用</option>
               <option value="filling">filling 补传中</option>
@@ -181,29 +178,29 @@
             </select>
           </div>
           <div class="col-md-3">
-            <label class="form-label">启用</label>
-            <select class="form-select" id="l_enabled">
+            <label class="stx-label">启用</label>
+            <select class="stx-select" id="l_enabled">
               <option value="1">启用</option>
               <option value="0">停用</option>
             </select>
           </div>
           <div class="col-md-6">
-            <label class="form-label">主站点</label>
-            <input class="form-control" id="l_primary_site" placeholder="如 北京 IDC-A">
+            <label class="stx-label">主站点</label>
+            <input class="stx-input" id="l_primary_site" placeholder="如 北京 IDC-A">
           </div>
           <div class="col-md-6">
-            <label class="form-label">备站点</label>
-            <input class="form-control" id="l_dr_site" placeholder="如 上海 IDC-B">
+            <label class="stx-label">备站点</label>
+            <input class="stx-input" id="l_dr_site" placeholder="如 上海 IDC-B">
           </div>
           <div class="col-md-6">
-            <label class="form-label">主站点地域（容灾地图定位）</label>
-            <input class="form-control" id="l_primary_region" list="regionCityList" placeholder="成都,30.57,104.06">
-            <div class="form-text">格式：城市,纬度,经度（可从下拉选常用城市）；配置后显示在容灾总览地图上。</div>
+            <label class="stx-label">主站点地域（容灾地图定位）</label>
+            <input class="stx-input" id="l_primary_region" list="regionCityList" placeholder="成都,30.57,104.06">
+            <div class="stx-hint">格式：城市,纬度,经度（可从下拉选常用城市）；配置后显示在容灾总览地图上。</div>
           </div>
           <div class="col-md-6">
-            <label class="form-label">备站点地域（容灾地图定位）</label>
-            <input class="form-control" id="l_dr_region" list="regionCityList" placeholder="贵阳,26.65,106.63">
-            <div class="form-text">格式：城市,纬度,经度（可从下拉选常用城市）。</div>
+            <label class="stx-label">备站点地域（容灾地图定位）</label>
+            <input class="stx-input" id="l_dr_region" list="regionCityList" placeholder="贵阳,26.65,106.63">
+            <div class="stx-hint">格式：城市,纬度,经度（可从下拉选常用城市）。</div>
           </div>
           <datalist id="regionCityList">
             <option value="北京,39.90,116.40"></option>
@@ -238,142 +235,139 @@
             <option value="石家庄,38.04,114.51"></option>
           </datalist>
           <div class="col-12">
-            <label class="form-label">多专线路由策略（JSON）</label>
-            <textarea class="form-control" id="l_route_policy" rows="6" placeholder='[{"provider":"联通专线","endpoint":"10.20.0.1:3306","priority":1,"enabled":true}]'></textarea>
-            <div class="form-text">留空则使用默认双运营商专线（联通/电信）。字段：provider / endpoint / priority / enabled。</div>
+            <label class="stx-label">多专线路由策略（JSON）</label>
+            <textarea class="stx-textarea" id="l_route_policy" rows="6" placeholder='[{"provider":"联通专线","endpoint":"10.20.0.1:3306","priority":1,"enabled":true}]'></textarea>
+            <div class="stx-hint">留空则使用默认双运营商专线（联通/电信）。字段：provider / endpoint / priority / enabled。</div>
           </div>
           <div class="col-12">
-            <label class="form-label">备注</label>
-            <input class="form-control" id="l_note" placeholder="可选">
+            <label class="stx-label">备注</label>
+            <input class="stx-input" id="l_note" placeholder="可选">
           </div>
         </div>
-        <div class="alert alert-danger d-none mt-3" id="linkFormError"></div>
+        <div class="stx-alert stx-alert--danger d-none mt-3" id="linkFormError"></div>
       </div>
-      <div class="modal-footer">
-        <button class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
-        <button class="btn btn-outline-secondary d-none" id="linkPrevBtn" onclick="linkGotoStep(1)">
+      <footer class="stx-modal-foot">
+        <button class="stx-btn stx-btn--outline" data-close>取消</button>
+        <button class="stx-btn stx-btn--outline d-none" id="linkPrevBtn" onclick="linkGotoStep(1)">
           <i class="bi bi-chevron-left"></i> 上一步
         </button>
-        <button class="btn btn-primary" id="linkNextBtn" onclick="linkGotoStep(2)">
+        <button class="stx-btn" id="linkNextBtn" onclick="linkGotoStep(2)">
           下一步 <i class="bi bi-chevron-right"></i>
         </button>
-        <button class="btn btn-primary d-none" id="saveLinkBtn" onclick="saveLink()">保存</button>
-      </div>
-    </div>
-  </div>
-</div>
+        <button class="stx-btn d-none" id="saveLinkBtn" onclick="saveLink()">保存</button>
+      </footer>
+    
+  
+</dialog>
 
 <!-- P1-1：切换引擎配置弹窗（主备连接 + DNS） -->
-<div class="modal fade" id="drFailCfgModal" tabindex="-1">
-  <div class="modal-dialog modal-lg modal-dialog-centered">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h5 class="modal-title"><i class="bi bi-diagram-3"></i> 切换引擎配置（主备连接 / DNS）</h5>
-        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+<dialog class="stx-modal stx-modal--lg" id="drFailCfgModal">
+  
+    
+      <div class="stx-modal-head">
+        <h5 class="stx-modal-title"><i class="bi bi-diagram-3"></i> 切换引擎配置（主备连接 / DNS）</h5>
+        <button type="button" class="stx-modal-x" data-close aria-label="关闭"><i class="bi bi-x-lg"></i></button>
       </div>
-      <div class="modal-body">
+      <div class="stx-modal-body">
         <input type="hidden" id="dfc_link_id">
         <div class="row g-3">
           <div class="col-md-6"><h6 class="small mb-1"><i class="bi bi-hdd-network"></i> 主库（当前主）</h6>
-            <input class="form-control form-control-sm mb-2" id="dfc_p_host" placeholder="主机 IP">
+            <input class="stx-input stx-input--sm mb-2" id="dfc_p_host" placeholder="主机 IP">
             <div class="row g-2">
-              <div class="col-4"><input class="form-control form-control-sm" id="dfc_p_port" type="number" placeholder="端口" value="3306"></div>
-              <div class="col-8"><input class="form-control form-control-sm" id="dfc_p_user" placeholder="用户（如 root）"></div>
+              <div class="col-4"><input class="stx-input stx-input--sm" id="dfc_p_port" type="number" placeholder="端口" value="3306"></div>
+              <div class="col-8"><input class="stx-input stx-input--sm" id="dfc_p_user" placeholder="用户（如 root）"></div>
             </div>
-            <input class="form-control form-control-sm mt-2" id="dfc_p_password" type="password" placeholder="密码（留空保留已存）">
+            <input class="stx-input stx-input--sm mt-2" id="dfc_p_password" type="password" placeholder="密码（留空保留已存）">
           </div>
           <div class="col-md-6"><h6 class="small mb-1"><i class="bi bi-hdd-rack"></i> 备库（待提升）</h6>
-            <input class="form-control form-control-sm mb-2" id="dfc_s_host" placeholder="主机 IP">
+            <input class="stx-input stx-input--sm mb-2" id="dfc_s_host" placeholder="主机 IP">
             <div class="row g-2">
-              <div class="col-4"><input class="form-control form-control-sm" id="dfc_s_port" type="number" placeholder="端口" value="3306"></div>
-              <div class="col-8"><input class="form-control form-control-sm" id="dfc_s_user" placeholder="用户（如 root）"></div>
+              <div class="col-4"><input class="stx-input stx-input--sm" id="dfc_s_port" type="number" placeholder="端口" value="3306"></div>
+              <div class="col-8"><input class="stx-input stx-input--sm" id="dfc_s_user" placeholder="用户（如 root）"></div>
             </div>
-            <input class="form-control form-control-sm mt-2" id="dfc_s_password" type="password" placeholder="密码（留空保留已存）">
+            <input class="stx-input stx-input--sm mt-2" id="dfc_s_password" type="password" placeholder="密码（留空保留已存）">
           </div>
-          <div class="col-md-4"><label class="form-label small">复制账号（回切 rejoin 用）</label>
-            <input class="form-control form-control-sm" id="dfc_repl_user" placeholder="如 repl">
+          <div class="col-md-4"><label class="stx-label small">复制账号（回切 rejoin 用）</label>
+            <input class="stx-input stx-input--sm" id="dfc_repl_user" placeholder="如 repl">
           </div>
-          <div class="col-md-4"><label class="form-label small">业务域名（DNS 牵引）</label>
-            <input class="form-control form-control-sm" id="dfc_dns_domain" placeholder="如 dr-mysql.test">
+          <div class="col-md-4"><label class="stx-label small">业务域名（DNS 牵引）</label>
+            <input class="stx-input stx-input--sm" id="dfc_dns_domain" placeholder="如 dr-mysql.test">
           </div>
-          <div class="col-md-4"><label class="form-label small">DNS 提供方</label>
-            <select class="form-select form-select-sm" id="dfc_dns_provider">
+          <div class="col-md-4"><label class="stx-label small">DNS 提供方</label>
+            <select class="stx-select stx-select--sm" id="dfc_dns_provider">
               <option value="dnsmasq">dnsmasq</option>
               <option value="">未配置</option>
             </select>
           </div>
-          <div class="col-md-4"><label class="form-label small">RTO 目标（秒）</label>
-            <input class="form-control form-control-sm" id="dfc_slo" type="number" min="1" placeholder="如 300（留空用默认 300）">
+          <div class="col-md-4"><label class="stx-label small">RTO 目标（秒）</label>
+            <input class="stx-input stx-input--sm" id="dfc_slo" type="number" min="1" placeholder="如 300（留空用默认 300）">
           </div>
         </div>
-        <div class="form-text mt-2">
+        <div class="stx-hint mt-2">
           密码加密存储、回显只显示是否已设置。自动探测/切换/向导预检均使用此配置。
         </div>
       </div>
-      <div class="modal-footer">
-        <button class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
-        <button class="btn btn-primary" onclick="saveFailCfg()">保存配置</button>
-      </div>
-    </div>
-  </div>
-</div>
+      <footer class="stx-modal-foot">
+        <button class="stx-btn stx-btn--outline" data-close>取消</button>
+        <button class="stx-btn" onclick="saveFailCfg()">保存配置</button>
+      </footer>
+    
+  
+</dialog>
 
 <!-- P1-1：自动切换策略弹窗 -->
-<div class="modal fade" id="drAutoModal" tabindex="-1">
-  <div class="modal-dialog modal-dialog-centered">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h5 class="modal-title"><i class="bi bi-activity"></i> 自动切换策略</h5>
-        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+<dialog class="stx-modal" id="drAutoModal">
+  
+    
+      <div class="stx-modal-head">
+        <h5 class="stx-modal-title"><i class="bi bi-activity"></i> 自动切换策略</h5>
+        <button type="button" class="stx-modal-x" data-close aria-label="关闭"><i class="bi bi-x-lg"></i></button>
       </div>
-      <div class="modal-body">
+      <div class="stx-modal-body">
         <input type="hidden" id="dra_link_id">
-        <div class="alert alert-warning py-2 small d-none" id="dra_no_cfg" role="alert">
+        <div class="stx-alert stx-alert--warning py-2 small d-none" id="dra_no_cfg" role="alert">
           该链路尚未配置 failover_config（主备连接），自动策略不生效。请先完成容灾切换配置。
         </div>
-        <div class="form-check form-switch mb-3">
-          <input class="form-check-input" type="checkbox" id="dra_enabled">
-          <label class="form-check-label" for="dra_enabled">启用主库自动探测</label>
-        </div>
+        <label class="stx-check mb-3" for="dra_enabled"><input class="stx-switch" type="checkbox" id="dra_enabled">启用主库自动探测</label>
         <div class="row g-3">
           <div class="col-md-4">
-            <label class="form-label">探测间隔（秒）</label>
-            <input class="form-control" id="dra_interval" type="number" min="10" value="30">
+            <label class="stx-label">探测间隔（秒）</label>
+            <input class="stx-input" id="dra_interval" type="number" min="10" value="30">
           </div>
           <div class="col-md-4">
-            <label class="form-label">连续失败阈值</label>
-            <input class="form-control" id="dra_threshold" type="number" min="1" value="3">
+            <label class="stx-label">连续失败阈值</label>
+            <input class="stx-input" id="dra_threshold" type="number" min="1" value="3">
           </div>
           <div class="col-md-4">
-            <label class="form-label">达到阈值后</label>
-            <select class="form-select" id="dra_mode">
+            <label class="stx-label">达到阈值后</label>
+            <select class="stx-select" id="dra_mode">
               <option value="alert">告警待人工确认（推荐）</option>
               <option value="auto">自动执行容灾切换</option>
             </select>
           </div>
         </div>
-        <div class="form-text mt-2">
+        <div class="stx-hint mt-2">
           探测内容：主库连通性；恢复（成功探测）后自动重置计数。自动切换复用完整
           切换引擎（fencing→提升→DNS→验证），不跳步。切换与回切仍可随时手动执行。
         </div>
       </div>
-      <div class="modal-footer">
-        <button class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
-        <button class="btn btn-primary" id="draSaveBtn" onclick="saveDrAuto()">保存策略</button>
-      </div>
-    </div>
-  </div>
-</div>
+      <footer class="stx-modal-foot">
+        <button class="stx-btn stx-btn--outline" data-close>取消</button>
+        <button class="stx-btn" id="draSaveBtn" onclick="saveDrAuto()">保存策略</button>
+      </footer>
+    
+  
+</dialog>
 
 <!-- P1-1：切换向导弹窗（预检 → 确认 → 执行 → 报告） -->
-<div class="modal fade" id="drWizardModal" tabindex="-1">
-  <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h5 class="modal-title"><i class="bi bi-signpost-2"></i> 容灾切换向导</h5>
-        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+<dialog class="stx-modal stx-modal--lg" id="drWizardModal">
+  
+    
+      <div class="stx-modal-head">
+        <h5 class="stx-modal-title"><i class="bi bi-signpost-2"></i> 容灾切换向导</h5>
+        <button type="button" class="stx-modal-x" data-close aria-label="关闭"><i class="bi bi-x-lg"></i></button>
       </div>
-      <div class="modal-body">
+      <div class="stx-modal-body">
         <input type="hidden" id="drw_link_id">
         <div class="link-steps mb-3">
           <span class="link-step-chip active" id="drwChip1"><span class="n">1</span>预检</span>
@@ -382,42 +376,39 @@
         </div>
         <div id="drwStep1"><div class="text-muted small">正在探测主库/备库/DNS…</div></div>
         <div id="drwStep2" class="d-none">
-          <div class="alert alert-danger small" id="drwForceWarn" role="alert"></div>
+          <div class="stx-alert stx-alert--danger small" id="drwForceWarn" role="alert"></div>
           <div class="small" id="drwConfirmText"></div>
         </div>
         <div id="drwStep3" class="d-none"><div id="drwReport" class="small"></div></div>
       </div>
-      <div class="modal-footer">
-        <button class="btn btn-outline-secondary" data-bs-dismiss="modal">关闭</button>
-        <button class="btn btn-outline-primary d-none" id="drwRecheckBtn" onclick="drwPrecheck()">重新预检</button>
-        <button class="btn btn-danger d-none" id="drwGoBtn" onclick="drwExecute()">确认切换</button>
-      </div>
-    </div>
-  </div>
-</div>
+      <footer class="stx-modal-foot">
+        <button class="stx-btn stx-btn--outline" data-close>关闭</button>
+        <button class="stx-btn stx-btn--outline d-none" id="drwRecheckBtn" onclick="drwPrecheck()">重新预检</button>
+        <button class="stx-btn stx-btn--danger-outline d-none" id="drwGoBtn" onclick="drwExecute()">确认切换</button>
+      </footer>
+    
+  
+</dialog>
 
 <!-- 拓扑图与详情（主备拓扑可视化 / 健康快照 / 切换历史时间线） -->
-<div class="modal fade" id="drTopoModal" tabindex="-1">
-  <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h5 class="modal-title"><i class="bi bi-diagram-3"></i> 链路拓扑与详情 <span class="text-muted small" id="drTopoName"></span></h5>
-        <div class="ms-2 form-check form-switch">
-          <input class="form-check-input" type="checkbox" id="drTopoLive">
-          <label class="form-check-label small" for="drTopoLive">实时探测（10s）</label>
-        </div>
-        <button type="button" class="btn-close ms-auto" data-bs-dismiss="modal"></button>
+<dialog class="stx-modal stx-modal--xl" id="drTopoModal">
+  
+    
+      <div class="stx-modal-head">
+        <h5 class="stx-modal-title"><i class="bi bi-diagram-3"></i> 链路拓扑与详情 <span class="text-muted small" id="drTopoName"></span></h5>
+        <label class="stx-check ms-2 small" for="drTopoLive"><input class="stx-switch" type="checkbox" id="drTopoLive">实时探测（10s）</label>
+        <button type="button" class="stx-modal-x ms-auto" data-close aria-label="关闭"><i class="bi bi-x-lg"></i></button>
       </div>
-      <div class="modal-body" id="drTopoBody">
+      <div class="stx-modal-body" id="drTopoBody">
         <div class="text-muted small">加载中…</div>
       </div>
-      <div class="modal-footer">
+      <footer class="stx-modal-foot">
         <span class="small text-muted me-auto" id="drTopoCheckedAt"></span>
-        <button class="btn btn-outline-secondary" data-bs-dismiss="modal">关闭</button>
-      </div>
-    </div>
-  </div>
-</div>
+        <button class="stx-btn stx-btn--outline" data-close>关闭</button>
+      </footer>
+    
+  
+</dialog>
 
 <style>
   .dr-topo-svg { width: 100%; height: auto; display: block; }
@@ -445,7 +436,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="/static/js/remote_pull.js?v=2026112915"></script>
+<script src="/static/js/remote_pull.js?v=2026120461"></script>
 <script>
   /* 旧入口 /remote-pull 重定向带 ?tab=remote-pull，直接切到拉取面板 */
   (function () {

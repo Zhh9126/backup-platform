@@ -267,6 +267,15 @@ window.I18N = (function () {
     "立即备份": "Backup Now",
     "立即执行": "Run Now",
     "立即克隆": "Clone Now",
+    "克隆来源 *": "Clone source *",
+    "备份记录（历史备份产物）": "Backup record (historical artifact)",
+    "数据库任务（直连克隆当前数据）": "Database task (clone live data directly)",
+    "源数据库任务 *": "Source database task *",
+    "直连克隆：不要求先有备份，平台先抓一份当前数据快照，再拉起克隆库；过程逐步写入「日志」。": "Direct clone: no prior backup required; the platform takes a snapshot of current data first, then launches the clone DB, with every step written to the Log.",
+    "必填：纳管主机 IP / 其他机器 IP；本机填 127.0.0.1": "Required: managed host IP or another machine's IP; use 127.0.0.1 for the platform host",
+    "克隆库拉起位置。": "Where the clone database runs. ",
+    "：本机没有对应数据库实例时填 127.0.0.1 必然失败（这是最常见的克隆失败原因）。想克隆到其他机器就填那台机器 IP，并确保已纳管 SSH（零安装）；Oracle 用服务器自带的 impdp，平台侧无需客户端。": ": filling 127.0.0.1 when the platform host has no such database instance always fails (the most common clone failure). To clone to another machine, enter that machine's IP and manage its SSH (zero install); Oracle uses the server's own impdp, so no client is needed on the platform.",
+    "克隆执行日志": "Clone execution log",
     "立即分析": "Analyze Now",
     "立即巡检": "Inspect Now",
     "开始恢复": "Start Restore",
@@ -398,6 +407,7 @@ window.I18N = (function () {
     "行数": "Rows",
     "条数": "Count",
     "记录ID": "Record ID",
+    "作业": "Job",
     "记录": "Records",
     "关联记录": "Related Records",
     "操作人": "Operator",
@@ -1884,6 +1894,7 @@ window.I18N = (function () {
     "被清理。\n          每任务最近的「最少保留」份成功备份无条件保留，": " Cleaned. The most recent \"minimum keep\" successful backups per task are always kept unconditionally, ",
     "请联系管理员重置密码": "Contact an administrator to reset the password",
     "请输入密码": "Enter password",
+    "显示或隐藏密码": "Show or hide password",
     "请输入用户名": "Enter username",
     "输入业务系统名称或 IP 搜索（如 交易库 / 192.168.220.133）": "Search by business system name or IP (e.g. trading DB / 192.168.220.133)",
     "输入关键字搜索：任务名 / 实例 / ID / 类型": "Search keyword: task name / instance / ID / type",
@@ -2943,6 +2954,10 @@ window.I18N = (function () {
     "更新插入": "Upsert",
     "最大内存": "Max memory",
     "最大输入字符": "Max input chars",
+    "内网端点直连（不走系统代理）——推荐勾选": "Connect intranet endpoints directly (bypass system proxy) — recommended",
+    "自动恢复测试（无就绪副本时自动拉起演练副本并实启校验，完成后自动清理）": "Automated restore test (spin up a drill clone from the latest backup, verify it really starts, then clean up automatically)",
+    "自动演练等待上限（分钟）": "Drill wait limit (minutes)",
+    "系统若配置了 HTTP_PROXY/HTTPS_PROXY，内网大模型端点常被代理拦截，表现为\"同一份配置在其他机器可用、这台不可达\"；勾选后内网/明文 http 端点一律直连。": "If HTTP_PROXY/HTTPS_PROXY is set on this host, intranet LLM endpoints are often blocked by the proxy — the typical symptom is \"the same config works on other machines but is unreachable here\". When checked, intranet/plain-http endpoints always connect directly.",
     "最小": "Min",
     "最近 1 份产物": "Last 1 artifact",
     "最近 1 小时": "Last 1 hour",
@@ -4864,6 +4879,19 @@ window.I18N = (function () {
     "如 text-embedding-3-large": "e.g. text-embedding-3-large",
     "如 v2 / 2024-01": "e.g. v2 / 2024-01",
     "如：客服知识库-prod": "e.g. support-kb-prod",
+    // 卷级持续保护：后台捕获与失败原因（2026-12-02）
+    "捕获中": "Capturing",
+    "恢复点已生成": "Restore point created",
+    "该卷正在捕获中（上一轮尚未结束），完成后再试": "This volume is already capturing (previous run not finished); try again after it completes",
+    "该卷正在捕获中": "This volume is already capturing",
+    "已开始捕获（后台执行）": "Capture started in the background",
+    "已开始捕获（后台执行）；完成后恢复点会出现在下方列表": "Capture started in the background; the restore point appears in the list below when done",
+    "捕获失败": "Capture failed",
+    // 操作系统备份记录：删除记录（2026-12-02）
+    "删除记录": "Delete record",
+    "记录正在执行中，结束后再删除": "The record is running; delete it after it finishes",
+    "删除该记录？（默认只删记录，归档文件保留在磁盘上）": "Delete this record? (Only the record is deleted by default; the archive file stays on disk)",
+    "是否同时删除归档产物/块级作业台账？该操作不可恢复。\n点「取消」= 只删记录": "Also delete the archive file / block job entry? This cannot be undone.\nClick Cancel to delete the record only",
   });
 
   var PREFIXES = [
@@ -5713,8 +5741,8 @@ window.I18N = (function () {
     "备份引擎": "Backup engine",
     "标准归档（tar，整包）": "Standard archive (tar, whole set)",
     "块级（CDC 分块 + 去重 + 增量）": "Block-level (CDC chunking + dedup + incremental)",
-    "块级：按内容分块，重复数据只存一份；同一源再次备份只写变化块，恢复按清单精确重建并校验。仅本机/直连可用。":
-      "Block-level: content-defined chunks, duplicate data stored once; re-backup writes only changed chunks; restore rebuilds exactly per manifest with verification. Local/direct connections only.",
+    "块级：按内容分块，重复数据只存一份；同一源再次备份只写变化块，恢复按清单精确重建并校验。本机与远程主机（SSH / Agent 通道）均可，远程主机上不落临时产物。":
+      "Block-level: content-defined chunks, duplicate data stored once; re-backup writes only changed chunks; restore rebuilds exactly per manifest with verification. Works for the local host and for remote hosts over SSH / Agent (no temporary archive is left on the protected host).",
     "块级备份作业": "Block-level jobs",
     "内容定义分块（CDC）+ 内容寻址去重：同一份数据多次备份只存变化块。可在这里按作业恢复。":
       "Content-defined chunking (CDC) + content-addressed dedup: repeat backups store only changed chunks. Restore by job here.",
@@ -5725,8 +5753,8 @@ window.I18N = (function () {
     "复用块": "Reused chunks",
     "还没有块级作业：把上面的「备份引擎」选为块级后执行一次备份":
       "No block jobs yet: choose the block engine above and run a backup",
-    "块级备份当前仅支持本机；继续将按本机整机块级执行，确认？":
-      "Block-level backup currently supports the local host only; continue as local block backup?",
+    "块级备份按内容分块入库，整机数据量大时会持续较长时间（期间记录会显示已处理成员数与字节数）。确认开始？":
+      "Block-level backup chunks data into the store; whole-machine volumes take a long time (the record shows processed members and bytes while running). Start?",
     "恢复到目标目录（留空则恢复到默认恢复目录）":
       "Restore to target directory (leave empty for default restore directory)",
     "块级恢复完成：": "Block restore finished: ",
@@ -6091,6 +6119,391 @@ window.I18N = (function () {
     "份": "copies",
     "按建议值设置到未配置任务": "Apply to tasks without a retention policy",
     "保留天数与份数至少填一个": "Set at least one of retention days or copies",
+  });
+
+  // 插件市场：数据库服务端自带工具（rman / dmrman / sys_basebackup）
+  Object.assign(EN, {
+    "服务器自带": "Server-provided",
+    "免安装 · 服务器自带": "No install needed · server-provided",
+    "随数据库软件安装在被管服务器上，平台经 SSH 直接调用，无需安装": "Installed with the database software on the managed server; AIDBM calls it over SSH, so no install is needed",
+    "随达梦数据库服务端安装（DM_HOME/bin/dmrman），平台经 SSH 在数据库服务器上直接调用，无需在平台或服务器额外安装": "Ships with the Dameng database server (DM_HOME/bin/dmrman); AIDBM calls it over SSH on the DB server, no extra install on platform or server",
+    "随 Oracle 数据库服务端安装（$ORACLE_HOME/bin/rman），平台经 SSH 以 oracle 用户直接调用，无需在平台或服务器额外安装": "Ships with the Oracle database server ($ORACLE_HOME/bin/rman); AIDBM calls it over SSH as the oracle user, no extra install on platform or server",
+    "随金仓数据库服务端安装（Server/bin/sys_basebackup），平台经 SSH 在数据库服务器上直接调用，无需在平台或服务器额外安装": "Ships with the Kingbase database server (Server/bin/sys_basebackup); AIDBM calls it over SSH on the DB server, no extra install on platform or server",
+  });
+
+  // 仪表盘存储安全提示条（补此前遗漏的两条词条，保持 i18n 门禁常绿）
+  Object.assign(EN, {
+    "不再提示（目录或风险级别变化时会重新提示）": "Don't show again (re-prompted when the directory or risk level changes)",
+    "知道了": "Got it",
+  });
+
+  // 仪表盘安全提示：知道了=永久关闭，设置页可重新开启（2026-12-01）
+  Object.assign(EN, {
+    "永久不再提示（可在「设置 → 备份存储安全」重新开启）": "Never show again (re-enable in Settings → Backup Storage Safety)",
+    "重新开启仪表盘安全提示": "Re-enable dashboard safety notice",
+    "已永久关闭仪表盘安全提示": "Dashboard safety notice permanently dismissed",
+    "已重新开启：下次进入仪表盘会再次提示（若仍有风险）": "Re-enabled: the notice will appear again next time if the risk remains",
+    "已重新开启仪表盘安全提示": "Dashboard safety notice re-enabled",
+  });
+
+  // 存储管理菜单重构 + RAG知识库备份独立菜单（2026-12-01）
+  Object.assign(EN, {
+    "存储设备纳管": "Storage Onboarding",
+    "存储设备纳管：本地磁盘(DAS) / NFS·CIFS·SFTP 文件存储 / S3·MinIO 对象存储 / FTP / 磁带库 / 去重池。iSCSI·FC 先在主机侧挂载成目录，再按文件存储纳管。": "Storage onboarding: local disk (DAS) / NFS·CIFS·SFTP file storage / S3·MinIO object storage / FTP / tape library / dedup pool. For iSCSI·FC, mount it as a directory on the host first, then onboard it as file storage.",
+    "统一纳管常见备份落点：本地磁盘(DAS) · NFS/CIFS/SFTP 文件存储 · S3/MinIO 对象存储 · FTP/FTPS · 磁带库 · 去重池。": "Unified onboarding of common backup targets: local disk (DAS) · NFS/CIFS/SFTP file storage · S3/MinIO object storage · FTP/FTPS · tape library · dedup pool.",
+    "iSCSI / FC 光纤盘阵请在主机侧挂载成目录后按「文件存储」纳管（平台只读写挂载点，不接管块设备）。": "For iSCSI / FC arrays, mount them as a directory on the host and onboard as File Storage (the platform only reads/writes the mount point, it does not take over block devices).",
+    "对象存储": "Object storage",
+    "文件存储": "File storage",
+    "本地磁盘": "Local disk",
+    "磁带": "Tape",
+    "去重池": "Dedup pool",
+    "S3 / MinIO 等对象存储（含 S3 Object Lock 不可变）": "S3 / MinIO object storage (including S3 Object Lock immutability)",
+    "NFS / CIFS / SFTP 等文件协议（含主机侧挂载的 iSCSI、FC）": "NFS / CIFS / SFTP file protocols (including host-mounted iSCSI, FC)",
+    "平台本机磁盘": "Platform local disk",
+    "磁带库（D2T 归档）": "Tape library (D2T archive)",
+    "内容寻址去重池（FastCDC 分块 + 全局去重）": "Content-addressed dedup pool (FastCDC chunking + global dedup)",
+    "RAG知识库备份": "RAG Knowledge Base Backup",
+    "RAG知识库备份：向量索引 + 原始文档 + embedding 配置指纹，固化质量基线，恢复前拦截配置漂移，支持异机恢复": "RAG KB backup: vector index + source documents + embedding config fingerprint, quality baseline frozen, drift blocked before restore, cross-host restore supported",
+    "新建RAG知识库": "New RAG knowledge base",
+    "恢复目标主机（异机，留空=源主机）": "Restore target host (cross-host, empty = source host)",
+    "如 192.168.163.60（须已纳管 SSH 或已装 Agent）": "e.g. 192.168.163.60 (SSH managed or Agent installed)",
+    "异机说明": "Cross-host notes",
+    "目标机需具备同名向量库实例（Qdrant/Chroma）与相同 embedding 配置；严格版本校验开启时配置不一致会拒绝恢复。": "The target host needs the same vector DB instance (Qdrant/Chroma) and identical embedding config; with strict version check enabled, mismatched config is refused.",
+    "RAG备份": "RAG Backup",
+    "RAG备份：多向量库快照（Qdrant/Milvus/Weaviate/Elasticsearch/Chroma/pgvector）+ 原始文档 + embedding 配置指纹，固化质量基线，恢复前拦截配置漂移，异机走纳管 SSH 通道": "RAG backup: multi vector-DB snapshots (Qdrant/Milvus/Weaviate/Elasticsearch/Chroma/pgvector) + source documents + embedding config fingerprint; quality baseline frozen, config drift blocked before restore, cross-host via managed SSH",
+    "向量库不止 Qdrant/Chroma：Qdrant / Milvus / Weaviate / Elasticsearch 可真实读取索引元数据，Chroma（目录型）与 pgvector（库内扩展）如实标注能力边界。本页额外锁定 embedding 模型版本 / 向量维度 / 分块规则，恢复前拦截配置漂移；异机恢复优先走纳管 SSH 通道（零安装、零 Agent）。": "Vector DBs go beyond Qdrant/Chroma: Qdrant, Milvus, Weaviate and Elasticsearch can read index metadata for real, while Chroma (directory-based) and pgvector (in-database extension) are labelled honestly with their limits. This page also pins the embedding model version, vector dimension and chunking rules to block config drift before restore; cross-host restore prefers the managed SSH channel (zero install, zero agent).",
+    "怎么备份 RAG：": "How to back up RAG: ",
+    "①向量索引任务保住向量库快照；②原始文档任务（文件/对象存储）保住可重建源；③": "1) a vector index task keeps the vector DB snapshot; 2) a source document task (file/object storage) keeps the rebuildable source; 3) ",
+    "本页锁定 embedding 配置指纹": "this page pins the embedding config fingerprint",
+    "——模型版本/维度/分块任一漂移，恢复后检索结果会变。备份前点「固化基线」，恢复前点「恢复校验」，异机场景先点「目标探测」确认通道。": " — any drift in model version, dimension or chunking changes retrieval results after restore. Click Freeze baseline before backup and Restore check before restore; for cross-host, run Target probe first to confirm the channel.",
+    "新建知识库": "New knowledge base",
+    "向量索引备份任务 *": "Vector index backup task *",
+    "选择任务后显示库型能力（能否读取索引元数据）": "Library capability (whether index metadata is readable) is shown after selecting a task",
+    "原始文档备份任务（文件/对象存储，可选）": "Source document backup task (file/object storage, optional)",
+    "— 留空：恢复到源主机 —": "— empty: restore to source host —",
+    "自定义地址（IP 或 user@ip:port）": "Custom address (IP or user@ip:port)",
+    "不选上方主机时填这里": "Fill here when no host above is selected",
+    "目标目录（目录型）": "Target directory (directory-based)",
+    "异机连接": "Cross-host connection ",
+    "优先走纳管 SSH 通道": "prefers the managed SSH channel",
+    "：平台在目标机本机执行探测与恢复，不受「向量库只监听 127.0.0.1」或防火墙限制，目标机无需安装任何 Agent；未纳管时回落到平台直连 IP:端口。Chroma 等目录型库用「目标目录」确认落点。": ": the platform probes and restores on the target host itself, unaffected by a vector DB listening only on 127.0.0.1 or by firewalls; no agent is required on the target. Without a managed host it falls back to direct IP:port. For directory-based DBs such as Chroma, set Target directory to pin the landing point.",
+  });
+
+  // Agent 发布物：只有二进制；缺包提示只提示一次
+  Object.assign(EN, {
+    "平台暂无 Agent 二进制发布包（提示已忽略；状态变化时会重新提示）": "No Agent binary release package on this platform (notice dismissed; re-prompted when the state changes)",
+    "二进制单文件 ELF（目标机零依赖、零源码）": "Single-file ELF binary (zero dependency, zero source on the target host)",
+    "研发调试源码包（正式下发只用二进制）": "Dev-only source bundle (production delivery is binary only)",
+  });
+
+  // 卷级持续保护 / 操作系统备份：日志查看与进度/删除（2026-12-02）
+  Object.assign(EN, {
+    "捕获详细日志": "Capture Detailed Log",
+    "重新捕获": "Capture Again",
+    "查看捕获日志（失败原因/进度）": "View capture log (failure reason / progress)",
+    "查看作业日志": "View job log",
+    "查看执行日志（失败原因/进度）": "View execution log (failure reason / progress)",
+    "删除作业记录": "Delete job record",
+    "块级作业日志": "Block Job Log",
+    "操作系统备份日志": "OS Backup Log",
+    "最近一次失败原因": "Last failure reason",
+    "点该行「日志」查看完整原因": "click the row's Log button for the full reason",
+    "暂无日志": "No log yet",
+    "日志文件": "Log file",
+    "加载日志失败": "Failed to load log",
+    "个成员": "members",
+    "正在捕获": "Capturing",
+    "删除块级作业记录 #": "Delete block job record #",
+    "只删除作业台账，已入库的块由内容寻址库共享（删除记录不影响其它作业恢复）。": "Only the job record is removed; blocks are content-addressed and shared (other jobs can still restore).",
+    "该作业仍在执行：强制删除会中断记录跟踪。": "The job is still running: force delete stops record tracking.",
+    "作业记录已删除": "Job record deleted",
+    "任务已中断：超过 %d 分钟没有进度心跳（执行线程被杀/服务重启/OOM）。": "Task interrupted: no progress heartbeat for over %d minutes (thread killed / service restart / OOM).",
+    "Agent：": "Agent: ",
+  });
+
+  Object.assign(EN, {
+  // 备份任务：连接方式（Agent 代理 / 直连）2026-12-04
+    "连接方式": "Connection mode",
+    "自动（有 Agent 优先走 Agent）": "Auto (prefer Agent when online)",
+    "Agent 代理（选 Agent 主机，免填主机 IP）": "Agent proxy (pick an Agent host, no IP needed)",
+    "直连（TCP/IP，不用 Agent）": "Direct (TCP/IP, no Agent)",
+    "Agent 代理 = 命令下发到目标机上的 Agent 执行（数据库服务器无需开 SSH）；直连 = 平台/SSH 直接连库；自动 = 有在线 Agent 时优先用 Agent。":
+      "Agent proxy: commands run on the target host's Agent (no SSH needed on the database server). Direct: platform/SSH reaches the database. Auto: prefer an online Agent.",
+    "Agent 主机 *": "Agent host *",
+    "Agent 主机": "Agent host",
+    "选择目标机上已注册的 Agent：数据库地址即该 Agent 主机，无需再填 IP。":
+      "Pick the Agent registered on the target host: the database address is that host, so no IP is needed.",
+    "请选择 Agent 主机": "Select an Agent host",
+    "数据库 IP 地址 *": "Database IP *",
+    "数据库 IP 地址": "Database IP",
+    "数据库 IP 地址 / 端口": "Database IP / port",
+    "数据库服务器 IP 或主机名（如 192.168.1.10）": "Database server IP or hostname (e.g. 192.168.1.10)",
+    "数据库用户名": "Database user",
+    "数据库密码": "Database password",
+    "Agent 只替代主机通道，数据库账号仍按实际填写；「测试连接」在平台侧探测，平台到库不通时属正常，可用「预检」验证 Agent 通道":
+      "The Agent only replaces the host channel; the database account is still required. \"Test connection\" probes from the platform host, so it may fail while the Agent channel is fine — use Precheck to verify the Agent channel.",
+    "（= Agent 主机）": "(= Agent host)",
+    "统一查看": "View all",
+    "磁带介质": "Tape media",
+    "去备份记录查看": "Open backup records",
+    "查看配置": "View config",
+    "备份记录已统一到「备份记录」页": "Backup records now live on the Backup records page",
+    "恢复点已统一到「备份记录」页": "Recovery points now live on the Backup records page",
+    "配置备份记录已统一到「备份记录」页": "Config backup records now live on the Backup records page",
+    "历史备份记录、产物大小、对象清单与恢复入口统一在「备份记录」页按类型「对象存储」查看，避免同一份记录在多处维护、状态不一致。":
+      "History, artifact size, object list and restore entries are all on the Backup records page under the Object storage type, so a record is maintained in one place only.",
+    "历史配置备份、产物文件名、大小与下载入口都在「备份记录」页按类型「网络设备」查看，避免同一份记录在多处维护。":
+      "Config backup history, artifact file names, sizes and downloads are all on the Backup records page under the Network devices type.",
+    "操作系统备份/恢复的历史记录、产物大小与 SHA256 都在「备份记录」页按类型「操作系统」查看；在记录行点「恢复」可回到本页执行整机恢复（自动选中该记录）。":
+      "OS backup/restore history, artifact size and SHA256 are on the Backup records page under the Operating system type; click Restore there to run bare-metal restore here with the record preselected.",
+    "虚拟机的全部恢复点（含时刻/一致性/校验/大小）都在「备份记录」页按类型「虚机平台」查看；在记录行点「恢复」可进入统一恢复中心做原位还原、克隆为新虚机或隔离网络验证。":
+      "All VM recovery points (time, consistency, verification, size) are on the Backup records page under the Virtualization type; click Restore there to open the restore center for in-place restore, clone to a new VM or isolated-network verification.",
+    "容器集群的历史恢复点（产物大小/状态/下载/恢复）都在「备份记录」页按类型「容器集群」查看。":
+      "Container cluster recovery points (size, status, download, restore) are on the Backup records page under the Container cluster type.",
+    "查看对象存储的全部备份记录（含对象级恢复 / 整包恢复 / 下载）":
+      "View all object storage backup records (object-level restore / whole restore / download)",
+    "查看操作系统备份的全部记录": "View all OS backup records",
+    "查看网络设备配置备份的全部记录": "View all network device config backup records",
+    "查看虚机平台的全部恢复点": "View all virtualization recovery points",
+    "查看容器集群的全部恢复点": "View all container cluster recovery points",
+    "数据库 · 文件 · 对象存储 · 操作系统 · 虚拟化 · 网络设备 · AI 的统一备份记录目录；支持 PITR / 对象级 / 副本克隆":
+      "Unified backup record catalog for databases, files, object storage, operating systems, virtualization, network devices and AI models; supports PITR, object-level restore and clone copies",
+    "去原页": "Open source page",
+    "该记录来自": "This record comes from",
+    "来自其它记录表，不能参与本页批量操作":
+      "Comes from another record table and cannot take part in bulk actions here",
+    "该记录不在最近 100 条内或已删除，请在下方记录表中查找":
+      "This record is not among the latest 100 or has been deleted; please look it up in the record table below",
+    "到操作系统备份页执行整机恢复（已自动选中该记录）":
+      "Go to the OS backup page to run bare-metal restore (the record is preselected)",
+    "国内少有的AI原生智能数据库灾备管理平台：以AI赋能备份、迁移、容灾全场景，\n        让备份失效可提前发现、故障分钟级定位、异构库自动适配。": "A rare AI-native database disaster recovery platform: AI powers backup, migration and DR; failing backups are detected early, incidents located in minutes and heterogeneous engines adapted automatically.",
+    "登录 - AIDBM · AI原生智能数据库灾备管理平台":
+      "Sign in - AIDBM · AI-native database disaster recovery platform",
+    "AI原生灾备，": "AI-native disaster recovery, ",
+    "Oracle/MySQL/PostgreSQL/达梦/金仓/SQL Server/Redis/MongoDB/Neo4j，逻辑+物理全量增量，产物格式按需可选":
+      "Oracle/MySQL/PostgreSQL/DM/Kingbase/SQL Server/Redis/MongoDB/Neo4j, logical and physical full/incremental, artifact format on demand",
+    "AI辅助类型映射与预校验、迁移前数据级试写，差异行级定位，支持网闸摆渡场景":
+      "AI-assisted type mapping and pre-checks, data-level dry run before migration, row-level diff, gateway ferry scenarios supported",
+    "三维巡检体检、AI根因分析与修复建议、RTO/RPO演练评估，恢复能力持续在线":
+      "Three-dimensional inspection, AI root-cause analysis with fixes, RTO/RPO drill assessment, recovery readiness always on",
+    "在「备份记录」页按类型筛选查看（与其它负载统一入口）":
+      "Filter by type on the Backup records page (a single entry point for all workloads)",
+    "按类型筛选恢复记录：库表数据=所有数据库类型；其余为对应负载类型":
+      "Filter restore records by type: Databases covers every database engine; the rest map to workload types",
+    "按备份类型筛选：库表数据=所有数据库类型；其余为对应负载类型":
+      "Filter by backup type: Databases covers every database engine; the rest map to workload types",
+    "「备份记录」": "Backup records",
+    "结果统一在": "Results are listed in",
+    "页按类型查看与恢复": "by type for management and restore",
+    "Agent 代理免 SSH；直连走 SSH；自动优先用在线 Agent":
+      "Agent proxy needs no SSH; direct uses SSH; auto prefers an online Agent",
+    "Agent 代理：数据经源/目标机 Agent，被备份主机不用开 SSH；直连：平台经 SSH 直连；自动：有在线 Agent 时优先用 Agent":
+      "Agent proxy: data goes through the Agent on the source/target host, so no SSH is needed there; direct: the platform connects over SSH; auto: prefer an online Agent",
+  });
+
+  Object.assign(EN, {
+  // 主机纳管独立菜单 + 文件备份通道（2026-12-04）
+    "主机纳管": "Host management",
+    "主机纳管：登记 SSH 凭据 / 查看已装 Agent 的主机，数据库备份、文件备份、操作系统备份共用同一执行通道": "Host management: register SSH credentials / list hosts running an Agent; database, file and OS backups share the same execution channel",
+    "主机纳管：维护 SSH / Agent 执行通道凭据": "Host management: maintain SSH / Agent channel credentials",
+    "无需在被管主机安装任何组件：登记 SSH 凭据后，数据库备份 / 文件备份 / 操作系统备份共用同一执行通道（已装 Agent 的主机可免 SSH）": "Nothing to install on managed hosts: once SSH credentials are registered, database, file and OS backups share the same execution channel (hosts with an Agent need no SSH)",
+    "Agent 管理": "Agent management",
+    "Agent 管理：在目标机安装执行器后可不走 SSH": "Agent management: install the executor on the target host to run without SSH",
+    "无需安装 Agent，基于 SSH / Agent 通道实现文件 / 目录的备份与恢复（主机凭据在「主机纳管」维护）": "No Agent required: back up and restore files/directories over the SSH / Agent channel (host credentials live in Host management)",
+    "自动（有 Agent 优先）": "Auto (prefer Agent when available)",
+    "Agent 代理（LAN-Free，免 SSH）": "Agent proxy (LAN-Free, no SSH)",
+    "直连（SSH）": "Direct (SSH)",
+    "Agent 代理 = 数据流经源/目标机 Agent，被备份主机不用开 SSH；直连 = 平台经 SSH 直连；自动 = 有在线 Agent 时优先用 Agent。":
+      "Agent proxy: data flows through the Agent on the source/target host, so no SSH is needed there; Direct: the platform connects over SSH; Auto: prefer an online Agent.",
+    "源远程主机 *": "Source host *",
+    "源远程主机": "Source host",
+    "源类型选「远程主机」时必选": "Required when the source type is a remote host",
+    "本地目录无需远程主机": "No remote host needed for a local directory",
+    "远程主机": "Remote host",
+  });
+
+  Object.assign(EN, {
+  // 实时备份二级菜单：数据库 / 文件 / Windows客户端防护（2026-12-04）
+    "实时备份：数据库日志级捕获 / 文件实时同步 / Windows 客户端防护": "Real-time protection: database log capture / file sync / Windows client protection",
+    "数据库实时备份：持续捕获日志产出恢复点（任意时间点恢复），并可下钻到行级变更回滚": "Database real-time backup: continuous log capture produces recovery points (point-in-time restore) with row-level change rollback",
+    "文件": "Files",
+    "文件实时同步": "File real-time sync",
+    "文件实时同步：指纹轮询（源端零安装，仅拉取变更文件、版本化保留）或 Agent 事件流真 CDC": "File real-time sync: fingerprint polling (nothing installed at the source; only changed files are pulled and kept versioned) or Agent event-stream CDC",
+    "文件实时同步：按间隔只拉取变更文件，版本化保留": "File real-time sync: pull only changed files on an interval, keep versions",
+    "文件备份：按计划整目录打包备份": "File backup: pack whole directories on a schedule",
+    "源端零安装：平台周期指纹扫描（或 Agent 事件流），仅拉取变更文件，版本化保留，可回滚到任一版本": "Nothing installed at the source: the platform scans fingerprints periodically (or consumes the Agent event stream), pulls only changed files, keeps versions and can roll back to any of them",
+    "轮询间隔内的多次改写只保留最后状态；需要逐次捕获可选择 Agent 事件流": "Multiple rewrites within a polling interval keep only the final state; choose the Agent event stream to capture each change",
+    "Windows 客户端防护：经 SSH 或 Agent 通道向已纳管 Windows 主机下发 Defender 受控文件夹访问 / NTFS 拒绝删除（零安装，源头加固）": "Windows client protection: push Defender Controlled Folder Access / NTFS deny-delete to managed Windows hosts over SSH or the Agent channel (nothing installed; source-side hardening)",
+    "零安装：经 SSH 或 Agent 通道下发 Windows 自带策略（Defender 受控文件夹访问 / NTFS 拒绝删除），不替代备份侧不可变锁定": "Nothing installed: Windows built-in policies (Defender Controlled Folder Access / NTFS deny-delete) are pushed over SSH or the Agent channel; this does not replace backup-side immutability",
+    "主机纳管：登记 Windows 主机的 SSH 凭据（Agent 主机免 SSH，可直接下发）": "Host management: register SSH credentials for Windows hosts (Agent hosts need no SSH and can be hardened directly)",
+    "通过已纳管的 Windows 主机下发": "Pushed to managed Windows hosts",
+    "系统概览": "Overview",
+    "仪表看板": "Dashboard",
+    "重新开启仪表看板安全提示": "Re-enable the dashboard security notice",
+    "默认 仪表看板": "Dashboard by default",
+    "终端防护": "Endpoint protection",
+    "文件同步": "File sync",
+    "虚机平台": "Virtualization",
+    "Agent 通道": "Agent channel",
+    "SSH 通道": "SSH channel",
+    "数据库迁移": "Database migration",
+    "文件迁移": "File migration",
+    "数据库迁移：库表结构 + 全量数据 + 校验": "Database migration: schema + full data + verification",
+    "数据库迁移：结构 + 全量数据 + 行数与内容校验（自动建库 / 断点续跑）":
+      "Database migration: schema + full data + row/content verification (auto-create target DB, resumable)",
+    "数据迁移：数据库迁移（库表结构 + 全量数据 + 校验）/ 文件迁移（主机间目录对拷 + 一致性校验）":
+      "Data migration: database (schema + full data + verification) / files (host-to-host directory copy with consistency verification)",
+    "文件迁移：主机之间搬目录（旧 NAS → 新 NAS / 源端对拷），落盘后逐文件校验；无 SSH 可走 Agent 通道":
+      "File migration: move directories between hosts (old NAS to new NAS, host-to-host copy) with per-file verification after landing; hosts without SSH can use the Agent channel",
+    "主机之间搬数据（旧 NAS → 新 NAS / 源端对拷）：源目录打包直送目标，落盘后逐文件校验一致性；无 SSH 的主机可走 Agent 通道":
+      "Move data between hosts (old NAS to new NAS, host-to-host copy): the source directory is packed and sent to the target, then verified file by file; hosts without SSH can use the Agent channel",
+    "新建迁移": "New migration",
+    "新建文件迁移": "New file migration",
+    "迁移作业": "Migration jobs",
+    "执行记录": "Run history",
+    "每次迁移都留记录：传输文件数 / 字节 / 校验结果 / 明细日志":
+      "Every run is recorded: files transferred, bytes, verification result and detailed log",
+    "作业名称 *": "Job name *",
+    "迁移模式": "Migration mode",
+    "覆盖（以源为准）": "Overwrite (source wins)",
+    "合并（保留目标多余文件）": "Merge (keep extra target files)",
+    "一致性校验": "Consistency check",
+    "逐文件 SHA256（推荐）": "Per-file SHA256 (recommended)",
+    "仅比对文件大小": "Compare file size only",
+    "不校验": "No verification",
+    "源目录（一个，绝对路径）*": "Source directory (one, absolute path) *",
+    "目标目录（绝对路径）*": "Target directory (absolute path) *",
+    "跳过目标侧已一致的文件（增量传输）": "Skip files already identical on the target (incremental transfer)",
+    "启用（可手动执行）": "Enabled (can run manually)",
+    "迁移原因 / 时间窗口 / 停机说明": "Reason / time window / downtime notes",
+    "迁移经平台中转（源 → 平台暂存 → 目标），暂存文件用完即删；大目录请确认平台磁盘余量。":
+      "Data is relayed through the platform (source → platform staging → target); the staged archive is deleted right after use. For large directories confirm free disk on the platform.",
+    "选项": "Options",
+    "备份存储": "Backup storage",
+    "备份源与存储": "Source & storage",
+    "备份产物统一存放到": "Backup artifacts are stored on the",
+    "平台备份存储": "platform backup storage",
+    "（可在「存储管理」配置落点 / 去重池 / 不可变锁定），\n                当前落点：":
+      " (configure target / dedup pool / immutability under Storage management), current location: ",
+    "要把数据搬到另一台主机（如旧 NAS → 新 NAS、源端对拷）？请用":
+      "Need to move data to another host (old NAS to new NAS, host-to-host copy)? Use",
+    "数据迁移 → 文件迁移": "Data migration → File migration",
+    "，它会做逐文件一致性校验。": ", which verifies every file.",
+    "如：旧 NAS 附件目录 → 新 NAS": "e.g. old NAS attachments → new NAS",
+    "Windows 主机（SSH / Agent）": "Windows host (SSH / Agent)",
+    "。支持两条通道：": ". Two channels are supported:",
+    "（Windows OpenSSH）与": " (Windows OpenSSH) and",
+    "（仅装 Agent、不开 SSH 也可下发）。\n    需管理员权限的账号；下发后请点「核查状态」确认主机侧真实生效。此为源头加固，不替代备份侧不可变锁定。":
+      " (hosts with only an Agent, no SSH, work too).\n    An administrator account is required; click \"Check status\" afterwards to confirm the policy really took effect. This is source-side hardening and does not replace backup-side immutability.",
+    "库表恢复": "Database restore",
+    "对象恢复": "Object restore",
+    "虚机恢复": "VM restore",
+    "主机恢复": "Host restore",
+    "设备恢复": "Device restore",
+    "恢复管理": "Recovery",
+    "记录管理": "Records",
+    "运维设置": "Operations & settings",
+    "库表数据": "Databases",
+    "库表数据：数据库备份任务（全量 / 增量 / 物理 / 逻辑 / 自定义脚本）": "Databases: backup tasks (full / incremental / physical / logical / custom script)",
+    "文件目录": "Files",
+    "文件目录：文件与目录备份任务（本地 / 远程 SSH / Agent 通道）": "Files: file and directory backup tasks (local / remote SSH / Agent channel)",
+    "网络存储": "NAS storage",
+    "网络设备": "Network devices",
+    "操作系统": "Operating systems",
+    "操作系统：整机与文件级备份 / 恢复": "Operating systems: bare-metal and file-level backup / restore",
+    "虚拟机": "Virtual machines",
+    "容器集群": "Container clusters",
+    "AI 模型": "AI models",
+    "知识库": "Knowledge bases",
+    "卷级保护": "Volume protection",
+    "介质总览": "Media overview",
+    "所有介质的状态 / 用量 / 最近备份（一张表看全）": "Status, usage and latest backup for all media (one table)",
+    "存储设备": "Storage devices",
+    "存储与介质：本地磁盘(DAS) / NFS·CIFS·SFTP 文件存储 / S3·MinIO 对象存储 / FTP / 磁带库 / 去重池。iSCSI·FC 先在主机侧挂载成目录，再按文件存储纳管。": "Storage and media: local disk (DAS) / NFS·CIFS·SFTP file storage / S3·MinIO object storage / FTP / tape library / dedup pool. Mount iSCSI·FC as a directory on the host first, then register it as file storage.",
+    "磁带管理": "Tape management",
+    "磁带：设备识别 / 机械手 / 介质轮换 / 写后校验": "Tape: device discovery / robotic arm / media rotation / write verification",
+    "文件恢复": "File restore",
+    "模型恢复": "Model restore",
+    "数据部署": "Data deployment",
+    "数据部署：数据库一键部署（安装包上传 / 初始化 / 启动校验）": "Data deployment: one-click database deployment (package upload / initialization / startup verification)",
+    "智能助手：自然语言驱动备份 / 恢复 / 巡检": "Assistant: drive backup / restore / inspection in natural language",
+    "运营分析": "Operations",
+    "数据挖掘": "Data mining",
+    "数据挖掘：脱敏导出与规则化取数": "Data mining: masked export and rule-based data extraction",
+    "接口对接": "Integrations",
+    "Agent 管理": "Agent management",
+    "支持 SSH 与 Agent 两条通道，仅装 Agent 未开 SSH 也能下发。": "Supports both the SSH and Agent channels; hosts with only an Agent (no SSH) can be hardened too.",
+  });
+
+  Object.assign(EN, {
+  // 用户与角色管理：角色说明改成结构化角色卡（2026-12-04）
+    "角色与权限说明": "Roles and permissions",
+    "三员分立 · 满足政企三权分立要求": "Three-admin separation · satisfies enterprise separation-of-duties requirements",
+    "全部权限": "Full access",
+    "三员合一，内置账号不可删除": "All three admin roles in one; the built-in account cannot be deleted",
+    "系统管理员": "System administrator",
+    "业务运维全权，不能管用户与安全配置": "Full operations authority; cannot manage users or security settings",
+    "安全保密管理员": "Security administrator",
+    "用户管理 · 系统设置 · 安全配置": "User management · system settings · security configuration",
+    "审计管理员": "Audit administrator",
+    "全站只读 + 日志审计": "Read-only across the site + log audit",
+    "操作员": "Operator",
+    "备份 · 恢复 · 同步 · 克隆 · 对比 · 部署": "Backup · restore · sync · clone · compare · deploy",
+    "只读": "Read-only",
+    "仅查看，不可执行任何操作": "View only; no operations allowed",
+    "可勾选": "Optional:",
+    "附加权限": "extra permissions",
+    "）覆盖角色默认权限。": ") to override the role defaults.",
+    "删除内置": "Deleting the built-in",
+    "，或删除最后一个启用的": ", or deleting the last enabled",
+    "，会被拒绝。": ", is rejected.",
+    "首次部署的 admin 来自": "The first admin comes from",
+    "，登录后强制改密。": " and must change its password after login.",
+    "收起": "Collapse",
+    "展开": "Expand",
+    "未配置站点地域": "No site region configured",
+    "未填写主备站点": "No primary/standby site set",
+    "下载导入模板（Excel：填写说明 / 备份任务清单 / 取值参考，含 Agent 通道与示例行）": "Download the import template (Excel: instructions / task list / value reference, including the Agent channel and example rows)",
+    "批量导入：支持 Excel(.xlsx) 与 CSV，中英表头均可": "Bulk import: supports Excel (.xlsx) and CSV, with Chinese or English headers",
+  });
+
+  Object.assign(EN, {
+  // 版本徽章三态（社区 / 专业体验 / 企业永久）2026-12-04
+    "已解除限额": "Limits lifted",
+    "未授权体验：限额已解除，但徽标会标明未授权；正式对外请在下方录入商业授权码": "Unlicensed trial: limits are lifted but the badge still marks it as unlicensed; enter a commercial license code below before going live",
+  });
+
+  Object.assign(EN, {
+  // 特殊恢复：恢复单元 / 扫描覆盖情况（2026-12-04 深度优化）
+    "恢复单元（实例 / 数据目录）": "Recovery units (instance / data directory)",
+    "扫描覆盖情况": "Scan coverage",
+    "扫描根目录": "Scan root",
+    "真实文件总数": "Total files",
+    "本次采样": "Sampled",
+    "目录大小": "Directory size",
+    "完整性": "Completeness",
+    "采样 / 总文件": "Sampled / total",
+    "纳入实例数据目录": "Include instance data dirs",
+    "扫描前先发现实例，再把每个实例的真实数据目录一并扫（否则可能漏掉装在非默认路径的库）": "Discover instances first, then also scan each instance's real data directory (otherwise databases installed outside default paths are missed)",
+    "扫描后显示（被截断的目录必须用「打包拉回」，清单本身不完整）": "Shown after scanning (truncated directories must be pulled with “Pack & pull”; the list itself is incomplete)",
+    "点「实例清单」或「只读扫描」查询": "Click “Instance list” or “Read-only scan” to query",
+    "只看关键文件": "Key files only",
+    "只看数据文件 / 日志 / 控制文件 / 配置（被特殊恢复真正需要的那些）": "Only data files / logs / control files / configs (what a special recovery actually needs)",
+  });
+
+  Object.assign(EN, {
+  // 操作系统备份：系统覆盖矩阵 + 目标系统检测（2026-12-04）
+    "支持的操作系统": "Supported operating systems",
+    "系统分组": "System group",
+    "覆盖版本": "Covered versions",
+    "使用的归档器": "Archiver",
+    "验证状态": "Verification status",
+    "检测目标系统": "Detect target OS",
+    "归档器按目标系统自动探测：Linux 用 GNU tar 或 bsdtar；AIX / Solaris / HP-UX 用 POSIX pax（无 pax 时用系统 tar）；Windows 用系统自带 tar.exe。选好目标主机后点「检测目标系统」，可看到实际识别结果与本次要用的归档器。": "The archiver is detected automatically: GNU tar or bsdtar on Linux; POSIX pax on AIX / Solaris / HP-UX (falling back to the system tar); the built-in tar.exe on Windows. Pick the target host and click “Detect target OS” to see what is actually detected and which archiver will be used.",
+  // 虚拟机备份：平台覆盖矩阵（2026-12-04）
+    "虚拟化平台覆盖": "Virtualization platform coverage",
+    "备份能力": "Backup capability",
+    "只有标「可备份」的平台才有真实数据面（快照/导出/恢复）；标「仅纳管」的只做连通探测与资产发现，备份会如实拒绝。未接入的平台列出接入路线，需现场接口文档与联调。": "Only platforms marked “Can back up” have a real data path (snapshot / export / restore); those marked “Inventory only” just do connectivity checks and asset discovery, and backups are refused honestly. Platforms not yet integrated list their integration route and require on-site API docs and joint debugging.",
   });
 
   return {

@@ -20,8 +20,16 @@ def list_restores():
         db_types = recovery_catalog.types_for_category(category)
         if not db_types:
             return jsonify([])
-    return jsonify(models.list_restores(limit=200, keyword=keyword,
-                                        db_types=db_types))
+    rows = models.list_restores(limit=200, keyword=keyword, db_types=db_types)
+    # 统一恢复记录目录（2026-12-04 用户要求）：操作系统备份页的记录表已收敛到
+    # 「备份记录」页，其恢复作业（os_backup_records.kind='restore'）不写 restore_records，
+    # 若不并进来这些恢复轨迹就再也查不到。异源行带 is_unified/source，前端降级渲染。
+    source = (request.args.get("source") or "").strip().lower()
+    if source in ("", "all", "os") and not category:
+        from core import records_union
+        rows = rows + records_union.list_os_restores(keyword=keyword)
+        rows.sort(key=lambda r: str(r.get("started_at") or ""), reverse=True)
+    return jsonify(rows)
 
 
 @api_bp.route("/records/enriched", methods=["GET"])
@@ -209,6 +217,7 @@ def api_record_tables(record_id):
     if not rec:
         return jsonify({"error": "备份记录不存在"}), 404
     rows = object_catalog.list_objects(record_id)
+    scan_failed = None
     if not rows or (len(rows) == 1 and rows[0].get("obj_type") == "DATABASE"):
         db_type = rec.get("db_type")
         if not db_type:
@@ -216,10 +225,15 @@ def api_record_tables(record_id):
             db_type = t.get("db_type")
         try:
             object_catalog.scan(record_id, rec.get("backup_path"), db_type)
-        except Exception:
-            pass  # 扫描失败回落到现有清单/占位，不阻断向导
+        except Exception as exc:  # noqa: BLE001
+            # 扫描失败回落到现有清单，不阻断向导——但必须显式告知"这是缓存清单"
+            scan_failed = str(exc)[:200]
         rows = object_catalog.list_objects(record_id)
-    return jsonify(rows)
+    resp = jsonify(rows)
+    if scan_failed is not None:
+        resp.headers["X-Catalog-Scan-Failed"] = "1"
+        resp.headers["X-Catalog-Scan-Error"] = scan_failed[:120]
+    return resp
 
 
 @api_bp.route("/webhooks", methods=["GET", "POST"])

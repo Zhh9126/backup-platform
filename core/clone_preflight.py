@@ -93,6 +93,73 @@ def _is_local_target(target_host: str) -> bool:
     return str(target_host or "127.0.0.1") in ("127.0.0.1", "localhost", "::1", "")
 
 
+_ORA_SYS_USERS = {"SYS", "SYSTEM", "SYSDBA", "SYSOPER", "DBSNMP", "SYSMAN",
+                  "OUTLN", "DIP", "ORACLE_OCM", "XS$NULL", "ANONYMOUS"}
+
+
+def oracle_source_schemas(rec: dict) -> list:
+    """推断 Oracle 备份的源 schema 列表（REMAP_SCHEMA 必需）。
+
+    现场（2026-12-04）：整库备份 + 克隆改名 → 引擎报「REMAP_SCHEMA 需要源 schema」，
+    用户要等到拉起阶段（1 分多钟）才看到失败。这里一次性把能自动推断的都推断出来：
+      1) 任务高级选项 schemas / schema / owner；
+      2) 表模式备份的 tables 前缀（SCOTT.EMP → SCOTT）；
+      3) 备份日志里的 expdp 参数（SCHEMAS=A,B）；
+      4) 兜底：任务登录用户本身就是业务 schema（Oracle 里 schema≈用户），
+         system/sys 等管理用户排除，避免误映射系统对象。
+    """
+    from core import models
+    schemas = []
+    task = {}
+    try:
+        if rec.get("task_id"):
+            task = models.get_task(int(rec["task_id"]), include_secret=True) or {}
+    except (TypeError, ValueError):
+        task = {}
+    extra = task.get("extra_options")
+    if isinstance(extra, str) and extra.strip():
+        try:
+            import json as _json
+            extra = _json.loads(extra)
+        except Exception:                              # noqa: BLE001
+            extra = {}
+    if not isinstance(extra, dict):
+        extra = {}
+
+    def _split(v):
+        if isinstance(v, (list, tuple)):
+            items = v
+        else:
+            items = str(v or "").replace(";", ",").split(",")
+        return [str(x).strip().strip('"').upper() for x in items if str(x).strip()]
+
+    for key in ("schemas", "schema", "owner"):
+        schemas += _split(extra.get(key) or task.get(key))
+    if not schemas:
+        tables = extra.get("tables") or task.get("tables") or ""
+        if isinstance(tables, (list, tuple)):
+            tables = tables[0] if tables else ""
+        first = str(tables).split(",")[0].strip()
+        if "." in first:
+            schemas.append(first.split(".")[0].strip().upper())
+    if not schemas:
+        import re as _re
+        log = str(rec.get("detail_log") or "") + " " + str(rec.get("message") or "")
+        for m in _re.finditer(r"SCHEMAS\s*=\s*([A-Za-z0-9_$,'\"]+)", log, _re.I):
+            schemas += _split(m.group(1))
+    if not schemas:
+        user = str(task.get("username") or "").strip().upper()
+        if user and user.split("@")[0] not in _ORA_SYS_USERS:
+            schemas.append(user)
+    # 去重保序
+    seen, out = set(), []
+    for s in schemas:
+        if s and s not in seen:
+            seen.add(s)
+            out.append(s)
+    return out
+
+
 def preflight(rec: dict, target_host: str = "127.0.0.1",
               target_port=None, target_password: str = None,
               note: str = "", clone_mode: str = "logical") -> dict:
@@ -162,6 +229,20 @@ def preflight(rec: dict, target_host: str = "127.0.0.1",
                 else:
                     warnings.append("源备份缺少 SHA256 基线，无法证明产物完整性")
 
+
+    # 2.5) Oracle 改名克隆必须能确定源 schema（REMAP_SCHEMA 的入参）
+    if kind == "oracle" and clone_mode in ("logical", "schema"):
+        _schemas = oracle_source_schemas(rec)
+        if _schemas:
+            _check(checks, "oracle_source_schema", True,
+                   "源 schema: " + ",".join(_schemas[:5]) +
+                   ("…" if len(_schemas) > 5 else ""))
+        else:
+            msg = ("Oracle 整库备份改名克隆需要源 schema：请在源任务「高级选项」配置 "
+                   "schemas（如 SCOTT,HR），或把任务登录用户改为业务 schema（平台会自动"
+                   "按用户名推断）。系统用户（SYS/SYSTEM 等）不参与自动推断。")
+            errors.append(msg)
+            _check(checks, "oracle_source_schema", False, msg)
 
     # 3) 目标实例端口（显式给出才检查；未给时由 _launch_vdb 自行解析）
     if target_port:

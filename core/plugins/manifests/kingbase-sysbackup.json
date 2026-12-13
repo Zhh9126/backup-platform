@@ -4,6 +4,8 @@
   "version": "V9",
   "category": "kingbase",
   "description": "金仓物理基础备份工具（sys_basebackup/sys_ctl），支持 PITR。",
+  "server_provided": true,
+  "server_provided_note": "随金仓数据库服务端安装（Server/bin/sys_basebackup），平台经 SSH 在数据库服务器上直接调用，无需在平台或服务器额外安装",
   "required_clients": [
     "sys_basebackup"
   ],

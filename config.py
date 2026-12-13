@@ -23,7 +23,7 @@ else:
 # ---------- 产品标识 ----------
 # 产品正式名称与版本（对外 API 文档、健康检查、报告落款统一取这里，避免各处硬编码）。
 PLATFORM_NAME = os.environ.get("AIDBM_NAME", "AIDBM")
-PLATFORM_VERSION = os.environ.get("AIDBM_VERSION", "4.0.0")
+PLATFORM_VERSION = os.environ.get("AIDBM_VERSION", "4.2.0")
 
 # ---------- 路径 ----------
 BACKUP_ROOT = os.environ.get("BACKUP_ROOT", str(BASE_DIR / "backups"))
@@ -202,6 +202,23 @@ BACKUP_RETRY_INTERVAL = int(os.environ.get("BACKUP_RETRY_INTERVAL", "60"))
 BACKUP_CMD_TIMEOUT = int(os.environ.get("BACKUP_CMD_TIMEOUT", "0"))
 # 空闲上限（秒）：连续这么久没有任何数据流出才判失败（区分"大表读得慢"与"真卡死"）
 BACKUP_IDLE_TIMEOUT = int(os.environ.get("BACKUP_IDLE_TIMEOUT", "1800"))
+# ---------- 操作系统整机备份（tar 流式直采）----------
+# 整机/大目录备份的总时长上限（秒）：0 = 不限，只靠"数据停滞"判定卡死。
+# 现场教训（2026-12-03）：写死 7200s 会把"已收 7.9GB、还在正常跑"的整机备份砍掉，
+# 报「SSH 命令超时（7200s）」——大整机本就需要数小时，不该用固定上限卡。
+OS_BACKUP_TIMEOUT_SEC = int(os.environ.get("OS_BACKUP_TIMEOUT_SEC", "0"))
+# 停滞上限（秒）：连续这么久没有任何数据/心跳才判失败（远端 tar 有 os-hb 心跳）
+OS_BACKUP_IDLE_TIMEOUT_SEC = int(os.environ.get("OS_BACKUP_IDLE_TIMEOUT_SEC", "900"))
+
+# 卷级持续保护：同一卷撞锁时的等待秒数。默认 0 = 立刻跳过本轮（周期任务几十分钟，
+# 白等只会把"跳过"变成"失败"——2026-12-03 现场就是这个坑）。
+VCDP_LOCK_WAIT_SEC = float(os.environ.get("VCDP_LOCK_WAIT_SEC", "0"))
+
+# 整机块级备份的分块算法：fixed（默认，约 100MB/s）/ cdc（去重更优，纯 Python 约 5MB/s）
+OS_BLOCK_CHUNK_ALGO = os.environ.get("OS_BLOCK_CHUNK_ALGO", "fixed").strip().lower()
+# 固定块大小（字节），默认 1MB
+OS_BLOCK_FIXED_SIZE = int(os.environ.get("OS_BLOCK_FIXED_SIZE", str(1024 * 1024)))
+
 # 断点续传（远端落盘 + 平台按 offset 增量拉取，中断后不重跑 dump）
 BACKUP_RESUME_ENABLED = os.environ.get("BACKUP_RESUME_ENABLED", "true").lower() == "true"
 BACKUP_RESUME_TTL = int(os.environ.get("BACKUP_RESUME_TTL", "43200"))    # 断点保留 12h

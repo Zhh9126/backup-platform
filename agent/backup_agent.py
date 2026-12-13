@@ -57,6 +57,11 @@ except Exception:
 
 VERSION = "1.5.0"  # 1.5.0: 新增 fs-watch（inotify 文件事件流，支撑文件 CDC）
 
+# 运行形态自报：PyInstaller 冻结 / 便携包字节码（agent.pyc）/ 源码直跑
+_argv0 = (sys.argv[0] if sys.argv else "") or ""
+_DISTRIBUTION = ("single-executable" if getattr(sys, "frozen", False)
+                 else ("bytecode-bundle" if _argv0.endswith(".pyc") else "source"))
+
 # 统一插件集（与 backup_agent.py 一起打成单文件；离线可用、零外部依赖）
 try:
     from plugins import describe as _plugin_describe, invoke as _plugin_invoke
@@ -572,7 +577,7 @@ class Handler(BaseHTTPRequestHandler):
                     "version": VERSION, "hmac": "required", "enc": bool(_HAS_AES),
                     "algo": "AES-256-GCM" if _HAS_AES else "HMAC-SHA256",
                     "uptime_seconds": int(time.monotonic() - getattr(self.server, "started", time.monotonic())),
-                    "distribution": "single-executable" if getattr(sys, "frozen", False) else "source",
+                    "distribution": _DISTRIBUTION,
                     "max_connections": getattr(self.server, "max_connections", 32),
                     "chunk": CHUNK, "python": sys.version.split()[0],
                     # 能力自报：平台据此做架构/压缩协商，不虚报未实现的特性

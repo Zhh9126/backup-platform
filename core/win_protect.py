@@ -40,8 +40,8 @@ from core import db
 
 __all__ = ["WinProtectError", "MODES", "validate_path", "encode_ps",
            "build_apply_script", "build_remove_script", "build_status_script",
-           "parse_status", "apply", "remove", "check", "list_rules",
-           "add_rule", "delete_rule", "init_table"]
+           "parse_status", "parse_host_ref", "agent_os", "apply", "remove", "check",
+           "list_rules", "add_rule", "delete_rule", "init_table"]
 
 MODES = ("cfa", "acl_deny_delete", "both")
 TABLE = "win_protect_rules"
@@ -65,6 +65,8 @@ def init_table(conn=None) -> None:
             "CREATE TABLE IF NOT EXISTS %s ("
             "id INTEGER PRIMARY KEY AUTOINCREMENT, "
             "host_id INTEGER NOT NULL, "
+            # 通道来源：ssh=SSH 纳管主机，agent=Agent 主机（两者 id 空间独立）
+            "host_kind TEXT DEFAULT 'ssh', "
             "path TEXT NOT NULL, "
             "mode TEXT NOT NULL DEFAULT 'cfa', "
             "allowed_apps TEXT DEFAULT '[]', "
@@ -75,6 +77,13 @@ def init_table(conn=None) -> None:
             "created_at TEXT)" % TABLE)
         if own:
             conn.commit()
+        # 存量表迁移（老规则默认 ssh）
+        try:
+            conn.execute("ALTER TABLE %s ADD COLUMN host_kind TEXT DEFAULT 'ssh'" % TABLE)
+            if own:
+                conn.commit()
+        except Exception:                              # noqa: BLE001 - 列已存在
+            pass
     finally:
         if own:
             try:
@@ -203,14 +212,94 @@ def _decode(data: bytes) -> str:
     return data.decode("utf-8", "replace")
 
 
+def parse_host_ref(host_ref) -> tuple:
+    """主机引用 → (kind, id)。
+
+    ``s:<id>`` = SSH 纳管主机（ssh_hosts），``a:<id>`` = Agent 主机（agent_hosts）。
+    纯数字/整数按 SSH 处理（兼容旧前端与历史规则，零破坏）。
+    """
+    s = str(host_ref if host_ref is not None else "").strip()
+    if not s:
+        raise WinProtectError("主机引用为空")
+    low = s[:2].lower()
+    if low in ("s:", "a:"):
+        kind = "ssh" if low == "s:" else "agent"
+        try:
+            return kind, int(s[2:])
+        except (TypeError, ValueError):
+            raise WinProtectError("主机引用格式错误: %s（应为 s:<id> 或 a:<id>）" % s)
+    try:
+        return "ssh", int(s)
+    except (TypeError, ValueError):
+        raise WinProtectError("主机引用格式错误: %s（应为 s:<id> 或 a:<id>）" % s)
+
+
+def agent_os(rec: dict) -> str:
+    """Agent 主机自报系统（公开别名，API 层决定是否列入 Windows 主机清单）。"""
+    return _agent_os(rec)
+
+
+def _agent_os(rec: dict) -> str:
+    """Agent 自报操作系统（探活时写入 capabilities.os）：windows / linux / ''. """
+    try:
+        cap = json.loads(rec.get("capabilities") or "{}")
+        osv = str(cap.get("os") or "").strip().lower()
+    except Exception:                                   # noqa: BLE001
+        return ""
+    if osv.startswith("win"):
+        return "windows"
+    return "linux" if osv else ""
+
+
+def _exec_via_agent(host: dict, cmd: str, timeout: int = 120) -> str:
+    """Agent 通道下发 PowerShell（被管机免开 SSH）。
+
+    Windows Agent 的执行器用 ``cmd.exe /c`` 跑命令，因此
+    ``powershell -NoProfile -NonInteractive -EncodedCommand <b64>`` 可直接执行；
+    失败如实抛错，绝不把"命令没跑成功"包装成"防护已启用"。
+    """
+    from core.agent_client import AgentTransport
+
+    t = None
+    try:
+        t = AgentTransport(host.get("hostname") or "",
+                           int(host.get("port") or 8466),
+                           host.get("token") or "", timeout=15)
+        r = t.exec(cmd, timeout=timeout)
+    except Exception as e:                              # noqa: BLE001
+        raise WinProtectError("Agent 通道执行失败(%s:%s): %s"
+                              % (host.get("hostname"), host.get("port"),
+                                 str(e)[:200]))
+    finally:
+        if t is not None:
+            try:
+                t._reset()
+            except Exception:                           # noqa: BLE001
+                pass
+    out = _decode(r.get("out") or b"")
+    err = _decode(r.get("err") or b"")
+    try:
+        rc = int(r.get("rc"))
+    except (TypeError, ValueError):
+        rc = -1
+    if rc != 0:
+        raise WinProtectError("PowerShell 执行失败(rc=%d): %s"
+                              % (rc, (err or out)[-500:]))
+    return out
+
+
 def _exec_windows(host: dict, script: str, exec_fn: Callable | None = None) -> str:
     """在 Windows 主机执行 PowerShell 脚本，返回 stdout 文本。
 
-    ``exec_fn(script) -> str`` 可注入（单元测试用）；缺省走 paramiko SSH。
-    Windows OpenSSH 不能套 ``bash -lc``，直接执行 powershell 命令。
+    ``exec_fn(script) -> str`` 可注入（单元测试用）。
+    缺省按 ``host["kind"]`` 分流：``agent`` 走 Agent 通道（免 SSH），
+    否则走 paramiko SSH（Windows OpenSSH 不能套 ``bash -lc``，直接执行 powershell）。
     """
     if exec_fn is not None:
         return exec_fn(script)
+    cmd = "powershell -NoProfile -NonInteractive -EncodedCommand %s" % encode_ps(script)
+    if (host.get("kind") or "ssh") == "agent":
+        return _exec_via_agent(host, cmd)
     import paramiko
     cli = paramiko.SSHClient()
     cli.set_missing_host_key_policy(paramiko.AutoAddPolicy())
@@ -220,7 +309,6 @@ def _exec_windows(host: dict, script: str, exec_fn: Callable | None = None) -> s
                     username=host.get("username"),
                     password=host.get("password") or None,
                     timeout=15, look_for_keys=False, allow_agent=False)
-        cmd = "powershell -NoProfile -NonInteractive -EncodedCommand %s" % encode_ps(script)
         _in, out, err = cli.exec_command(cmd, timeout=120)
         text = _decode(out.read())
         rc = out.channel.recv_exit_status()
@@ -240,81 +328,111 @@ def _exec_windows(host: dict, script: str, exec_fn: Callable | None = None) -> s
             pass
 
 
-def _host(host_id: int) -> dict:
+def _host(host_ref) -> dict:
+    """解析主机引用为执行描述符（含 kind/token 等）。"""
+    kind, hid = parse_host_ref(host_ref)
+    if kind == "agent":
+        from core import agent_hosts
+        rec = agent_hosts.get_by_id(hid) or {}
+        if not rec:
+            raise WinProtectError("Agent 主机不存在: a:%s" % hid)
+        if not rec.get("enabled"):
+            raise WinProtectError("Agent 主机 %s 已停用，请先在「Agent 管理」启用"
+                                  % (rec.get("name") or rec.get("hostname") or hid))
+        hostname = (rec.get("hostname") or "").strip()
+        if not hostname:
+            raise WinProtectError("Agent 主机 a:%s 未登记主机地址" % hid)
+        os_type = _agent_os(rec)
+        if os_type and os_type != "windows":
+            raise WinProtectError("Agent 主机 %s 不是 Windows（自报 os=%s）"
+                                  % (hostname, os_type))
+        return {"kind": "agent", "id": hid, "host_ref": "a:%d" % hid,
+                "name": rec.get("name") or hostname, "hostname": hostname,
+                "port": int(rec.get("port") or 8466),
+                "token": agent_hosts.get_token(rec),
+                "os_type": os_type or "windows"}
     from core import ssh_hosts
-    h = ssh_hosts.get_host(int(host_id), include_secret=True)
+    h = ssh_hosts.get_host(int(hid), include_secret=True)
     if not h:
-        raise WinProtectError("纳管主机不存在: %s" % host_id)
+        raise WinProtectError("纳管主机不存在: s:%s" % hid)
     if (h.get("os_type") or "linux").lower() != "windows":
         raise WinProtectError("主机 %s 不是 Windows（os_type=%s）"
-                              % (host_id, h.get("os_type")))
-    return h
+                              % (h.get("hostname") or hid, h.get("os_type")))
+    d = dict(h)
+    d.update({"kind": "ssh", "id": int(hid), "host_ref": "s:%d" % int(hid)})
+    return d
 
 
-def _audit(action: str, host_id: int, paths: list[str], mode: str,
+def _audit(action: str, host_ref, paths: list[str], mode: str,
            ok: bool, detail: str = "") -> None:
     try:
         db.add_log("WARNING" if not ok else "INFO", "win_protect",
                    "%s host=%s mode=%s paths=%s ok=%s %s"
-                   % (action, host_id, mode, ",".join(paths), ok, detail[:300]))
+                   % (action, host_ref, mode, ",".join(paths), ok, detail[:300]))
     except Exception:
         pass
 
 
-def apply(host_id: int, paths: list[str], mode: str = "cfa",
+def apply(host_ref, paths: list[str], mode: str = "cfa",
           allowed_apps: list[str] | None = None,
           exec_fn: Callable | None = None) -> dict:
     ps = [validate_path(p) for p in (paths or [])]
     if not ps:
         raise WinProtectError("至少需要一个受保护目录")
-    h = _host(host_id)
+    kind, hid = parse_host_ref(host_ref)
+    h = _host(host_ref)
     script = build_apply_script(ps, mode, allowed_apps)
     try:
         out = _exec_windows(h, script, exec_fn=exec_fn)
     except Exception as e:
-        _audit("apply", host_id, ps, mode, False, str(e))
+        _audit("apply", host_ref, ps, mode, False, str(e))
         raise
-    _audit("apply", host_id, ps, mode, True, (out or "")[-200:])
+    _audit("apply", host_ref, ps, mode, True, (out or "")[-200:])
     for p in ps:
         try:
             db.execute("UPDATE %s SET status='applied', last_check_at=? "
-                       "WHERE host_id=? AND path=?" % TABLE,
-                       (time.strftime("%Y-%m-%d %H:%M:%S"), host_id, p))
+                       "WHERE host_id=? AND host_kind=? AND path=?" % TABLE,
+                       (time.strftime("%Y-%m-%d %H:%M:%S"), hid, kind, p))
         except Exception:
             pass
-    return {"ok": True, "host_id": host_id, "paths": ps,
-            "mode": mode, "output": (out or "")[-1000:]}
+    return {"ok": True, "host_ref": "s:%d" % hid if kind == "ssh" else "a:%d" % hid,
+            "host_id": hid, "paths": ps, "mode": mode,
+            "channel": kind, "output": (out or "")[-1000:]}
 
 
-def remove(host_id: int, paths: list[str], mode: str = "cfa",
+def remove(host_ref, paths: list[str], mode: str = "cfa",
            exec_fn: Callable | None = None) -> dict:
     ps = [validate_path(p) for p in (paths or [])]
     if not ps:
         raise WinProtectError("至少需要一个目录")
-    h = _host(host_id)
+    kind, hid = parse_host_ref(host_ref)
+    h = _host(host_ref)
     script = build_remove_script(ps, mode)
     try:
         out = _exec_windows(h, script, exec_fn=exec_fn)
     except Exception as e:
-        _audit("remove", host_id, ps, mode, False, str(e))
+        _audit("remove", host_ref, ps, mode, False, str(e))
         raise
-    _audit("remove", host_id, ps, mode, True, (out or "")[-200:])
+    _audit("remove", host_ref, ps, mode, True, (out or "")[-200:])
     for p in ps:
         try:
             db.execute("UPDATE %s SET status='removed', last_check_at=? "
-                       "WHERE host_id=? AND path=?" % TABLE,
-                       (time.strftime("%Y-%m-%d %H:%M:%S"), host_id, p))
+                       "WHERE host_id=? AND host_kind=? AND path=?" % TABLE,
+                       (time.strftime("%Y-%m-%d %H:%M:%S"), hid, kind, p))
         except Exception:
             pass
-    return {"ok": True, "host_id": host_id, "paths": ps, "output": out}
+    return {"ok": True, "host_ref": "s:%d" % hid if kind == "ssh" else "a:%d" % hid,
+            "host_id": hid, "paths": ps, "channel": kind, "output": out}
 
 
-def check(host_id: int, paths: list[str], exec_fn: Callable | None = None) -> dict:
+def check(host_ref, paths: list[str], exec_fn: Callable | None = None) -> dict:
     ps = [validate_path(p) for p in (paths or [])]
-    h = _host(host_id)
+    kind, hid = parse_host_ref(host_ref)
+    h = _host(host_ref)
     out = _exec_windows(h, build_status_script(ps), exec_fn=exec_fn)
     st = parse_status(out)
-    st.update({"ok": True, "host_id": host_id, "paths": ps})
+    st.update({"ok": True, "host_ref": "s:%d" % hid if kind == "ssh" else "a:%d" % hid,
+               "host_id": hid, "channel": kind, "paths": ps})
     return st
 
 
@@ -334,17 +452,18 @@ def list_rules() -> list[dict]:
     return out
 
 
-def add_rule(host_id: int, path: str, mode: str = "cfa",
+def add_rule(host_ref, path: str, mode: str = "cfa",
              allowed_apps: list[str] | None = None) -> int:
     p = validate_path(path)
     if mode not in MODES:
         raise WinProtectError("不支持的防护模式: %s" % mode)
+    kind, hid = parse_host_ref(host_ref)
     init_table()
     apps = [validate_path(a) for a in (allowed_apps or [])]
     return db.execute(
-        "INSERT INTO %s (host_id,path,mode,allowed_apps,enabled,status,created_at) "
-        "VALUES (?,?,?,?,1,'unknown',?)" % TABLE,
-        (int(host_id), p, mode, json.dumps(apps, ensure_ascii=False),
+        "INSERT INTO %s (host_id,host_kind,path,mode,allowed_apps,enabled,status,created_at) "
+        "VALUES (?,?,?,?,?,1,'unknown',?)" % TABLE,
+        (hid, kind, p, mode, json.dumps(apps, ensure_ascii=False),
          time.strftime("%Y-%m-%d %H:%M:%S")))
 
 

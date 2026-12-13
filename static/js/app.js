@@ -63,7 +63,8 @@
     if (!r) return "-";
     var name = r.biz_label || "-";
     var ip = r.host_ip || "-";
-    return '<div class="fw-bold">' + esc(name) + '</div>' +
+    // 2026-12-04 用户要求：业务系统列不要加粗、不要底色（保持普通正文观感）
+    return '<div>' + esc(name) + '</div>' +
            '<div class="small text-muted">' + esc(ip) + '</div>';
   };
 
@@ -109,22 +110,22 @@
         : (t.schedule_type === "cron" ? "增 " + cronZh(t.cron_expr)
           : t.schedule_type === "interval" ? "增 每" + (t.interval_minutes || "?") + "分"
           : "增 手动");
-      return '<span class="badge bg-primary me-1">组合</span><small class="text-muted">' + esc(full + " / " + inc) + '</small>';
+      return '<span class="stx-badge stx-badge--primary me-1">组合</span><small class="text-muted">' + esc(full + " / " + inc) + '</small>';
     }
     if (t.schedule_type === "cron") {
       var cronText = cronZh(t.cron_expr);
       // 空 cron 表达式：仅显示"定时"徽标，不显示占位 —
       if (cronText === "—") {
-        return '<span class="badge bg-info">定时</span>';
+        return '<span class="stx-badge stx-badge--info">定时</span>';
       }
-      return '<span class="badge bg-info me-1">定时</span>' +
+      return '<span class="stx-badge stx-badge--info me-1">定时</span>' +
         '<small class="text-muted">' + cronText + '</small>';
     }
     if (t.schedule_type === "interval") {
-      return '<span class="badge bg-info me-1">定时</span>' +
+      return '<span class="stx-badge stx-badge--info me-1">定时</span>' +
         '<small class="text-muted">每 ' + (t.interval_minutes || "?") + ' 分钟</small>';
     }
-    return '<span class="badge bg-secondary">手动</span>';
+    return '<span class="stx-badge stx-badge--neutral">手动</span>';
   };
 
   // 填充 SSH 主机下拉（数据库任务：优先远程执行 dump）
@@ -151,7 +152,7 @@
       okBtn.className = "btn " + (danger ? "btn-danger" : "btn-primary");
       if (!confirmModalInst) {
         const cmEl = document.getElementById("confirmModal");
-        if (cmEl) confirmModalInst = new bootstrap.Modal(cmEl);
+        if (cmEl) confirmModalInst = STX.modal(cmEl);
       }
       confirmModalInst.show();
     });
@@ -162,16 +163,16 @@
     if (!modal) return;
     $("confirmOk").onclick = () => {
       const r = confirmResolver; confirmResolver = null;
-      confirmModalInst.hide();
+      confirmModalInst.close();
       if (r) r(true);
     };
     $("confirmCancel").onclick = () => {
       const r = confirmResolver; confirmResolver = null;
-      confirmModalInst.hide();
+      confirmModalInst.close();
       if (r) r(false);
     };
     // 遮罩 / Esc 关闭视为取消
-    modal.addEventListener("hidden.bs.modal", () => {
+    modal.addEventListener("stx:closed", () => {
       if (confirmResolver) { const r = confirmResolver; confirmResolver = null; r(false); }
     });
   }
@@ -331,18 +332,18 @@
       const badH = ((b.failed || 0) / max) * H;
       const x = i * (bw + gap);
       if (okH > 0) {
-        bars += `<rect x="${x.toFixed(2)}" y="${(H - okH).toFixed(2)}" width="${bw.toFixed(2)}" height="${okH.toFixed(2)}" fill="#10b981" rx="1"><title>${esc(b.date)} 成功 ${b.success}</title></rect>`;
+        bars += `<rect x="${x.toFixed(2)}" y="${(H - okH).toFixed(2)}" width="${bw.toFixed(2)}" height="${okH.toFixed(2)}" fill="var(--stx-success, #10b981)" rx="1"><title>${esc(b.date)} 成功 ${b.success}</title></rect>`;
       }
       if (badH > 0) {
-        bars += `<rect x="${x.toFixed(2)}" y="${(H - okH - badH).toFixed(2)}" width="${bw.toFixed(2)}" height="${badH.toFixed(2)}" fill="#ef4444" rx="1"><title>${esc(b.date)} 失败 ${b.failed}</title></rect>`;
+        bars += `<rect x="${x.toFixed(2)}" y="${(H - okH - badH).toFixed(2)}" width="${bw.toFixed(2)}" height="${badH.toFixed(2)}" fill="var(--stx-danger, #ef4444)" rx="1"><title>${esc(b.date)} 失败 ${b.failed}</title></rect>`;
       }
       if (!b.total) {
-        bars += `<rect x="${x.toFixed(2)}" y="${H - 2}" width="${bw.toFixed(2)}" height="2" fill="#e2e8f0" rx="1"><title>${esc(b.date)} 无备份</title></rect>`;
+        bars += `<rect x="${x.toFixed(2)}" y="${H - 2}" width="${bw.toFixed(2)}" height="2" fill="var(--stx-border, #e2e8f0)" rx="1"><title>${esc(b.date)} 无备份</title></rect>`;
       }
       // 柱顶数值：让人不用悬停就能看到当天总量（成功/失败分色标注）
       if (b.total) {
         const txtY = Math.max(4, H - okH - badH - 1.5);
-        const col = (b.failed || 0) > (b.success || 0) ? "#ef4444" : "#0f766e";
+        const col = (b.failed || 0) > (b.success || 0) ? "var(--stx-danger, #ef4444)" : "var(--stx-primary, #0f766e)";
         bars += `<text x="${(x + bw / 2).toFixed(2)}" y="${txtY.toFixed(2)}" font-size="3.4" fill="${col}" text-anchor="middle">${b.total}</text>`;
       }
     });
@@ -443,7 +444,7 @@
 
     // ---- 正在执行 ----
     html += '<div class="small text-muted mb-1">正在执行 ' +
-      '<span class="badge bg-primary bg-opacity-75">' + run.length + '</span></div>';
+      '<span class="stx-badge stx-badge--primary">' + run.length + '</span></div>';
     if (!run.length) {
       html += '<div class="dist-empty">当前没有正在执行的备份</div>';
     } else {
@@ -456,14 +457,14 @@
 
     // ---- 即将执行 ----
     html += '<div class="small text-muted mt-2 mb-1">即将执行 ' +
-      '<span class="badge bg-secondary">' + plan.length + '</span></div>';
+      '<span class="stx-badge stx-badge--neutral">' + plan.length + '</span></div>';
     if (!plan.length) {
       html += '<div class="dist-empty">暂无已排程任务（任务未配置 cron/间隔，或未绑定策略）</div>';
     } else {
       html += plan.map((r) => {
         const badge = r.source === "scheduler" ? ""
           : (r.source === "policy"
-            ? '<span class="badge bg-info-subtle text-dark border ms-1">策略</span>' : "");
+            ? '<span class="stx-badge stx-badge--info ms-1">策略</span>' : "");
         return `<div class="nr-row">
           <span class="nr-name">${esc(r.name)}${badge}</span>
           <span class="nr-time" title="${esc(fmtTime(r.next_at))}">${esc(_relTime(r.next_at))}</span>
@@ -474,13 +475,60 @@
   }
 
   // 备份落点安全横幅：容器未挂卷 / 程序目录内且已有产物 → 容器重建即丢备份
+  // 口径：同一个「严重级别 + 目录」只提示一次（用户点「知道了」后记住），
+  // 目录变了或风险升级（warning→critical）会重新提示一次。
+  const STORAGE_BANNER_KEY = "aidbm_storage_banner_acked_v1";
+  // 「知道了」= 永久不再提示（2026-12-01 用户口径：提示一次即可，不再反复出现）
+  const STORAGE_BANNER_OFF_KEY = "aidbm_storage_banner_off_v1";
+  let _storageBannerKey = "";
+
+  function _storageAcked() {
+    try { return JSON.parse(localStorage.getItem(STORAGE_BANNER_KEY) || "[]") || []; }
+    catch (e) { return []; }
+  }
+
+  function _storageBannerOff() {
+    try { return localStorage.getItem(STORAGE_BANNER_OFF_KEY) === "1"; }
+    catch (e) { return false; }
+  }
+
+  window.dismissStorageSafetyBanner = function () {
+    const box = $("storageSafetyBanner");
+    if (box) box.classList.add("d-none");
+    try {
+      // 永久关闭：目录/风险级别再变化也不弹（设置页可"重新开启"）
+      localStorage.setItem(STORAGE_BANNER_OFF_KEY, "1");
+      if (_storageBannerKey) {
+        const acked = _storageAcked().filter((k) => k !== _storageBannerKey);
+        acked.push(_storageBannerKey);
+        localStorage.setItem(STORAGE_BANNER_KEY, JSON.stringify(acked.slice(-10)));
+      }
+    } catch (e) { /* 隐私模式下存不了就每次提示，不阻断 */ }
+    const state = $("ssBannerState");
+    if (state) state.textContent = "已永久关闭仪表盘安全提示";
+  };
+
+  window.resetStorageSafetyBanner = function () {
+    try {
+      localStorage.removeItem(STORAGE_BANNER_OFF_KEY);
+      localStorage.removeItem(STORAGE_BANNER_KEY);
+    } catch (e) { /* 忽略 */ }
+    const state = $("ssBannerState");
+    if (state) state.textContent = "已重新开启：下次进入仪表盘会再次提示（若仍有风险）";
+    if (typeof toast === "function") toast("已重新开启仪表盘安全提示", "success");
+  };
+
   async function checkStorageSafetyBanner() {
     const box = $("storageSafetyBanner");
     if (!box) return;
+    // 已点过「知道了」→ 永久不再提示（设置页可重新开启）
+    if (_storageBannerOff()) return;
     try {
       const r = await api("GET", "/api/system/storage-safety");
       const sev = r.severity || "ok";
       if (sev !== "critical" && sev !== "warning") return;
+      _storageBannerKey = sev + "|" + (r.path || "");
+      if (_storageAcked().indexOf(_storageBannerKey) >= 0) return;
       setTxt("storageSafetyText", r.message || "");
       box.classList.remove("d-none");
       if (sev === "warning") {
@@ -562,7 +610,7 @@
           return `<tr>
             <td class="col-name" title="备份记录 ${esc(r.task_id ?? "")}">${esc(r.task_name || "-")}</td>
             <td>${esc(r.biz_system || "-")}</td>
-            <td><span class="badge bg-light text-dark border">${esc(r.backup_type_display || r.backup_type || "-")}</span></td>
+            <td><span class="stx-badge stx-badge--outline">${esc(r.backup_type_display || r.backup_type || "-")}</span></td>
             <td><code>${esc(r.host_ip || "-")}</code></td>
             <td><span class="${modeCls}">${esc(mode)}</span></td>
             <td>${esc(fmtDuration(r.duration_sec))}</td>
@@ -665,7 +713,7 @@
       if (dr.last_at) parts.push("最近 " + fmtTime(dr.last_at));
       if (dr.is_overdue) parts.push(dr.overdue_days == null ? "从未演练" : "超期 " + dr.overdue_days + " 天");
       dTail.textContent = parts.join(" · ") || "尚无演练记录";
-      dTail.className = "stat-sub " + (dr.is_overdue ? "risk" : (dr.finished ? "ok" : ""));
+      dTail.className = "stx-stat-meta stat-sub " + (dr.is_overdue ? "risk" : (dr.finished ? "ok" : ""));
     }
 
     // ② 副本 / 异地复制成功率
@@ -675,11 +723,11 @@
     if (rTail) {
       if (!rp.has_remote_target) {
         rTail.textContent = "未启用远端存储目标";
-        rTail.className = "stat-sub warn";
+        rTail.className = "stx-stat-meta stat-sub warn";
       } else {
         rTail.textContent = "近 " + (rp.window_days || 7) + " 天 " + (rp.replicated || 0) + "/" + (rp.total || 0) + " 已复制"
           + (rp.not_replicated ? "，" + rp.not_replicated + " 未复制" : "");
-        rTail.className = "stat-sub " + (rp.not_replicated ? "risk" : "ok");
+        rTail.className = "stx-stat-meta stat-sub " + (rp.not_replicated ? "risk" : "ok");
       }
     }
 
@@ -702,7 +750,7 @@
     if (wTail) {
       wTail.textContent = "本周 " + (cur.rate_pct == null ? "-" : cur.rate_pct + "%")
         + " · 上周 " + (prev.rate_pct == null ? "-" : prev.rate_pct + "%");
-      wTail.className = "stat-sub " + (delta == null ? "" : (delta > 0 ? "ok" : (delta < 0 ? "risk" : "")));
+      wTail.className = "stx-stat-meta stat-sub " + (delta == null ? "" : (delta > 0 ? "ok" : (delta < 0 ? "risk" : "")));
     }
 
     // ④ 保护对象覆盖率（实例级为主口径，库级见明细）
@@ -713,7 +761,7 @@
     if (oTail) {
       oTail.textContent = "实例 " + (inL.covered || 0) + "/" + (inL.total || 0)
         + " · 库 " + (dbL.covered || 0) + "/" + (dbL.total || 0);
-      oTail.className = "stat-sub " + ((inL.uncovered || dbL.uncovered) ? "risk" : "ok");
+      oTail.className = "stx-stat-meta stat-sub " + ((inL.uncovered || dbL.uncovered) ? "risk" : "ok");
     }
   }
 
@@ -731,9 +779,7 @@
     titleEl.textContent = METRIC_TITLES[metric] || "指标明细";
     bodyEl.innerHTML = _metricDetailHtml(metric, d);
     const el = document.getElementById("metricModal");
-    if (el && window.bootstrap && window.bootstrap.Modal) {
-      window.bootstrap.Modal.getOrCreateInstance(el).show();
-    }
+    if (el && window.STX) window.STX.modal(el).show();
   }
 
   /** 指标明细内容（全部取后端真实统计，不做前端推算）。 */
@@ -756,7 +802,7 @@
         + "</div>"
         + '<div class="metric-hint">演练周期目标 ' + (dr.interval_days || 90) + " 天" + over
         + "；待执行 " + Math.max((dr.total || 0) - (dr.finished || 0), 0) + " 次不计入通过率分母。</div>"
-        + '<table class="table table-sm metric-table mb-0"><thead><tr><th>演练名称</th><th>状态</th><th>得分</th><th>完成时间</th></tr></thead><tbody>'
+        + '<table class="stx-table stx-table--compact metric-table mb-0"><thead><tr><th>演练名称</th><th>状态</th><th>得分</th><th>完成时间</th></tr></thead><tbody>'
         + (rows || '<tr><td colspan="4" class="text-muted text-center py-3">暂无演练记录</td></tr>')
         + "</tbody></table>";
     }
@@ -783,10 +829,10 @@
         + '<div class="metric-hint">启用中的存储目标：' + tgtList
         + "；判定依据为备份记录的 storage_tier（含 minio/s3/tape 视为已复制）。</div>"
         + (failRows ? '<h6 class="mb-2 text-danger">存储目标最近错误</h6>'
-          + '<table class="table table-sm metric-table"><thead><tr><th>目标</th><th>类型</th><th>最近错误</th></tr></thead><tbody>'
+          + '<table class="stx-table stx-table--compact metric-table"><thead><tr><th>目标</th><th>类型</th><th>最近错误</th></tr></thead><tbody>'
           + failRows + "</tbody></table>" : "")
         + '<h6 class="mb-2">未复制到二级存储的备份（最新 10 条）</h6>'
-        + '<table class="table table-sm metric-table mb-0"><thead><tr><th>任务</th><th>备份时间</th><th>大小</th><th>存储层级</th></tr></thead><tbody>'
+        + '<table class="stx-table stx-table--compact metric-table mb-0"><thead><tr><th>任务</th><th>备份时间</th><th>大小</th><th>存储层级</th></tr></thead><tbody>'
         + (rows || '<tr><td colspan="4" class="text-muted text-center py-3">无未复制记录</td></tr>')
         + "</tbody></table>";
     }
@@ -806,7 +852,7 @@
         + (delta == null ? "-" : ((delta >= 0 ? "+" : "") + delta + "pp")) + "</b></div>"
         + '<div><span>本周窗口</span><b>' + esc(wow.current_label || "-") + "</b></div>"
         + "</div>"
-        + '<table class="table table-sm metric-table mb-0"><thead><tr><th>窗口</th><th>成功率</th><th>成功</th><th>失败</th><th>总记录</th></tr></thead><tbody>'
+        + '<table class="stx-table stx-table--compact metric-table mb-0"><thead><tr><th>窗口</th><th>成功率</th><th>成功</th><th>失败</th><th>总记录</th></tr></thead><tbody>'
         + cmp("本周（" + (wow.current_label || "") + "）", c)
         + cmp("上周（" + (wow.previous_label || "") + "）", p)
         + "</tbody></table>";
@@ -831,11 +877,11 @@
         + "</div>"
         + '<div class="metric-hint">按（主机, 库名）归并为库级对象、按主机归并为实例对象——同一库多任务只算一个对象，避免重复计数虚高覆盖率。</div>'
         + '<h6 class="mb-2">未保护实例</h6>'
-        + '<table class="table table-sm metric-table"><thead><tr><th>主机</th><th>任务数</th><th>库数</th></tr></thead><tbody>'
+        + '<table class="stx-table stx-table--compact metric-table"><thead><tr><th>主机</th><th>任务数</th><th>库数</th></tr></thead><tbody>'
         + (instRows || '<tr><td colspan="3" class="text-muted text-center py-3">全部实例均有成功备份</td></tr>')
         + "</tbody></table>"
         + '<h6 class="mb-2">未保护库（最新 10 个）</h6>'
-        + '<table class="table table-sm metric-table mb-0"><thead><tr><th>主机</th><th>库名</th><th>任务数</th></tr></thead><tbody>'
+        + '<table class="stx-table stx-table--compact metric-table mb-0"><thead><tr><th>主机</th><th>库名</th><th>任务数</th></tr></thead><tbody>'
         + (dbRows || '<tr><td colspan="3" class="text-muted text-center py-3">全部库均有成功备份</td></tr>')
         + "</tbody></table>";
     }
@@ -1101,6 +1147,15 @@
         if ($("t_backup_transport")) {
           $("t_backup_transport").value = task.backup_transport || eo.transport || "auto";
         }
+        // 连接方式 = Agent：回填所选 Agent 主机（列表加载完成后回填，避免被重建的
+        // option 列表清掉已选值）
+        if ($("t_agent_host")) {
+          const savedAgentId = eo.agent_host_id;
+          loadAgentOptions().then(function () {
+            if (savedAgentId) $("t_agent_host").value = String(savedAgentId);
+            applyAgentHost();
+          });
+        }
         if ($("t_san_block_kb")) $("t_san_block_kb").value = eo.san_block_kb || 256;
         if ($("t_san_verify")) {
           $("t_san_verify").checked = eo.san_verify === undefined ? true : !!eo.san_verify;
@@ -1129,6 +1184,8 @@
       resetSshCred();
     }
     toggleCustomBox();
+    // 连接方式联动（Agent 代理 / 直连）——编辑回填与新建都要按当前选择生效
+    toggleAgentFields();
     // 数据库选择器（schema/table 多选）：mysql/mariadb/postgresql/kingbase/oracle/dameng 显示
     // 注：oracle/dameng 引擎 list_databases() 返回空（需用户手工指定 schema），
     //     故展示选择器但拉取结果为空属预期，不影响 CDC 守护配置。
@@ -1325,12 +1382,12 @@
     if (taskId) body.task_id = taskId; // 编辑态密码留空时由后端沿用已存凭据
     if (!body.db_type || !body.host) {
       status.textContent = "请先在第 1 步填写数据库类型和主机地址";
-      status.className = "form-control form-control-sm text-warning";
+      status.className = "stx-input stx-input--sm text-warning";
       return;
     }
     btn.disabled = true;
     status.textContent = "连接中...";
-    status.className = "form-control form-control-sm text-info";
+    status.className = "stx-input stx-input--sm text-info";
     try {
       const r = await api("POST", "/api/tasks/list-databases", body);
       const list = r.databases || [];
@@ -1343,7 +1400,7 @@
           ? `拉取到 ${list.length} 个 schema（已过滤系统 schema${viaJdbc ? "，经 JDBC 兜底连接" : ""}）`
           : `拉取到 ${list.length} 个数据库（已过滤系统库${viaJdbc ? "，经 JDBC 兜底连接" : ""}）`)
         : "未获取到库列表：请核对连接参数，或在「数据库/实例名」中手工填写";
-      status.className = "form-control form-control-sm " + (list.length ? "text-success" : "text-warning");
+      status.className = "stx-input stx-input--sm" + (list.length ? "text-success" : "text-warning");
       // 若有 eo.schemas/tables，恢复选中
       try {
         const eo = JSON.parse($("t_extra_options").value || "{}");
@@ -1355,7 +1412,7 @@
       } catch (e) { /* ignore */ }
     } catch (e) {
       status.textContent = "拉取失败: " + (e.message || e);
-      status.className = "form-control form-control-sm text-danger";
+      status.className = "stx-input stx-input--sm text-danger";
     } finally {
       btn.disabled = false;
     }
@@ -1378,12 +1435,12 @@
     box.classList.remove("d-none");
     msg.title = "";
     if (!body.db_type || !body.host) {
-      msg.className = "alert alert-warning small py-2 mb-0 conn-msg";
+      msg.className = "stx-alert stx-alert--warning small py-2 mb-0 conn-msg";
       msg.innerHTML = '<i class="bi bi-exclamation-triangle"></i> <span>请先填写数据库类型、主机地址（端口）后再测试。</span>';
       return;
     }
     btn.disabled = true;
-    msg.className = "alert alert-info small py-2 mb-0 conn-msg";
+    msg.className = "stx-alert stx-alert--info small py-2 mb-0 conn-msg";
     msg.innerHTML = '<i class="bi bi-plug"></i> <span>JDBC 连接测试中...</span>';
     try {
       const r = await api("POST", "/api/jdbc/test-connection", body);
@@ -1395,7 +1452,7 @@
       msg.innerHTML = `<i class="bi ${icon}"></i> <span>${esc(r.message || "")}${ms}</span>`;
     } catch (e) {
       const jm = String(e.message || e);
-      msg.className = "alert alert-danger small py-2 mb-0 conn-msg";
+      msg.className = "stx-alert stx-alert--danger small py-2 mb-0 conn-msg";
       msg.title = "JDBC 测试请求失败: " + jm;
       msg.innerHTML = `<i class="bi bi-x-circle"></i> <span>JDBC 测试请求失败: ${esc(jm)}</span>`;
     } finally {
@@ -1420,24 +1477,24 @@
     msg.style.display = "";
     msg.title = "";
     if (!body.db_type || !body.host) {
-      msg.className = "form-text conn-msg text-warning";
+      msg.className = "stx-hint conn-msg text-warning";
       msg.innerHTML = '<i class="bi bi-exclamation-triangle"></i> 请先选择数据库类型并填写主机地址后再测试。';
       return;
     }
     btn.disabled = true;
-    msg.className = "form-text conn-msg text-info";
+    msg.className = "stx-hint conn-msg text-info";
     msg.innerHTML = '<i class="bi bi-plug"></i> 正在连接 ' + esc(body.host) + ":" + esc(String(body.port || "")) + " ...";
     try {
       const r = await api("POST", "/api/tasks/test-connection", body);
       const ok = !!r.ok;
       const text = r.message || r.detail || (ok ? "连接成功" : "连接失败");
-      msg.className = "form-text conn-msg " + (ok ? "text-success" : "text-danger");
+      msg.className = "stx-hint conn-msg " + (ok ? "text-success" : "text-danger");
       const icon = ok ? "bi-check-circle-fill" : "bi-x-circle-fill";
       msg.title = text;                     /* 悬浮可看完整原文（含换行） */
       msg.innerHTML = '<i class="bi ' + icon + '"></i> ' + esc(text);
     } catch (e) {
       const em = String(e.message || e);
-      msg.className = "form-text conn-msg text-danger";
+      msg.className = "stx-hint conn-msg text-danger";
       msg.title = "测试请求失败: " + em;
       msg.innerHTML = '<i class="bi bi-x-circle-fill"></i> 测试请求失败: ' + esc(em);
     } finally {
@@ -1746,7 +1803,7 @@
     if (id) body.task_id = id;
     if (!body.db_type || !body.host) { toast("请先在第 1 步填写数据库类型和主机地址", "danger"); return; }
     const modalEl = $("tablePickModal");
-    bootstrap.Modal.getOrCreateInstance(modalEl).show();
+    STX.modal(modalEl).show();
     const hint = $("tblPickHint"), list = $("tblPickList");
     hint.textContent = "加载中…"; list.innerHTML = "";
     if (!dbName.trim()) {
@@ -1766,10 +1823,8 @@
       hint.textContent = `共 ${tables.length} 张表（库: ${esc(d.db || "-")}）`;
       const selected = (($("t_custom_tables") && $("t_custom_tables").value) || "")
         .split(",").map((s) => s.trim()).filter(Boolean);
-      list.innerHTML = tables.map((t) => `<div class="form-check">
-          <input class="form-check-input tbl-pick" type="checkbox" value="${esc(t)}" id="tp_${esc(t)}"
-            ${selected.includes(t) ? "checked" : ""}>
-          <label class="form-check-label" for="tp_${esc(t)}">${esc(t)}</label></div>`).join("");
+      list.innerHTML = tables.map((t) => `<label class="stx-check" for="tp_${esc(t)}"><input class="tbl-pick" type="checkbox" value="${esc(t)}" id="tp_${esc(t)}"
+            ${selected.includes(t) ? "checked" : ""}>${esc(t)}</label>`).join("");
     } catch (e) {
       hint.innerHTML = '<span class="text-danger">加载失败: ' + esc(e.message) + "</span>";
     }
@@ -1785,7 +1840,7 @@
     if (okBtn) okBtn.onclick = () => {
       const vals = Array.from(document.querySelectorAll(".tbl-pick:checked")).map((c) => c.value);
       if ($("t_custom_tables")) $("t_custom_tables").value = vals.join(",");
-      bootstrap.Modal.getInstance($("tablePickModal")).hide();
+      STX.modal($("tablePickModal")).close();
     };
     if ($("t_custom_scope")) toggleCustomTables();
   });
@@ -1799,6 +1854,111 @@
     if (chkEl && box) box.style.display = chkEl.checked ? "" : "none";
   }
   window.toggleSshFields = toggleSshFields;
+
+  // ===================================================================
+  // 连接方式：Agent 代理（选已注册 Agent，免填数据库 IP / SSH 凭据）
+  //   与「直连」的区别只在执行通道；数据库账号仍是数据库自己的账号。
+  // ===================================================================
+  function isAgentMode() {
+    const tp = $("t_backup_transport");
+    return !!(tp && tp.value === "lanfree");
+  }
+  window.isAgentMode = isAgentMode;
+
+  function fillAgentSelect(items) {
+    const sel = $("t_agent_host");
+    if (!sel) return;
+    const cur = sel.value;
+    let html = '<option value="">请选择 Agent 主机</option>';
+    (items || []).forEach(function (a) {
+      if (!a || !a.id) return;
+      if (a.enabled === 0 || a.enabled === false) return;   // 停用的不列出
+      const online = String(a.last_status || "").indexOf("online") === 0;
+      const name = a.name || a.hostname || ("Agent " + a.id);
+      const label = name + " · " + (a.hostname || "") + ":" + (a.port || 8466) +
+                    (online ? "（在线）" : "（离线）");
+      html += '<option value="' + esc(a.id) + '" data-hostname="' + esc(a.hostname || "") +
+              '" data-dbtype="' + esc(a.db_type || "") + '">' + esc(label) + "</option>";
+    });
+    sel.innerHTML = html;
+    if (cur) sel.value = cur;
+  }
+
+  // 拉取 Agent 主机列表（模块级缓存 window.AGENT_HOSTS）：
+  // 数据库任务表单的「Agent 主机」下拉与文件任务的远程主机下拉共用同一份数据。
+  async function loadAgentHosts(force) {
+    if (!force && window.AGENT_HOSTS) return window.AGENT_HOSTS;
+    try {
+      const r = await api("GET", "/api/agents");
+      window.AGENT_HOSTS = Array.isArray(r) ? r : (r.items || r.data || []);
+    } catch (e) {
+      window.AGENT_HOSTS = [];
+    }
+    return window.AGENT_HOSTS;
+  }
+  window.loadAgentHosts = loadAgentHosts;
+
+  // 拉取 Agent 列表并填充下拉（重复打开弹窗零请求）
+  async function loadAgentOptions(force) {
+    const sel = $("t_agent_host");
+    if (!sel) { await loadAgentHosts(force); return; }
+    if (!force && window.AGENT_HOSTS) {
+      if (sel.options.length <= 1) fillAgentSelect(window.AGENT_HOSTS);
+      return;
+    }
+    await loadAgentHosts(true);
+    fillAgentSelect(window.AGENT_HOSTS);
+  }
+  window.loadAgentOptions = loadAgentOptions;
+
+  // 选中 Agent → 数据库地址即该主机（Agent 就装在数据库服务器上）
+  function applyAgentHost() {
+    const sel = $("t_agent_host");
+    if (!sel) return;
+    const opt = sel.selectedOptions && sel.selectedOptions[0];
+    const hostname = (opt && opt.getAttribute("data-hostname")) || "";
+    const hint = $("t_agent_hint");
+    if (!hostname) {
+      if (hint) {
+        hint.innerHTML = '<i class="bi bi-exclamation-triangle text-warning me-1"></i>' +
+          '请选择一个已注册且启用的 Agent 主机（未注册？' +
+          '<a href="/agentless" target="_blank">Agent 管理 · 一键安装</a>）';
+      }
+      return;
+    }
+    if ($("t_host")) $("t_host").value = hostname;
+    const agentType = String(opt.getAttribute("data-dbtype") || "").toLowerCase();
+    const taskType = String(($("t_db_type") || {}).value || "").toLowerCase();
+    const warn = (agentType && taskType && agentType !== taskType)
+      ? ' <span class="text-warning">（该 Agent 登记库型为 ' + esc(agentType) +
+        "，与当前数据库类型 " + esc(taskType) + " 不一致，请核对）</span>"
+      : "";
+    if (hint) {
+      hint.innerHTML = '<i class="bi bi-hdd-network text-success me-1"></i>命令将在 <b>' +
+        esc(hostname) + "</b> 上的 Agent 执行（数据库地址 = 该主机，免填 IP 与 SSH 凭据）" + warn;
+    }
+  }
+  window.applyAgentHost = applyAgentHost;
+
+  // 连接方式联动：Agent 模式隐藏「数据库 IP」、显示「Agent 主机」
+  function toggleAgentFields() {
+    const agent = isAgentMode();
+    const ab = $("t_agent_box");
+    const hb = $("t_host_box");
+    if (ab) ab.classList.toggle("d-none", !agent);
+    if (hb) hb.classList.toggle("d-none", agent);
+    const credHint = $("t_agent_cred_hint");
+    if (credHint) credHint.classList.toggle("d-none", !agent);
+    if (!agent) return;
+    if (window.AGENT_HOSTS) {
+      const sel = $("t_agent_host");
+      if (sel && sel.options.length <= 1) fillAgentSelect(window.AGENT_HOSTS);
+    } else {
+      loadAgentOptions();
+    }
+    applyAgentHost();
+  }
+  window.toggleAgentFields = toggleAgentFields;
 
   function resetSshCred() {
     if ($("t_ssh_same")) $("t_ssh_same").checked = false;
@@ -2010,9 +2170,11 @@
     const need = [
       ["t_biz_system", "业务系统"],
       ["t_name", "任务名称"],
-      ["t_host", "主机地址"],
-      ["t_port", "端口"],
     ];
+    // 连接方式决定必填项：Agent 代理选 Agent 主机（IP 自动取该主机），直连填数据库 IP
+    if (isAgentMode()) need.push(["t_agent_host", "Agent 主机"]);
+    else need.push(["t_host", "数据库 IP 地址"]);
+    need.push(["t_port", "端口"]);
     for (const [id, label] of need) {
       const el = document.getElementById(id);
       if (!el || !String(el.value || "").trim()) {
@@ -2062,8 +2224,14 @@
     html += _wizRow("备份类型", esc(btNames[val("t_backup_type")] || val("t_backup_type") || "-"));
     html += _wizRow("备份文件格式", esc(sel("t_dump_format")));
     html += _wizSection("连接与对象");
-    html += _wizRow("主机 / 端口", esc(val("t_host")) + " : " + esc(val("t_port")));
-    html += _wizRow("用户名", esc(val("t_username")));
+    html += _wizRow("连接方式", esc(sel("t_backup_transport")));
+    if (isAgentMode()) {
+      html += _wizRow("Agent 主机", esc(sel("t_agent_host")));
+      html += _wizRow("数据库 IP 地址", esc(val("t_host")) + ' <span class="text-muted">（= Agent 主机）</span>');
+    } else {
+      html += _wizRow("数据库 IP 地址 / 端口", esc(val("t_host")) + " : " + esc(val("t_port")));
+    }
+    html += _wizRow("数据库用户名", esc(val("t_username")));
     html += _wizRow("数据库 / 实例名", val("t_db_name") ? esc(val("t_db_name")) : '<span class="text-muted">留空 = 全实例备份</span>');
     html += _wizRow("密码", val("t_password") ? "已填写" : (val("t_id") ? "沿用已存密码" : '<span class="text-danger">未填写</span>'));
     html += _wizSection("备份计划");
@@ -2128,6 +2296,21 @@
       collectProbackup(eo);
       const sshId = val("t_ssh_host");
       if (sshId) eo.ssh_host_id = Number(sshId); else delete eo.ssh_host_id;
+      // 连接方式 = Agent 代理：落库所选 Agent 主机 id（后端按 id 直接解析通道，
+      // 不再依赖用数据库地址去匹配 Agent/SSH），并忽略 SSH 通道配置（Agent 免 SSH）。
+      if (isAgentMode()) {
+        const agentId = val("t_agent_host");
+        if (!agentId) {
+          toast("连接方式为「Agent 代理」时，请先选择 Agent 主机", "danger");
+          return;
+        }
+        applyAgentHost();                 // 幂等：确保 host = 所选 Agent 主机
+        eo.agent_host_id = Number(agentId);
+        delete eo.ssh_cred;
+        delete eo.ssh_host_id;
+      } else {
+        delete eo.agent_host_id;
+      }
       // 限速时段（仅填写了起止时间才生效；与带宽=0 互斥无意义自动忽略）
       if ($("t_rate_start") && $("t_rate_end")) {
         const rs = $("t_rate_start").value, re = $("t_rate_end").value;
@@ -2229,7 +2412,7 @@
       if (!data.name.trim()) { toast("请填写任务名称", "danger"); return; }
       if (id) { await api("PUT", `/api/tasks/${id}`, data); toast("任务已更新"); }
       else    { await api("POST", "/api/tasks", data); toast("任务已创建"); }
-      if (taskModal) taskModal.hide();
+      if (taskModal) taskModal.close();
       // 注意：刷新列表的失败不应覆盖"已保存"的成功事实。
       // 否则用户明明看到"任务已创建"却立即被"保存失败"覆盖，
       // 而且 DB 里任务其实已经在了。这是误导性错误，必须分离。
@@ -2275,7 +2458,7 @@
         <td>${esc(t.backup_type_display || t.backup_type)}</td>
         <td>${esc(t.backup_mode_display || (t.backup_mode === "physical" ? "物理备份" : "逻辑备份"))}</td>
         <td>${scheduleCell(t)}</td>
-        <td>${t.enabled ? statusBadge(t.last_status || "never") : '<span class="badge bg-secondary">' + T("已停用") + '</span>'}${t._running && t._progress != null
+        <td>${t.enabled ? statusBadge(t.last_status || "never") : '<span class="stx-badge stx-badge--neutral">' + T("已停用") + '</span>'}${t._running && t._progress != null
           ? `<div class="progress mt-1" style="height:6px;min-width:96px"><div class="progress-bar progress-bar-striped progress-bar-animated" style="width:${t._progress}%;background:#0d9488"></div></div><div class="small text-muted mt-1" style="font-size:11px">${esc(t._stage || "")} ${t._progress}%</div>`
           : ""}</td>
         <td>${fmtTime(t.last_run_at) || "-"}</td>
@@ -2415,6 +2598,14 @@
     });
   }
 
+  /** 任务增删改后刷新当前页面列表：文件备份页刷文件任务，其它页刷数据库任务。
+   *  克隆/删除在两类任务榜上共用同一入口，避免各写一份造成"克隆成功但列表没变"。 */
+  async function refreshTaskListAfterMutation() {
+    if ($("fileTaskTable")) { await loadFileTasks(); return; }
+    await loadTasks();
+  }
+  window.refreshTaskListAfterMutation = refreshTaskListAfterMutation;
+
   window.cloneTask = async (id) => {
     const ok = await confirmDialog({
       title: "确认克隆该任务？",
@@ -2426,7 +2617,7 @@
     try {
       const r = await api("POST", `/api/tasks/${id}/clone`);
       toast(r.message || "已克隆", "success");
-      await loadTasks();
+      await refreshTaskListAfterMutation();
     } catch (e) {
       toast("克隆失败: " + e.message, "danger", 5000);
     }
@@ -2444,7 +2635,7 @@
     try {
       await verifyGate((code) =>
         api("DELETE", `/api/tasks/${id}`, code ? { verify_code: code } : undefined));
-      toast("已删除"); await loadTasks();
+      toast("已删除"); await refreshTaskListAfterMutation();
     } catch (e) { toast(e.message, "danger"); }
   };
   window.stopTask = async (id) => {
@@ -2466,20 +2657,20 @@
   window.liveLog = async (id) => {
     // 实时日志弹窗：2.5s 轮询，任务终态后停止轮询
     // BKP.$ 对缺失元素返回万能 Proxy（真值），不能用它判断 DOM 存在与否：
-    // 否则动态弹窗永不插入，new bootstrap.Modal(Proxy) 静默失败 → 点击日志无反应。
+    // 否则动态弹窗永不插入，STX.modal(Proxy) 静默失败 → 点击日志无反应。
     const byId = (x) => document.getElementById(x);
     let modal = byId("liveLogModal");
     if (!modal) {
       document.body.insertAdjacentHTML("beforeend", `
-      <div class="modal fade" id="liveLogModal" tabindex="-1">
-        <div class="modal-dialog modal-xl modal-dialog-scrollable">
-          <div class="modal-content">
-            <div class="modal-header">
-              <h5 class="modal-title"><i class="bi bi-terminal"></i> 备份实时日志
-                <span class="badge bg-warning text-dark ms-2" id="liveLogStatus">running</span></h5>
-              <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      <dialog class="stx-modal stx-modal--xl" id="liveLogModal">
+        
+          
+            <div class="stx-modal-head">
+              <h5 class="stx-modal-title"><i class="bi bi-terminal"></i> 备份实时日志
+                <span class="stx-badge stx-badge--warning ms-2" id="liveLogStatus">running</span></h5>
+              <button type="button" class="stx-modal-x" data-close aria-label="关闭"><i class="bi bi-x-lg"></i></button>
             </div>
-            <div class="modal-body">
+            <div class="stx-modal-body">
               <div id="liveLogProgressWrap" style="display:none" class="mb-2">
                 <div class="d-flex justify-content-between small text-muted mb-1">
                   <span id="liveLogStage">-</span><span id="liveLogPct">0%</span>
@@ -2492,16 +2683,16 @@
                    class="p-3 rounded small font-monospace mb-0">加载中…</pre>
               <div class="small text-muted mt-2">每 2.5 秒自动刷新；任务结束后停止刷新。</div>
             </div>
-          </div>
-        </div>
-      </div>`);
+          
+        
+      </dialog>`);
       modal = byId("liveLogModal");
-      modal.addEventListener("hidden.bs.modal", () => {
+      modal.addEventListener("stx:closed", () => {
         if (_liveLogTimer) { clearInterval(_liveLogTimer); _liveLogTimer = null; }
       });
     }
     try {
-      new bootstrap.Modal(modal).show();
+      STX.modal(modal).show();
     } catch (e) {
       toast("日志弹窗打开失败: " + (e && e.message ? e.message : e), "danger");
       return;
@@ -2513,7 +2704,7 @@
         if (!badge || !pre) return;
         badge.textContent = r.status;
         badge.className = "badge ms-2 " + (
-          r.status === "running" ? "bg-warning text-dark" :
+          r.status === "running" ? "stx-badge--warning" :
           r.status === "success" ? "bg-success" :
           r.status === "cancelled" ? "bg-secondary" : "bg-danger");
         pre.textContent = r.log_tail || "（暂无日志输出）";
@@ -2607,9 +2798,7 @@
   let cleanupModal = null;
 
   function _cleanupModal() {
-    if (!cleanupModal && window.bootstrap && bootstrap.Modal) {
-      cleanupModal = new bootstrap.Modal($("cleanupModal"));
-    }
+    if (!cleanupModal && window.STX) cleanupModal = STX.modal($("cleanupModal"));
     return cleanupModal;
   }
 
@@ -2667,29 +2856,27 @@
 
   function promptOpVerifyCode(displayCode) {
     return new Promise((resolve) => {
-      const wrap = document.createElement("div");
-      wrap.className = "modal fade";
+      const wrap = document.createElement("dialog");
+      wrap.className = "stx-modal stx-modal--sm";
       wrap.innerHTML = `
-        <div class="modal-dialog modal-dialog-centered"><div class="modal-content">
-          <div class="modal-header"><h6 class="modal-title"><i class="bi bi-shield-lock"></i> 高危操作确认</h6>
-            <button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
-          <div class="modal-body">
+          <div class="stx-modal-head"><h3 class="stx-modal-title"><i class="bi bi-shield-lock"></i> 高危操作确认</h3>
+            <button type="button" class="stx-modal-x" data-close aria-label="关闭"><i class="bi bi-x-lg"></i></button></div>
+          <div class="stx-modal-body">
             <p class="small text-muted mb-2">该操作影响备份产物或恢复目标，请输入下方验证码确认执行。验证码 5 分钟内有效。</p>
             <div class="text-center mb-3"><span style="font-size:28px;letter-spacing:8px;font-weight:700;font-family:monospace" class="text-primary">${esc(displayCode)}</span></div>
-            <input class="form-control text-center" id="opvc_input" maxlength="4" placeholder="输入 4 位验证码" autocomplete="off">
+            <input class="stx-input text-center" id="opvc_input" maxlength="4" placeholder="输入 4 位验证码" autocomplete="off">
           </div>
-          <div class="modal-footer">
-            <button class="btn btn-outline-secondary" data-bs-dismiss="modal">取消</button>
-            <button class="btn btn-danger" id="opvc_ok">确认执行</button>
-          </div>
-        </div></div>`;
+          <footer class="stx-modal-foot">
+            <button type="button" class="stx-btn stx-btn--outline" data-close>取消</button>
+            <button type="button" class="stx-btn stx-btn--danger-outline" id="opvc_ok">确认执行</button>
+          </footer>`;
       document.body.appendChild(wrap);
-      const modal = new bootstrap.Modal(wrap);
+      const modal = STX.modal(wrap);
       let settled = false;
       const done = (val) => {
         if (settled) return;
         settled = true;
-        modal.hide();
+        modal.close();
         setTimeout(() => { try { wrap.remove(); } catch (e) { /* noop */ } }, 400);
         resolve(val);
       };
@@ -2698,7 +2885,7 @@
       wrap.querySelector("#opvc_input").addEventListener("keydown", (ev) => {
         if (ev.key === "Enter") done((ev.target.value || "").trim());
       });
-      wrap.addEventListener("hidden.bs.modal", () => done(null));
+      wrap.addEventListener("stx:closed", () => done(null));
       modal.show();
       setTimeout(() => { const inp = wrap.querySelector("#opvc_input"); inp && inp.focus(); }, 300);
     });
@@ -2748,7 +2935,7 @@
           <td>${esc((window.__dbTypeNames || {})[p.db_type] || p.db_type || "-")}</td>
           <td class="small">${esc(policy.join(" / ") || "-")}</td>
           <td>${p.total}</td>
-          <td><span class="badge bg-danger">${p.clean_count}</span> <span class="text-muted small">保留 ${p.keep}</span></td>
+          <td><span class="stx-badge stx-badge--danger">${p.clean_count}</span> <span class="text-muted small">保留 ${p.keep}</span></td>
           <td>${esc(BKP.humanSize(p.free_bytes || 0))}${(p.ghost_bytes ? ` <span class="text-muted small" title="另有 ${BKP.humanSize(p.ghost_bytes)} 的备份产物已不在磁盘（幽灵记录），本次只标记清理">(+${p.items.filter((i) => !i.has_file).length} 条产物已丢失)</span>` : "")}</td>
         </tr>`;
       }).join("");
@@ -2796,18 +2983,51 @@
     }
   }
 
-  // 批量导入 CSV
+  // 批量导入（Excel / CSV）
+  // 导入结果必须「看得见」：逐行错误在 toast 里一闪而过等于没有，
+  // 这里用弹窗列出错误行号与原因，用户能照着改表格再导一次。
+  function showImportReport(title, d) {
+    const errs = d.errors || [];
+    const names = d.created_names || [];
+    const wrap = document.createElement("dialog");
+    wrap.className = "stx-modal stx-modal--lg";
+    wrap.innerHTML = `
+        <div class="stx-modal-head"><h3 class="stx-modal-title"><i class="bi bi-upload"></i>${esc(title)}</h3>
+          <button type="button" class="stx-modal-x" data-close aria-label="关闭"><i class="bi bi-x-lg"></i></button></div>
+        <div class="stx-modal-body">
+          <div class="d-flex gap-2 flex-wrap mb-3">
+            <span class="stx-badge stx-badge--success-outline">新增 ${d.created || 0}</span>
+            <span class="stx-badge stx-badge--neutral">跳过 ${d.skipped || 0}</span>
+            <span class="stx-badge ${errs.length ? "stx-badge--danger" : "stx-badge--outline"}">错误 ${errs.length}</span>
+          </div>
+          ${names.length ? '<div class="small text-muted mb-2">已创建：' + esc(names.slice(0, 10).join("、")) + (names.length > 10 ? ` 等 ${names.length} 个` : "") + "</div>" : ""}
+          ${errs.length ? '<div class="stx-alert stx-alert--danger"><div class="stx-alert-body"><b>以下行未导入，请修正表格后重试</b>' +
+            '<div style="max-height:280px;overflow:auto;font-size:12px;line-height:1.7">' +
+            errs.map((e) => "• " + esc(e)).join("<br>") + "</div></div></div>"
+            : '<div class="small text-muted">全部行导入成功。任务默认为「启用」列填写的状态，请到任务列表核对后再执行。</div>'}
+        </div>
+        <footer class="stx-modal-foot"><button type="button" class="stx-btn stx-btn--outline stx-btn--sm" data-close>关闭</button></footer>`;
+    document.body.appendChild(wrap);
+    const modal = STX.modal(wrap);
+    wrap.addEventListener("stx:closed", () => setTimeout(() => { try { wrap.remove(); } catch (e) { /* noop */ } }, 400));
+    wrap.querySelectorAll("[data-close]").forEach((b) => {
+      b.addEventListener("click", (ev) => { ev.preventDefault(); modal.close(); });
+    });
+    modal.show();
+  }
+  window.showImportReport = showImportReport;
+
   window.importTasksCsv = () => {
     const inp = document.createElement("input");
-    inp.type = "file"; inp.accept = ".csv";
+    inp.type = "file"; inp.accept = ".xlsx,.xlsm,.csv";
     inp.onchange = async () => {
       if (!inp.files[0]) return;
       const fd = new FormData(); fd.append("file", inp.files[0]);
       try {
         const res = await fetch("/api/tasks/import", { method: "POST", body: fd });
         const d = await res.json();
-        toast(`导入完成：新增 ${d.created} 条，跳过 ${d.skipped} 条${d.errors.length ? "，错误 " + d.errors.length + " 条" : ""}`, d.errors.length ? "warning" : "success");
-        if (d.errors.length) console.warn("导入错误:", d.errors);
+        if (!res.ok) { toast(d.error || "导入失败", "danger"); return; }
+        showImportReport("数据库备份任务导入结果", d);
         await loadTasks();
       } catch (e) { toast("导入失败: " + e.message, "danger"); }
     };
@@ -2815,11 +3035,110 @@
   };
 
   // ------------------------- 备份记录 -------------------------
+  // ---- 备份记录「类型」筛选（2026-12-04）----
+  // 用户要求：对象存储/网络存储/网络设备/操作系统/虚机平台/容器集群/AI 模型/知识库
+  // 的备份记录统一到「备份记录」页按类型查看。这里按 db_type 归组，
+  // 兼容历史命名（ai/ai_backup、rag/rag_backup、container/docker/k8s、synology/ndmp）。
+  const REC_TYPE_GROUPS = {
+    // hdfs 走的是「文件系统/目录」备份语义，放进文件目录；否则它会被算进「库表数据」
+    file: ["file", "hdfs"],
+    object_storage: ["object_storage"],
+    nas: ["synology", "ndmp"],
+    netdev: ["netdev"],
+    os: ["os"],
+    vm: ["vm"],
+    container: ["container", "docker", "k8s"],
+    ai: ["ai", "ai_backup"],
+    rag: ["rag", "rag_backup"],
+    // LAN-Free 磁带（san）：历史上不归任何专类，导致记录只能从「全部类型」里翻
+    tape: ["san", "tape"],
+  };
+  // 非「库表数据」的专类集合（含 LAN-Free 磁带 san，它不归任何专类下拉项）
+  const REC_SPECIAL_TYPES = (function () {
+    const out = ["san"];
+    Object.keys(REC_TYPE_GROUPS).forEach((k) =>
+      REC_TYPE_GROUPS[k].forEach((x) => out.push(x)));
+    return out;
+  })();
+
+  function recTypeMatch(r, typeKey) {
+    if (!typeKey) return true;
+    const dt = String((r && r.db_type) || "").toLowerCase();
+    if (typeKey === "db") return REC_SPECIAL_TYPES.indexOf(dt) < 0;
+    return (REC_TYPE_GROUPS[typeKey] || []).indexOf(dt) >= 0;
+  }
+  window.recTypeMatch = recTypeMatch;
+
+  // 异源记录行（操作系统 / 虚机平台 / 网络设备 / AI 模型）的降级渲染。
+  // 这些行的主键属于各自的表，不能拿去调 backup_records 的接口（锁定/校验/克隆/
+  // 恢复预检/副本…），所以这里只给「去原页」与「恢复入口」，并如实标明来源。
+  function renderUnifiedRow(r, no) {
+    const srcLabel = r.src_label || "来源页";
+    const st = String(r.status || "");
+    const sizeTxt = (r.size_human || BKP.humanSize(r.size_bytes || 0) || "-")
+      + (r.file_count ? ` · ${r.file_count} ${T("个文件")}` : "");
+    const ck = r.checksum
+      ? `<code class="small" title="${esc(r.checksum)}">${esc(String(r.checksum).slice(0, 12))}</code>`
+      : '<span class="text-muted small">-</span>';
+    const acts = [];
+    // 各来源的专属动作：所属页面的记录表已全部收敛到本页，所以这里必须保留
+    // 各自可用的动作，否则「记录搬过来、事办不了」。
+    if (r.source === "os" && st === "success" && r.backup_path) {
+      acts.push(`<a class="stx-btn stx-btn--sm stx-btn--outline" href="/os-backup?record=${r.id}" title="到操作系统备份页执行整机恢复（已自动选中该记录）">${T("恢复")}</a>`);
+    }
+    if (r.source === "os") {
+      acts.push(`<button class="stx-btn stx-btn--sm stx-btn--danger-outline" onclick="deleteOsRecord(${r.id})" title="删除该条操作系统备份记录（默认只删记录，归档文件保留）"><i class="bi bi-trash"></i></button>`);
+    }
+    if (r.source === "vm" && st === "success" && r.backup_path) {
+      acts.push(`<a class="stx-btn stx-btn--sm stx-btn--outline" href="/restore?rp_id=${r.id}&type=vm" title="到统一恢复中心：原位还原 / 克隆为新虚机 / 隔离网络验证">${T("恢复")}</a>`);
+    }
+    if (r.source === "netdev" && st === "success" && r.backup_path) {
+      acts.push(`<a class="stx-btn stx-btn--sm stx-btn--outline" href="/netdev?record=${r.id}" title="在线查看该设备的配置文件内容（配置版本比对也在网络设备页）"><i class="bi bi-eye"></i> ${T("查看配置")}</a>`);
+      acts.push(`<a class="stx-btn stx-btn--sm stx-btn--outline" href="/api/netdev/backups/${r.id}/download" title="下载该设备的配置文件"><i class="bi bi-download"></i> ${T("下载")}</a>`);
+    }
+    return `<tr>
+      <td><input type="checkbox" class="stx-checkbox" disabled title="${T("来自其它记录表，不能参与本页批量操作")}"></td>
+      <td>${no}</td>
+      <td>${esc(r.biz_label || r.task_name || "-")}</td>
+      <td><code>${esc(r.host_ip || "-")}</code></td>
+      <td>${esc(r.db_type_display || r.db_type || "-")} <span class="stx-badge stx-badge--outline" title="${T("该记录来自")} ${esc(srcLabel)}">${esc(srcLabel)}</span></td>
+      <td>${esc(r.backup_mode_display || "-")}</td>
+      <td title="${esc(r.finished_at || "")}">${esc(fmtTime(r.started_at))}</td>
+      <td>${esc(fmtDuration(r.duration_sec))}</td>
+      <td>${statusBadge(r.status)}${r.verified ? ` <span class="stx-badge stx-badge--success" title="${esc(r.verify_msg || T("已校验"))}">${T("校验✓")}</span>` : ""}</td>
+      <td>${esc(sizeTxt)}</td>
+      <td>${ck}</td>
+      <td class="text-truncate" style="max-width:170px" title="${esc(r.detail || "")}">${esc(r.detail || "-")}</td>
+      <td class="text-end">${acts.join(" ")}</td>
+    </tr>`;
+  }
+
+  // 删除一条操作系统备份记录（操作系统页的记录表已收敛到本页，删除入口保留在这里）。
+  // 默认只删记录、保留归档产物——与操作系统页原逻辑一致，避免误删取证材料。
+  window.deleteOsRecord = async function (id) {
+    if (!confirm(`确认删除这条操作系统备份记录？（只删记录，归档文件保留在磁盘上；如需连产物一起删，请到操作系统备份页处理）`)) return;
+    try {
+      await api("DELETE", `/api/os-backup/records/${id}`);
+      toast("记录已删除", "success");
+      loadRecords();
+    } catch (e) {
+      toast("删除失败: " + (e.message || e), "danger");
+    }
+  };
+
   async function loadRecords() {
     const tid = $("filterTask").value;
     const kw = ($("recordSearch")?.value || "").trim();
     const urlParams = new URLSearchParams(location.search);
     const pid = urlParams.get("policy_id");
+    // 下钻：/records?type=object_storage 等直接预置类型筛选（只应用一次，
+    // 否则用户手动改下拉会被 URL 反复改回去）
+    if (!window._recordTypeFromUrl) {
+      window._recordTypeFromUrl = true;
+      const qType = urlParams.get("type");
+      if (qType && $("recordTypeFilter")) $("recordTypeFilter").value = qType;
+    }
+    const typeKey = ($("recordTypeFilter")?.value || "");
     // 下钻支持：/records?status=failed 直接预置状态筛选。
     // 只应用一次——否则用户把下拉切回「全部状态」触发 loadRecords 时，
     // URL 参数又把它重置回 failed，表现为"筛选清不掉"。
@@ -2834,22 +3153,33 @@
     if (tid) q.push("task_id=" + encodeURIComponent(tid));
     if (kw) q.push("keyword=" + encodeURIComponent(kw));
     if (pid) q.push("policy_id=" + encodeURIComponent(pid));
+    // 记录来源：操作系统 / 虚机平台 / 网络设备 / AI 模型的记录各在自己的表里，
+    // 「全部类型」必须 source=all 才会合并进来（2026-12-04 用户要求：这些记录统一在
+    // 「备份记录」一级菜单里看）。其它类型仍只查 backup_records，避免无谓扫四张表。
+    const _UNION_TYPES = ["os", "vm", "netdev", "ai"];
+    let _src = "backup";
+    if (!typeKey) _src = "all";
+    else if (_UNION_TYPES.indexOf(typeKey) >= 0) _src = typeKey;
+    q.push("source=" + _src);
     const url = "/api/records" + (q.length ? "?" + q.join("&") : "");
     const recs0 = await api("GET", url);
     const stFilter = ($("recordStatusFilter")?.value || "");
-    const recs = stFilter ? recs0.filter((r) => r.status === stFilter) : recs0;
+    const recs = (stFilter ? recs0.filter((r) => r.status === stFilter) : recs0)
+      .filter((r) => recTypeMatch(r, typeKey));
     window.recordSel = window.recordSel || new Set();
     const pg = Pager.slice("records", recs);
     $("recordTable").innerHTML = pg.list.map((r, ri) => {
+      // 异源行（操作系统/虚机/网络设备/AI）走降级渲染，不套用 backup_records 的操作按钮
+      if (r && r.is_unified) return renderUnifiedRow(r, pg.startNo + ri);
       // CDC 基线（binlog / wal_lsn）
       let cdc = '-';
       if (r.binlog_file && r.binlog_pos) cdc = `<code class="small">${esc(r.binlog_file)}:${r.binlog_pos}</code>`;
       else if (r.wal_lsn) cdc = `<code class="small">${esc(r.wal_lsn)}</code>`;
       // 校验徽章：title 显示本次自动校验的结论原文（L1 校验和 + L2 产物格式探测）
       const verifyBadge = r.verified
-        ? `<span class="badge bg-success" title="已自动校验（产物级：sha256 完整性 + 产物格式头探测；不等于真实恢复验证）。结论：${esc(r.verify_msg || '通过')}">校验✓</span>`
+        ? `<span class="stx-badge stx-badge--success" title="已自动校验（产物级：sha256 完整性 + 产物格式头探测；不等于真实恢复验证）。结论：${esc(r.verify_msg || '通过')}">校验✓</span>`
         : (r.verify_msg
-          ? `<span class="badge bg-warning text-dark" title="自动校验未通过：${esc(r.verify_msg)}">未校验</span>`
+          ? `<span class="stx-badge stx-badge--warning" title="自动校验未通过：${esc(r.verify_msg)}">未校验</span>`
           : '');
       // 操作按钮（仅 success 状态可恢复）
       const canRestore = (r.status === "success" || r.status === "simulated");
@@ -2859,63 +3189,75 @@
       // PITR：MySQL/PG 走日志回放；Oracle 走 RMAN RESTORE/RECOVER（时间点或 SCN）
       const pitrSupported = isMysqlFamily || dbType === 'oracle';
       const actions = r.backup_path ? [
-        `<a class="btn btn-sm btn-outline-secondary" href="/api/records/${r.id}/download">下载</a>`,
+        `<a class="stx-btn stx-btn--sm stx-btn--outline" href="/api/records/${r.id}/download">下载</a>`,
       ] : [];
       // 文件备份产物支持归档内单文件浏览/下载/校验（对照容灾一体机需求）
       if (r.backup_path && dbType === "file" && !r.quarantined) {
-        actions.push(`<button class="btn btn-sm btn-outline-info" onclick="openArchiveModal(${r.id})" title="浏览备份归档内的单个文件：查看/下载/校验 SHA256"><i class="bi bi-folder2-open"></i> 浏览文件</button>`);
+        actions.push(`<button class="stx-btn stx-btn--sm stx-btn--outline" onclick="openArchiveModal(${r.id})" title="浏览备份归档内的单个文件：查看/下载/校验 SHA256"><i class="bi bi-folder2-open"></i> 浏览文件</button>`);
+      }
+      // 通用恢复入口：跳到「数据恢复」页并预选本条记录（对象存储/文件/库表同一通道）。
+      // 统一记录目录要能直接办事，否则用户还得去各专页重新找记录（2026-12-04 用户要求）。
+      if (canRestore && (r.status === "success" || r.status === "simulated")) {
+        actions.unshift(`<a class="stx-btn stx-btn--sm stx-btn--outline" href="/restore?record_id=${r.id}" title="到数据恢复页恢复该备份（已预选本条记录）">${T("恢复")}</a>`);
       }
       if (r.status === "failed" || r.status === "error") {
-        actions.unshift(`<button class="btn btn-sm btn-danger" onclick="viewRecordLog(${r.id})" title="查看失败详情"><i class="bi bi-exclamation-triangle"></i> 日志</button>`);
+        actions.unshift(`<button class="stx-btn stx-btn--sm stx-btn--danger-outline" onclick="viewRecordLog(${r.id})" title="查看失败详情"><i class="bi bi-exclamation-triangle"></i> 日志</button>`);
       } else if (r.message && r.message.length > 0) {
-        actions.unshift(`<button class="btn btn-sm btn-outline-secondary" onclick="viewRecordLog(${r.id})" title="查看详细日志"><i class="bi bi-file-text"></i></button>`);
+        actions.unshift(`<button class="stx-btn stx-btn--sm stx-btn--outline" onclick="viewRecordLog(${r.id})" title="查看详细日志"><i class="bi bi-file-text"></i></button>`);
       }
       if (canRestore) {
         if (r.locked) {
-          actions.push(`<button class="btn btn-sm btn-outline-warning" onclick="unlockRecord(${r.id})" title="解除保留锁定（需安全权限并填写原因，留 critical 审计）"><i class="bi bi-unlock"></i></button>`);
+          actions.push(`<button class="stx-btn stx-btn--sm stx-btn--outline" onclick="unlockRecord(${r.id})" title="解除保留锁定（需安全权限并填写原因，留 critical 审计）"><i class="bi bi-unlock"></i></button>`);
         } else {
-          actions.push(`<button class="btn btn-sm btn-outline-secondary" onclick="lockRecord(${r.id})" title="施加保留锁定（WORM，禁止清理/删除产物）"><i class="bi bi-lock"></i></button>`);
+          actions.push(`<button class="stx-btn stx-btn--sm stx-btn--outline" onclick="lockRecord(${r.id})" title="施加保留锁定（WORM，禁止清理/删除产物）"><i class="bi bi-lock"></i></button>`);
         }
-        actions.push(`<button class="btn btn-sm btn-outline-secondary" onclick="verifyRecordIntegrity(${r.id})" title="完整性复检：重算 sha256 与基线比对，漂移将触发防勒索隔离"><i class="bi bi-fingerprint"></i></button>`);
-        actions.push(`<button class="btn btn-sm btn-outline-warning" onclick="runSecurityCheck(${r.id})" title="恢复点安全检测（体积突变/熵值/结构嗅探，启发式，非病毒查杀；结论落库）"><i class="bi bi-shield-check"></i></button>`);
-        actions.push(`<button class="btn btn-sm btn-outline-info" onclick="BKP.runRestorePrecheck(${r.id})" title="恢复预检：先探测产物/完整性/目标端/工具/空间能否支持恢复"><i class="bi bi-clipboard2-check"></i></button>`);
-        actions.push(`<button class="btn btn-sm btn-outline-secondary" onclick="openPoolReplicas(${r.id})" title="副本分布：该备份在两地三中心各池的副本与取回"><i class="bi bi-collection"></i></button>`);
+        actions.push(`<button class="stx-btn stx-btn--sm stx-btn--outline" onclick="verifyRecordIntegrity(${r.id})" title="完整性复检：重算 sha256 与基线比对，漂移将触发防勒索隔离"><i class="bi bi-fingerprint"></i></button>`);
+        actions.push(`<button class="stx-btn stx-btn--sm stx-btn--outline" onclick="runSecurityCheck(${r.id})" title="恢复点安全检测（体积突变/熵值/结构嗅探，启发式，非病毒查杀；结论落库）"><i class="bi bi-shield-check"></i></button>`);
+        actions.push(`<button class="stx-btn stx-btn--sm stx-btn--outline" onclick="BKP.runRestorePrecheck(${r.id})" title="恢复预检：先探测产物/完整性/目标端/工具/空间能否支持恢复"><i class="bi bi-clipboard2-check"></i></button>`);
+        actions.push(`<button class="stx-btn stx-btn--sm stx-btn--outline" onclick="openPoolReplicas(${r.id})" title="副本分布：该备份在两地三中心各池的副本与取回"><i class="bi bi-collection"></i></button>`);
         // 存储副本：备份产物已复制到存储目标（MinIO/S3/SFTP/dedup/NFS…）才显示，
         // 点开可看对象键并从存储取回——本地被清理或磁盘损坏时仍能恢复。
         if (r.remote_copies && String(r.remote_copies) !== "[]") {
-          actions.push(`<button class="btn btn-sm btn-outline-secondary" onclick="openRemoteCopies(${r.id})" title="存储副本：该备份在各存储目标上的对象位置，可一键取回（校验 SHA256）"><i class="bi bi-cloud-check"></i></button>`);
+          actions.push(`<button class="stx-btn stx-btn--sm stx-btn--outline" onclick="openRemoteCopies(${r.id})" title="存储副本：该备份在各存储目标上的对象位置，可一键取回（校验 SHA256）"><i class="bi bi-cloud-check"></i></button>`);
         }
         // 克隆入口挂在记录（文件）下：直达克隆页并预填该记录
         const _cloneable = dbType && ["file", "vm", "object_storage", "synology", "netdev"].indexOf(dbType) < 0;
         if (_cloneable) {
-          actions.push(`<a class="btn btn-sm btn-outline-info" href="/clone?record=${r.id}" title="克隆服务：从该备份产物拉起隔离克隆库（VDB）"><i class="bi bi-layers"></i></a>`);
+          actions.push(`<a class="stx-btn stx-btn--sm stx-btn--outline" href="/clone?record=${r.id}" title="克隆服务：从该备份产物拉起隔离克隆库（VDB）"><i class="bi bi-layers"></i></a>`);
         }
       }
       if (actions.length === 0) actions.push('<span class="text-muted">-</span>');
       if (canRestore && pitrSupported) {
-        actions.push(`<button class="btn btn-sm btn-outline-primary" onclick="openPitrModal(${r.id}, '${dbType}')" title="${dbType === 'oracle' ? 'Oracle PITR：RMAN 恢复到指定时间点或 SCN（含可恢复性校验 dry-run）' : '任意时间点恢复'}">PITR</button>`);
+        actions.push(`<button class="stx-btn stx-btn--sm stx-btn--outline" onclick="openPitrModal(${r.id}, '${dbType}')" title="${dbType === 'oracle' ? 'Oracle PITR：RMAN 恢复到指定时间点或 SCN（含可恢复性校验 dry-run）' : '任意时间点恢复'}">PITR</button>`);
       }
       if (canRestore && isMysqlFamily) {
-        actions.push(`<button class="btn btn-sm btn-outline-info" onclick="openObjectModal(${r.id})" title="表级/对象级精准恢复（从备份产物勾选单表直接恢复）">对象</button>`);
+        actions.push(`<button class="stx-btn stx-btn--sm stx-btn--outline" onclick="openObjectModal(${r.id})" title="表级/对象级精准恢复（从备份产物勾选单表直接恢复）">对象</button>`);
+      }
+      // 对象存储：对象级细粒度恢复的清单弹窗在对象存储页（记录表已收敛到本页，
+      // 这里保留直达入口，打开该记录的归档内对象清单）
+      if (r.backup_path && dbType === "object_storage" && !r.quarantined) {
+        actions.push(`<a class="stx-btn stx-btn--sm stx-btn--outline" href="/object_storage?record=${r.id}" title="打开该备份的归档内对象清单，可按对象细粒度恢复"><i class="bi bi-list-ul"></i> ${T("对象")}</a>`);
+      }
+      // 容器集群：产物清单（MANIFEST/成员/命名空间）在容器页，记录表收敛后保留直达入口
+      if (r.backup_path && ["docker", "container", "k8s"].indexOf(dbType) >= 0) {
+        actions.push(`<a class="stx-btn stx-btn--sm stx-btn--outline" href="/container?record=${r.id}" title="查看该备份的产物清单（MANIFEST / 成员 / 命名空间）"><i class="bi bi-list-ul"></i> ${T("明细")}</a>`);
       }
       const secBadge = r.quarantined
-        ? '<span class="badge bg-danger" title="已被防勒索隔离：禁止恢复与下载">已隔离</span>'
+        ? '<span class="stx-badge stx-badge--danger" title="已被防勒索隔离：禁止恢复与下载">已隔离</span>'
         : (r.security_level === "suspect"
-          ? '<span class="badge bg-warning" title="安全检测发现可疑特征，需人工复核">可疑</span>'
-          : (r.locked ? '<span class="badge bg-success" title="保留锁定中：禁止清理/删除">锁定</span>' : ""));
+          ? '<span class="stx-badge stx-badge--warning" title="安全检测发现可疑特征，需人工复核">可疑</span>'
+          : (r.locked ? '<span class="stx-badge stx-badge--success" title="保留锁定中：禁止清理/删除">锁定</span>' : ""));
       const checked = window.recordSel.has(r.id) ? " checked" : "";
       // 备份方式（物理/逻辑/自定义/文件…）：物理 vs 逻辑用不同底色区分，
       // 历史记录该列为空时后端按任务配置推断，title 标注“推断”不冒充事实。
+      // 备份方式：纯文本（2026-12-04 用户要求去掉背景色/加粗，只用 title 说明来源）
       const _modeTxt = r.backup_mode_display || "-";
-      const _modeCls = r.backup_mode === "physical" ? "bg-secondary"
-        : (r.backup_mode === "logical" ? "bg-info text-dark"
-          : "bg-light text-dark border");
       const modeCell = r.backup_mode
-        ? `<span class="badge ${_modeCls}" title="${r.backup_mode_inferred
+        ? `<span title="${r.backup_mode_inferred
           ? '历史记录未单独存备份方式，此处按任务当前配置推断' : '创建记录时落库的实际备份方式'}">${esc(_modeTxt)}</span>`
         : "-";
       return `<tr>
-        <td><input type="checkbox" class="form-check-input rec-sel" data-id="${r.id}"${checked}></td>
+        <td><input type="checkbox" class="stx-checkbox rec-sel" data-id="${r.id}"${checked}></td>
         <td>${pg.startNo + ri}</td>
         <td>${fmtBizCell(r)}</td>
         <td><code>${esc(r.host_ip || "-")}</code></td>
@@ -3033,7 +3375,7 @@
         return;
       }
       if (!recordLogModal) {
-        recordLogModal = new bootstrap.Modal(document.getElementById("recordLogModal"));
+        recordLogModal = STX.modal(document.getElementById("recordLogModal"));
       }
       recordLogModal.show();
     } catch (e) {
@@ -3092,54 +3434,50 @@
            <span class="small text-muted">（备份时未启用存储目标，或复制失败）</span>`);
     const rows = copies.length ? copies.map((c) => {
       const st = !c.target_exists
-        ? '<span class="badge bg-secondary">目标已删除</span>'
+        ? '<span class="stx-badge stx-badge--neutral">目标已删除</span>'
         : (!c.target_enabled
-          ? '<span class="badge bg-warning text-dark">已停用</span>'
-          : '<span class="badge bg-success">可用</span>');
+          ? '<span class="stx-badge stx-badge--warning">已停用</span>'
+          : '<span class="stx-badge stx-badge--success">可用</span>');
       const disabled = (c.target_exists && c.target_enabled) ? "" : "disabled";
       return `<tr>
         <td class="small">${esc(c.target_name || "-")}</td>
-        <td><span class="badge bg-light text-dark">${esc(c.type || "-")}</span></td>
+        <td><span class="stx-badge stx-badge--outline">${esc(c.type || "-")}</span></td>
         <td class="small font-code text-break" style="max-width:320px">${esc(c.object_key || "-")}</td>
         <td class="small">${c.size ? BKP.humanSize(c.size) : "-"}</td>
         <td class="small">${fmtTime(c.at)}</td>
         <td>${st}</td>
-        <td><button class="btn btn-sm btn-outline-primary" ${disabled}
+        <td><button class="stx-btn stx-btn--sm stx-btn--outline" ${disabled}
              onclick="fetchFromStorage(${id}, ${c.target_id})">
              <i class="bi bi-cloud-arrow-down me-1"></i>取回</button></td>
       </tr>`;
     }).join("") : `<tr><td colspan="7" class="text-center text-muted py-3">
         没有远端副本。到「存储管理」新增并启用存储目标后，新的备份会自动复制过去。</td></tr>`;
     const html = `
-      <div class="modal fade" id="remoteCopiesModal" tabindex="-1">
-        <div class="modal-dialog modal-xl">
-          <div class="modal-content">
-            <div class="modal-header py-2">
-              <h6 class="modal-title">存储副本（记录 ${id}）</h6>
-              <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      <dialog class="stx-modal stx-modal--xl" id="remoteCopiesModal">
+            <div class="stx-modal-head">
+              <h3 class="stx-modal-title">存储副本（记录 ${id}）</h3>
+              <button type="button" class="stx-modal-x" data-close aria-label="关闭"><i class="bi bi-x-lg"></i></button>
             </div>
-            <div class="modal-body">
+            <div class="stx-modal-body">
               <div class="mb-3">${localTip}</div>
-              <table class="table table-sm align-middle mb-2">
+              <table class="stx-table stx-table--compact align-middle mb-2">
                 <thead><tr>
                   <th>存储目标</th><th>类型</th><th>对象键</th><th>大小</th>
                   <th>复制时间</th><th>状态</th><th>操作</th>
                 </tr></thead>
                 <tbody>${rows}</tbody>
               </table>
-              <div class="alert alert-info small py-2 mb-0">
+              <div class="stx-alert stx-alert--info small py-2 mb-0">
                 <i class="bi bi-info-circle me-1"></i>
                 取回会把对象下载到 <code>BACKUP_ROOT/fetched/</code> 并核对 SHA256，
                 校验一致才算成功；恢复流程在本地找不到产物时也会自动走这条通道。
               </div>
               <div id="remoteCopiesMsg" class="small mt-2"></div>
             </div>
-          </div>
-        </div>
-      </div>`;
+      </dialog>`;
     document.getElementById("remoteCopiesModal")?.remove();
     document.body.insertAdjacentHTML("beforeend", html);
-    new bootstrap.Modal(document.getElementById("remoteCopiesModal")).show();
+    STX.modal(document.getElementById("remoteCopiesModal")).show();
   };
 
   window.fetchFromStorage = async (recId, targetId) => {
@@ -3172,42 +3510,38 @@
       return;
     }
     const badge = {
-      clean: '<span class="badge bg-success">未发现异常</span>',
-      suspect: '<span class="badge bg-danger">发现可疑特征</span>',
-      unknown: '<span class="badge bg-secondary">无法判定</span>',
+      clean: '<span class="stx-badge stx-badge--success">未发现异常</span>',
+      suspect: '<span class="stx-badge stx-badge--danger">发现可疑特征</span>',
+      unknown: '<span class="stx-badge stx-badge--neutral">无法判定</span>',
     }[res.level] || esc(res.level);
     const rows = (res.checks || []).map((c) => {
       const b = {
-        clean: '<span class="badge bg-success">正常</span>',
-        suspect: '<span class="badge bg-danger">可疑</span>',
-        unknown: '<span class="badge bg-secondary">不判定</span>',
+        clean: '<span class="stx-badge stx-badge--success">正常</span>',
+        suspect: '<span class="stx-badge stx-badge--danger">可疑</span>',
+        unknown: '<span class="stx-badge stx-badge--neutral">不判定</span>',
       }[c.level] || esc(c.level);
       return `<tr><td>${esc(c.item)}</td><td>${b}</td><td class="small">${esc(c.message)}</td></tr>`;
     }).join("");
     const html = `
-      <div class="modal fade" id="secCheckModal" tabindex="-1">
-        <div class="modal-dialog modal-lg">
-          <div class="modal-content">
-            <div class="modal-header py-2">
-              <h6 class="modal-title">恢复点安全检测（记录 ${id}）${badge}</h6>
-              <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      <dialog class="stx-modal stx-modal--lg" id="secCheckModal">
+            <div class="stx-modal-head">
+              <h3 class="stx-modal-title">恢复点安全检测（记录 ${id}）${badge}</h3>
+              <button type="button" class="stx-modal-x" data-close aria-label="关闭"><i class="bi bi-x-lg"></i></button>
             </div>
-            <div class="modal-body">
-              <div class="alert alert-warning small mb-2 py-2">
+            <div class="stx-modal-body">
+              <div class="stx-alert stx-alert--warning small mb-2 py-2">
                 启发式检测（体积突变 / 熵值 / 结构嗅探）。离线环境无病毒库，<b>不做病毒查杀</b>；
                 「可疑」仅提示风险并留审计日志，不拦截恢复——是否信任该恢复点请结合业务判断。
               </div>
-              <table class="table table-sm small mb-0">
+              <table class="stx-table stx-table--compact small mb-0">
                 <thead><tr><th>检测项</th><th>结果</th><th>说明</th></tr></thead>
                 <tbody>${rows}</tbody>
               </table>
             </div>
-          </div>
-        </div>
-      </div>`;
+      </dialog>`;
     document.getElementById("secCheckModal")?.remove();
     document.body.insertAdjacentHTML("beforeend", html);
-    secModal = new bootstrap.Modal(document.getElementById("secCheckModal"));
+    secModal = STX.modal(document.getElementById("secCheckModal"));
     secModal.show();
   };
 
@@ -3273,37 +3607,33 @@
   let archiveModal;
   window.openArchiveModal = async (recordId) => {
     const html = `
-      <div class="modal fade" id="archiveModal" tabindex="-1">
-        <div class="modal-dialog modal-xl">
-          <div class="modal-content">
-            <div class="modal-header py-2">
-              <h6 class="modal-title"><i class="bi bi-folder2-open me-1"></i>备份归档文件浏览（记录 ${recordId}）</h6>
-              <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+      <dialog class="stx-modal stx-modal--xl" id="archiveModal">
+            <div class="stx-modal-head">
+              <h3 class="stx-modal-title"><i class="bi bi-folder2-open"></i>备份归档文件浏览（记录 ${recordId}）</h3>
+              <button type="button" class="stx-modal-x" data-close aria-label="关闭"><i class="bi bi-x-lg"></i></button>
             </div>
-            <div class="modal-body py-2">
+            <div class="stx-modal-body">
               <div class="d-flex align-items-center gap-2 mb-2">
-                <input type="text" class="form-control form-control-sm" id="archivePrefix" placeholder="按目录筛选，如 docs/">
-                <button class="btn btn-sm btn-outline-secondary" onclick="loadArchiveFiles(${recordId})">筛选</button>
+                <input type="text" class="stx-input stx-input--sm" id="archivePrefix" placeholder="按目录筛选，如 docs/">
+                <button class="stx-btn stx-btn--sm stx-btn--outline" onclick="loadArchiveFiles(${recordId})">筛选</button>
                 <span class="text-muted small" id="archiveCount"></span>
               </div>
               <div class="row" style="min-height:240px">
-                <div class="col-md-5"><select class="form-select" id="archiveFileList" size="14" onchange="previewArchiveFile(${recordId})"></select></div>
+                <div class="col-md-5"><select class="stx-select" id="archiveFileList" size="14" onchange="previewArchiveFile(${recordId})"></select></div>
                 <div class="col-md-7">
                   <div class="d-flex gap-2 mb-2">
-                    <button class="btn btn-sm btn-outline-primary" onclick="downloadArchiveFile(${recordId})"><i class="bi bi-download me-1"></i>下载</button>
-                    <button class="btn btn-sm btn-outline-info" onclick="verifyArchiveFile(${recordId})"><i class="bi bi-fingerprint me-1"></i>校验 SHA256</button>
+                    <button class="stx-btn stx-btn--sm stx-btn--outline" onclick="downloadArchiveFile(${recordId})"><i class="bi bi-download me-1"></i>下载</button>
+                    <button class="stx-btn stx-btn--sm stx-btn--outline" onclick="verifyArchiveFile(${recordId})"><i class="bi bi-fingerprint me-1"></i>校验 SHA256</button>
                   </div>
                   <pre id="archivePreview" class="bg-light p-2 small" style="max-height:360px;overflow:auto">选择左侧文件以预览内容（二进制以 Base64 显示）</pre>
                   <div id="archiveVerify" class="small mt-2"></div>
                 </div>
               </div>
             </div>
-          </div>
-        </div>
-      </div>`;
+      </dialog>`;
     document.getElementById("archiveModal")?.remove();
     document.body.insertAdjacentHTML("beforeend", html);
-    archiveModal = new bootstrap.Modal(document.getElementById("archiveModal"));
+    archiveModal = STX.modal(document.getElementById("archiveModal"));
     archiveModal.show();
     await loadArchiveFiles(recordId);
   };
@@ -3391,10 +3721,7 @@
       box.innerHTML = tables.map((t) => {
         const val = t.schema ? `${t.schema}.${t.obj_name}` : t.obj_name;
         const label = t.schema ? `${t.schema}.${t.obj_name}` : t.obj_name;
-        return `<div class="form-check">
-          <input class="form-check-input obj-table-cb" type="checkbox" value="${esc(val)}" id="otc_${esc(val)}">
-          <label class="form-check-label" for="otc_${esc(val)}">${esc(label)}</label>
-        </div>`;
+        return `<label class="stx-check" for="otc_${esc(val)}"><input class="obj-table-cb" type="checkbox" value="${esc(val)}" id="otc_${esc(val)}">${esc(label)}</label>`;
       }).join("") + '<div class="text-muted mt-1">共 ' + tables.length + " 张表</div>";
     } catch (e) {
       box.innerHTML = '<div class="text-danger">表清单加载失败: ' + esc(e.message) + "</div>";
@@ -3417,7 +3744,7 @@
       if (!dry && !($("pitr_confirm") && $("pitr_confirm").checked)) {
         toast("破坏性回退必须勾选「我确认执行破坏性回退」", "warning"); return;
       }
-      pitrModal.hide();
+      pitrModal.close();
       const body = { record_id: Number(id), dry_run: dry, confirm: !dry };
       if (scn) body.until_scn = Number(scn); else body.target_time = target_time;
       try {
@@ -3432,7 +3759,7 @@
     if (!target_time) { toast("请选择目标时间", "warning"); return; }
     const target = _resolveTargetHost("pitr");
     if (!target) { toast("请选择目标主机或直接输入 IP/账号/密码", "warning"); return; }
-    pitrModal.hide();
+    pitrModal.close();
     try {
       const r = await api("POST", "/api/restores/pitr", {
         record_id: Number(id), target_time: target_time,
@@ -3489,7 +3816,7 @@
         body.target_host_user = target.user;
         body.target_host_password = target.password;
       }
-      objectModal.hide();
+      objectModal.close();
       toast("表级恢复已提交…");
       try {
         const r = await verifyGate((code) =>
@@ -3503,7 +3830,7 @@
     // 未勾选：手填对象名走旧通道（兼容保留）
     const name = $("object_name").value;
     if (!name) { toast("请勾选要恢复的表，或手填对象名", "warning"); return; }
-    objectModal.hide();
+    objectModal.close();
     try {
       const r = await api("POST", "/api/restores/object", {
         record_id: Number(id), object_name: name,
@@ -3518,7 +3845,7 @@
     const id = $("clone_record_id").value;
     const name = $("clone_name").value;
     if (!name) { toast("请输入实例名", "warning"); return; }
-    cloneModal.hide();
+    cloneModal.close();
     try {
       const r = await api("POST", "/api/vdb/clone", {
         record_id: Number(id), name: name,
@@ -3530,6 +3857,24 @@
     } catch (e) { toast("克隆失败: " + e.message, "danger"); }
   };
 
+  // 类型下拉显示各来源真实条数（操作系统(6) / 虚机平台(1)…）。
+  // 目的：这些来源的记录在各自页面的表里，用户在本页选了类型看到空表就会以为功能没做。
+  async function decorateRecordTypeCounts() {
+    const sel = $("recordTypeFilter");
+    if (!sel) return;
+    let counts = null;
+    try { counts = await api("GET", "/api/records/source-counts"); } catch (e) { return; }
+    if (!counts) return;
+    Array.prototype.forEach.call(sel.options, (opt) => {
+      const src = opt.value;
+      if (!src || src === "db") return;
+      if (!(src in counts)) return;
+      if (!opt.dataset.base) opt.dataset.base = opt.textContent;
+      const n = Number(counts[src] || 0);
+      opt.textContent = n > 0 ? `${opt.dataset.base} (${n})` : opt.dataset.base;
+    });
+  }
+
   async function initRecords() {
     const tasks = await api("GET", "/api/tasks");
     window._taskNames = Object.fromEntries(tasks.map((t) => [t.id, t.name]));
@@ -3540,10 +3885,13 @@
     const pitrEl = document.getElementById("pitrModal");
     const objectEl = document.getElementById("objectModal");
     const cloneEl = document.getElementById("cloneModal");
-    if (pitrEl) pitrModal = new bootstrap.Modal(pitrEl);
-    if (objectEl) objectModal = new bootstrap.Modal(objectEl);
-    if (cloneEl) cloneModal = new bootstrap.Modal(cloneEl);
+    if (pitrEl) pitrModal = STX.modal(pitrEl);
+    if (objectEl) objectModal = STX.modal(objectEl);
+    if (cloneEl) cloneModal = STX.modal(cloneEl);
     $("filterTask").onchange = loadRecords;
+    const rtSel = $("recordTypeFilter");
+    if (rtSel) rtSel.onchange = loadRecords;
+    decorateRecordTypeCounts();
     const rsEl = $("recordSearch");
     if (rsEl) rsEl.addEventListener("input", () => {
       clearTimeout(window._recSearchTimer);
@@ -3645,13 +3993,13 @@
       const conn = `${v.username || 'root'}@${v.host || '127.0.0.1'}:${v.port || 3306}/${v.database_name || ''}`;
       const expiresIn = v.expires_at ? Math.max(0, Math.floor((new Date(v.expires_at) - new Date()) / 1000 / 3600)) : null;
       const expiresBadge = expiresIn === null ? '-' :
-        expiresIn <= 0 ? '<span class="badge bg-danger">已过期</span>' :
-        expiresIn < 24 ? `<span class="badge bg-warning">${expiresIn}h 后过期</span>` :
-        `<span class="badge bg-secondary">${expiresIn}h 后过期</span>`;
-      const statusBadge = v.status === "ready" ? '<span class="badge bg-success">运行中</span>'
-                        : v.status === "creating" ? '<span class="badge bg-info">创建中</span>'
-                        : v.status === "error" ? '<span class="badge bg-danger">异常</span>'
-                        : `<span class="badge bg-secondary">${esc(v.status)}</span>`;
+        expiresIn <= 0 ? '<span class="stx-badge stx-badge--danger">已过期</span>' :
+        expiresIn < 24 ? `<span class="stx-badge stx-badge--warning">${expiresIn}h 后过期</span>` :
+        `<span class="stx-badge stx-badge--neutral">${expiresIn}h 后过期</span>`;
+      const statusBadge = v.status === "ready" ? '<span class="stx-badge stx-badge--success">运行中</span>'
+                        : v.status === "creating" ? '<span class="stx-badge stx-badge--info">创建中</span>'
+                        : v.status === "error" ? '<span class="stx-badge stx-badge--danger">异常</span>'
+                        : `<span class="stx-badge stx-badge--neutral">${esc(v.status)}</span>`;
       return `<tr>
         <td>${pgv.startNo + vi}</td>
         <td><code>${esc(v.name)}</code></td>
@@ -3663,9 +4011,9 @@
         <td>${fmtTime(v.created_at)}</td>
         <td>${v.expires_at || '-'} ${expiresBadge}</td>
         <td class="text-end">
-          <button class="btn btn-sm btn-outline-secondary me-1" onclick="openVdbSnapshots(${v.id}, ${JSON.stringify(v.name || '')})" title="快照">
+          <button class="stx-btn stx-btn--sm stx-btn--outline me-1" onclick="openVdbSnapshots(${v.id}, ${JSON.stringify(v.name || '')})" title="快照">
             <i class="bi bi-camera"></i></button>
-          <button class="btn btn-sm btn-outline-danger" onclick="dropVdb(${v.id})">删除</button>
+          <button class="stx-btn stx-btn--sm stx-btn--danger-outline" onclick="dropVdb(${v.id})">删除</button>
         </td>
       </tr>`;
     }).join("") || '<tr><td colspan="10" class="text-muted text-center">暂无 VDB，请到【备份记录】页克隆</td></tr>';
@@ -3680,13 +4028,7 @@
     vdbSnapId = id;
     $("vdbSnapLabel").textContent = name || ("快照 " + id);
     $("vdbSnapName").value = "";
-    const m = $("vdbSnapModal");
-    if (window.bootstrap && bootstrap.Modal) {
-      bootstrap.Modal.getOrCreateInstance(m).show();
-    } else {
-      m.classList.add("show");
-      m.style.display = "block";
-    }
+    STX.modal($("vdbSnapModal")).show();
     loadVdbSnapshots();
   };
 
@@ -3709,14 +4051,14 @@
       return `<tr>
         <td>${i + 1}</td>
         <td><b class="small">${esc(s.name || "")}</b>${note}</td>
-        <td><span class="badge ${s.snap_kind === "native" ? "badge-ok" : "bg-secondary"}">${esc(kind)}</span></td>
+        <td><span class="stx-badge ${s.snap_kind ==="native" ? "badge-ok" : "bg-secondary"}">${esc(kind)}</span></td>
         <td>${s.table_count || 0}</td>
         <td>${size}</td>
         <td class="small text-muted">${fmtTime(s.created_at)}</td>
         <td class="text-end">
-          <button class="btn btn-sm btn-outline-warning me-1" onclick="rollbackVdbSnap(${vdbSnapId}, ${s.id})" title="把 VDB 回滚到该快照点（需操作验证）">
+          <button class="stx-btn stx-btn--sm stx-btn--outline me-1" onclick="rollbackVdbSnap(${vdbSnapId}, ${s.id})" title="把 VDB 回滚到该快照点（需操作验证）">
             <i class="bi bi-arrow-counterclockwise"></i></button>
-          <button class="btn btn-sm btn-outline-secondary" onclick="purgeVdbSnap(${vdbSnapId}, ${s.id})" title="清理产物文件">
+          <button class="stx-btn stx-btn--sm stx-btn--outline" onclick="purgeVdbSnap(${vdbSnapId}, ${s.id})" title="清理产物文件">
             <i class="bi bi-trash"></i></button>
         </td>
       </tr>`;
@@ -3999,7 +4341,7 @@
         if (resultBar && resultBar.classList) resultBar.classList.remove("d-none");
         if (window.BKP && typeof window.BKP.renderPrecheckModal === "function") {
           window.BKP.renderPrecheckModal(
-            '恢复前校验 <span class="badge bg-danger fs-6">未通过，已拦截</span>',
+            '恢复前校验 <span class="stx-badge stx-badge--danger fs-6">未通过，已拦截</span>',
             e2.data.precheck);
         }
       } else {
@@ -4126,17 +4468,17 @@
 
     // 四要素对齐：业务系统 + 备份类型 badge（已移除备份方式 badge）
     $("rs_title").innerHTML = esc(rec.biz_label || "未知任务") +
-      ' <span class="badge bg-secondary">' + esc(rec.db_type_display || rec.db_type || "-") + '</span>';
+      ' <span class="stx-badge stx-badge--neutral">' + esc(rec.db_type_display || rec.db_type || "-") + '</span>';
 
     // 校验状态：verified=1 已校验；有 checksum 但未校验 → 未校验；两者皆无 → 无校验和
     const verified = Number(rec.verified || raw.verified || 0) === 1;
     const hasChecksum = !!(raw.checksum || "");
     const vmsg = rec.verify_msg || raw.verify_msg || "";
     $("rs_verified").innerHTML = verified
-      ? '<span class="badge badge-ok" title="' + esc(vmsg) + '"><i class="bi bi-shield-check"></i> 已校验</span>'
+      ? '<span class="stx-badge badge-ok" title="' + esc(vmsg) + '"><i class="bi bi-shield-check"></i> 已校验</span>'
       : (hasChecksum
-        ? '<span class="badge badge-sim" title="' + esc(vmsg) + '"><i class="bi bi-shield-exclamation"></i> 未校验</span>'
-        : '<span class="badge bg-secondary"><i class="bi bi-shield-slash"></i> 无校验和</span>');
+        ? '<span class="stx-badge badge-sim" title="' + esc(vmsg) + '"><i class="bi bi-shield-exclamation"></i> 未校验</span>'
+        : '<span class="stx-badge stx-badge--neutral"><i class="bi bi-shield-slash"></i> 无校验和</span>');
 
     $("rs_time").textContent = fmtTime(rec.started_at);
     $("rs_size").textContent = raw.size_human || restoreSize(rec.size_bytes || raw.size_bytes);
@@ -4337,6 +4679,11 @@
       $("ai_model_timeout").value = Math.max(Number(aiModel.request_timeout_sec || 30), 10);
       $("ai_model_max_chars").value = aiModel.max_input_chars || 8000;
       $("ai_model_prompt_template").value = aiModel.prompt_template || "";
+      // 内网直连：默认 auto（勾选），显式 false 才取消
+      if ($("ai_model_bypass_proxy")) {
+        const bp = aiModel.bypass_proxy;
+        $("ai_model_bypass_proxy").checked = !(bp === false || bp === "false" || bp === 0 || bp === "0");
+      }
       // 密钥状态提示
       $("aiApiKeyStatus").textContent = aiModel.api_key_set ? "已设置（不回显明文）" : "未设置";
       // 厂商切换显示/隐藏
@@ -4385,6 +4732,9 @@
           request_timeout_sec: Number($("ai_model_timeout").value) || 30,
           max_input_chars: Number($("ai_model_max_chars").value) || 8000,
           prompt_template: $("ai_model_prompt_template").value,
+          // 勾选=auto（内网/明文端点直连），取消=强制走系统代理
+          bypass_proxy: $("ai_model_bypass_proxy")
+            ? ($("ai_model_bypass_proxy").checked ? "auto" : "false") : "auto",
         },
       };
       try {
@@ -4420,6 +4770,8 @@
           provider: $("ai_model_provider").value,
           request_timeout_sec: Number($("ai_model_timeout").value) || 30,
           max_input_chars: Number($("ai_model_max_chars").value) || 8000,
+          bypass_proxy: $("ai_model_bypass_proxy")
+            ? ($("ai_model_bypass_proxy").checked ? "auto" : "false") : "auto",
         };
         // 只有用户输入了新密钥才覆盖，否则后端保留已保存的密钥
         const inputKey = $("ai_model_api_key").value;
@@ -4430,7 +4782,8 @@
         if (result.ok) {
           const okHint = $("aiModelTestHint");
           if (okHint) {
-            okHint.textContent = "测试使用页面当前参数；请点击【保存模型配置】使其对 AI 助手与告警推理生效。";
+            okHint.textContent = (result.uri ? "实际请求：" + result.uri + "；" : "")
+              + "测试使用页面当前参数；请点击【保存模型配置】使其对 AI 助手与告警推理生效。";
             okHint.classList.remove("d-none");
           }
           $("aiModelTestResult").textContent = "连接成功！延迟: " + result.latency_ms + "ms，模型返回: " + (result.sample_response || "(无响应内容)").substring(0, 100);
@@ -4544,7 +4897,7 @@
       try {
         const r = await api("POST", "/api/pool-crypto", payload);
         res.textContent = r.message || "已保存";
-        res.className = "form-text ms-2 text-success";
+        res.className = "stx-hint ms-2 text-success";
         errEl.classList.add("d-none");
         const badge = $("poolCryptoStatusBadge");
         if (badge) { badge.textContent = "已启用"; badge.className = "badge ms-2 bg-success"; }
@@ -4577,10 +4930,10 @@
             kms_secret: $("pc_kms_secret").value,
           });
           out.textContent = r.message || "KMS 连通成功";
-          out.className = "form-text ms-2 text-success";
+          out.className = "stx-hint ms-2 text-success";
         } catch (e) {
           out.textContent = (e.message || "KMS 测试失败");
-          out.className = "form-text ms-2 text-danger";
+          out.className = "stx-hint ms-2 text-danger";
         }
       };
     }
@@ -4647,17 +5000,22 @@
       badge.textContent = "已配置(未启用)";
       badge.className = "badge bg-info ms-2";
     } else {
-      // 尝试判断是否连通
+      // 上次测试结论（历史结论，不代表此刻状态，悬停看时间与原因）
       const lastTest = ms.last_test;
       if (lastTest && lastTest.ok) {
         badge.textContent = "已连通";
         badge.className = "badge bg-success ms-2";
+        badge.title = "上次测试：" + (lastTest.at || "") + "，延迟 " + (lastTest.latency_ms || "-") + "ms";
       } else if (lastTest && !lastTest.ok) {
-        badge.textContent = "不可达";
+        badge.textContent = "上次测试失败";
         badge.className = "badge bg-danger ms-2";
+        badge.title = "上次测试：" + (lastTest.at || "") + "\n原因：" + (lastTest.error || "未知")
+          + (lastTest.uri ? "\n请求：" + lastTest.uri : "")
+          + "\n（改动配置后此结论会自动失效；点【测试连接】重新验证）";
       } else {
-        badge.textContent = "已启用";
+        badge.textContent = "已启用（未验证）";
         badge.className = "badge bg-warning ms-2";
+        badge.title = "尚未测试过当前配置，点【测试连接】验证端点可达性";
       }
     }
   }
@@ -4711,7 +5069,9 @@
     const need = step === 1
       ? [["f_biz_system", "业务系统"], ["f_name", "任务名称"]]
       : step === 2
-        ? [["f_source_paths", "源路径"], ["f_target_path", "目标路径"]]
+        // 备份产物统一进平台存储，不再要求填目标路径（存量任务的自定义落点
+        // 仍由隐藏字段保留，见 f_legacy_target_box）
+        ? [["f_source_paths", "源路径"]]
         : [];
     for (const [id, label] of need) {
       const el = document.getElementById(id);
@@ -4731,19 +5091,19 @@
     const chk = (id) => { const el = document.getElementById(id); return !!(el && el.checked); };
     const rows = (k, v) => '<div class="k">' + esc(k) + '</div><div class="v">' + (v || "-") + "</div>";
     const srcType = val("f_source_type");
-    const tgtType = val("f_target_type");
     let html = "";
     html += '<div class="wiz-confirm-section"><i class="bi bi-bookmark-check"></i> 基本参数</div>';
     html += rows("业务系统", esc(val("f_biz_system")));
     html += rows("任务名称", esc(val("f_name")));
     html += rows("备份类型", esc(selText("f_backup_type")));
-    html += '<div class="wiz-confirm-section"><i class="bi bi-bookmark-check"></i> 源与目标</div>';
+    html += '<div class="wiz-confirm-section"><i class="bi bi-bookmark-check"></i> 备份源与存储</div>';
     html += rows("源类型", esc(selText("f_source_type")));
     if (srcType === "remote") html += rows("远程主机", esc(selText("f_remote_host")));
     html += rows("源路径", val("f_source_paths").split("\n").map((s) => esc(s)).join(" / "));
-    html += rows("目标类型", esc(selText("f_target_type")));
-    if (tgtType === "remote") html += rows("目标远程主机", esc(selText("f_target_host")));
-    html += rows("目标路径", esc(val("f_target_path")));
+    const _tpath = val("f_target_path");
+    html += rows("备份存储", _tpath
+      ? '<span class="text-muted">沿用既有落点：</span>' + esc(_tpath)
+      : '<span class="text-muted">平台备份存储（统一落点）</span>');
     html += rows("排除规则", val("f_exclude_patterns") ? esc(val("f_exclude_patterns").split("\n").join(", ")) : '<span class="text-muted">无</span>');
     html += '<div class="wiz-confirm-section"><i class="bi bi-bookmark-check"></i> 备份选项</div>';
     html += rows("镜像备份模式", chk("f_mirror_mode") ? "开启" : '<span class="text-muted">关闭</span>');
@@ -4800,9 +5160,25 @@
       toast("请先把「源类型」切换为远程主机 并选择 NAS 主机", "warning", 5000);
       return;
     }
+    // 下拉 value 可能是 host_key / 主机 id / agent:<id>：统一解析成纳管主机 id
+    // （旧实现把 host_key 直接拼进 URL，路由是 <int:host_id>，必然 404）
+    const raw = String(hostSel.value || "").trim();
+    if (raw.indexOf("agent:") === 0) {
+      toast("Agent 通道暂不支持自动枚举 NAS 共享目录：请手工填写源路径，或把该主机按 SSH 纳管后再用此按钮", "warning", 6500);
+      return;
+    }
+    let hostId = /^\d+$/.test(raw) ? raw : "";
+    if (!hostId) {
+      const h = (FILE_HOSTS || []).find((x) => String(x.host_key) === raw);
+      hostId = h ? String(h.id) : "";
+    }
+    if (!hostId) {
+      toast("该主机未在「主机纳管」登记，无法枚举共享目录", "warning", 6000);
+      return;
+    }
     if (btn) { btn.disabled = true; btn.innerHTML = '<i class="bi bi-hourglass-split"></i> 枚举中…'; }
     try {
-      const r = await api("POST", "/api/hosts/" + hostSel.value + "/list-shares");
+      const r = await api("POST", "/api/hosts/" + hostId + "/list-shares");
       const shares = r.shares || [];
       if (!shares.length) {
         toast("未发现共享目录（该主机 /volume* 下没有业务目录）", "warning", 5000);
@@ -4818,9 +5194,22 @@
   };
 
   function bindFileTaskFormEvents() {
+    // 源主机下拉**始终占位**（本地目录时置灰），否则该行只剩 8 栅格、
+    // 右侧留一条空档（用户反馈"周围留白"）。禁用态仍可读值，保存逻辑不变。
     $("f_source_type").onchange = () => {
-      document.querySelectorAll(".f-remote-only").forEach((el) =>
-        el.classList.toggle("d-none", $("f_source_type").value !== "remote"));
+      const remote = $("f_source_type").value === "remote";
+      document.querySelectorAll(".f-remote-only").forEach((el) => {
+        el.classList.remove("d-none");
+        el.classList.toggle("opacity-50", !remote);
+        const sel = el.querySelector("select");
+        if (sel) sel.disabled = !remote;
+      });
+      const tip = $("f_remote_host_tip");
+      if (tip) {
+        tip.innerHTML = remote
+          ? "源类型选「远程主机」时必选"
+          : '<span class="text-muted">本地目录无需远程主机</span>';
+      }
     };
     $("f_target_type").onchange = () => {
       document.querySelectorAll(".f-target-remote").forEach((el) =>
@@ -4855,12 +5244,49 @@
     refreshFileScheduleByDayBox();
   }
 
-  function fillHostSelect(sel, hosts, includeEmpty) {
+  /**
+   * 文件任务的「远程主机」下拉：SSH 纳管主机 + Agent 主机（免 SSH）分组列出。
+   * 备份通道决定候选：lanfree 只列 Agent、lan 只列 SSH、auto 两组都列。
+   * Agent 的 value 用 `agent:<id>`，后端 file 引擎按前缀解析成 Agent 通道。
+   */
+  function fillHostSelect(sel, hosts, includeEmpty, agents) {
+    if (!sel) return;
+    const keep = sel.value;
+    const mode = (($("f_backup_transport") || {}).value) || "auto";
+    const list = agents || window.AGENT_HOSTS || [];
     let opts = includeEmpty ? '<option value="">（请选择远程主机）</option>' : "";
-    opts += (hosts || []).map((h) =>
-      `<option value="${esc(h.host_key)}">${esc(h.name)} (${esc(h.host_key)})</option>`).join("");
+    if (mode !== "lanfree" && (hosts || []).length) {
+      opts += '<optgroup label="SSH 主机">' + (hosts || []).map((h) =>
+        `<option value="${esc(h.host_key)}">${esc(h.name)} (${esc(h.host_key)})</option>`).join("") + "</optgroup>";
+    }
+    if (mode !== "lan") {
+      const alive = (list || []).filter((a) => a && a.id && a.enabled !== 0 && a.enabled !== false);
+      if (alive.length) {
+        opts += '<optgroup label="Agent 主机（免 SSH）">' + alive.map((a) => {
+          const online = String(a.last_status || "").indexOf("online") === 0;
+          return `<option value="agent:${esc(a.id)}">Agent：${esc(a.name || a.hostname)} (${esc(a.hostname)}:${esc(a.port || 8466)}${online ? " · 在线" : ""})</option>`;
+        }).join("") + "</optgroup>";
+      }
+    }
+    if (!opts) {
+      opts = '<option value="">（无可用主机：请到「主机纳管」或「Agent 管理」登记）</option>';
+    }
     sel.innerHTML = opts;
+    // 尽量保留原选择（切换通道后若该项被过滤掉则回到空）
+    if (keep) {
+      sel.value = keep;
+      if (!sel.value) sel.selectedIndex = 0;
+    }
   }
+
+  /** 备份通道变化 → 重新枚举源/目标远程主机候选（保留已选值）。 */
+  function refreshFileHostSelects() {
+    fillHostSelect($("f_remote_host"), FILE_HOSTS, true);
+    fillHostSelect($("f_target_host"), FILE_HOSTS, true);
+  }
+  window.refreshFileHostSelects = refreshFileHostSelects;
+
+  let _pendingFileHosts = null;   // 编辑文件任务时待回填的源/目标主机（选通道后再赋值）
 
   function openFileTaskModal(task) {
     // 与 openTaskModal 同款防御式入口：失败必须 toast 可见，不能静默无响应。
@@ -4942,20 +5368,41 @@
       } catch (e) {
         if ($("f_encrypt_pool")) $("f_encrypt_pool").checked = false;
       }
-      // 回填远程主机选择（值为 host_key）
-      setTimeout(() => {
-        if (extra.source_host) $("f_remote_host").value = extra.source_host;
-        if (extra.target_host) $("f_target_host").value = extra.target_host;
-      }, 0);
+      // 备份通道（Agent / 直连 / 自动）+ 远程主机回填（值为 host_key 或 agent:<id>）
+      if ($("f_backup_transport")) {
+        $("f_backup_transport").value = task.backup_transport || extra.transport || "auto";
+      }
+      _pendingFileHosts = { src: extra.source_host || "", dst: extra.target_host || "" };
     } else {
       $("fileTaskModalTitle").textContent = "新建文件备份任务";
       $("f_id").value = "";
       $("f_source_type").value = "local";
       $("f_target_type").value = "local";
       $("f_backup_type").value = "full";
+      if ($("f_backup_transport")) $("f_backup_transport").value = "auto";
+      _pendingFileHosts = null;
     }
     fillHostSelect($("f_remote_host"), FILE_HOSTS, true);
     fillHostSelect($("f_target_host"), FILE_HOSTS, true);
+    // 「备份存储」只读落点说明：存量任务显示既有落点，新任务显示平台默认
+    if ($("f_store_now")) {
+      const _tp = ($("f_target_path") || {}).value || "";
+      $("f_store_now").textContent = _tp ? ("沿用既有落点 " + _tp) : "平台默认目录（统一备份存储）";
+    }
+    // 按通道重建候选后再回填已选主机：旧任务若指向已删除的 Agent，值会落空并在保存时提示重选
+    if (_pendingFileHosts) {
+      if (_pendingFileHosts.src) $("f_remote_host").value = _pendingFileHosts.src;
+      if (_pendingFileHosts.dst) $("f_target_host").value = _pendingFileHosts.dst;
+      if (_pendingFileHosts.src && !$("f_remote_host").value) {
+        $("f_remote_host").innerHTML += `<option value="${esc(_pendingFileHosts.src)}">${esc(_pendingFileHosts.src)}（已失效）</option>`;
+        $("f_remote_host").value = _pendingFileHosts.src;
+      }
+      if (_pendingFileHosts.dst && !$("f_target_host").value) {
+        $("f_target_host").innerHTML += `<option value="${esc(_pendingFileHosts.dst)}">${esc(_pendingFileHosts.dst)}（已失效）</option>`;
+        $("f_target_host").value = _pendingFileHosts.dst;
+      }
+      _pendingFileHosts = null;
+    }
     $("f_source_type").dispatchEvent(new Event("change"));
     $("f_target_type").dispatchEvent(new Event("change"));
     $("f_backup_type").dispatchEvent(new Event("change"));
@@ -5020,6 +5467,8 @@
       biz_system: $("f_biz_system").value.trim(),
       db_type: "file",
       host: sourceType === "remote" ? extra.source_host : "本地",
+      // 备份通道：auto / lanfree(Agent 代理) / lan(SSH 直连)；与数据库任务同字段同语义
+      backup_transport: ($("f_backup_transport") || {}).value || "auto",
       backup_type: backupType,
       schedule_type: schedule_type,
       cron_expr: cron_expr,
@@ -5044,46 +5493,71 @@
     if (!data.biz_system) { toast("请填写业务系统", "danger"); return; }
     if (!data.name) { toast("请填写任务名称", "danger"); return; }
     if (!extra.source_paths.length) { toast("请至少填写一个源路径", "danger"); return; }
-    if (!extra.target_path) { toast("请填写目标路径", "danger"); return; }
+    // 目标路径留空 = 产物进平台统一备份存储（推荐）；存量任务的既有落点由隐藏字段沿用
     if (sourceType === "remote" && !extra.source_host) { toast("请选择源远程主机", "danger"); return; }
     if (targetType === "remote" && !extra.target_host) { toast("请选择目标远程主机", "danger"); return; }
     try {
       if (id) { await api("PUT", `/api/tasks/${id}`, data); toast("任务已更新"); }
       else { await api("POST", "/api/tasks", data); toast("任务已创建"); }
-      if (fileTaskModal) fileTaskModal.hide();
+      if (fileTaskModal) fileTaskModal.close();
       await loadFileTasks();
     } catch (e) { toast(e.message, "danger"); }
   }
 
+  /** 文件任务主机引用的人话：agent:<id> → Agent：名称(IP)，SSH 保持 host_key。 */
+  function fhostLabel(ref) {
+    const s = String(ref || "");
+    if (!s) return "-";
+    if (s.indexOf("agent:") === 0) {
+      const id = Number(s.slice(6));
+      const a = (window.AGENT_HOSTS || []).find((x) => Number(x.id) === id);
+      return a ? ("Agent：" + (a.name || a.hostname) + " (" + a.hostname + ")") : ("Agent 编号 " + id + "（已删除）");
+    }
+    return s;
+  }
+  window.fhostLabel = fhostLabel;
+
   async function loadFileTasks() {
+    if (!$("fileTaskTable")) return;      // 非文件备份页（如 /hosts）调用时静默跳过
+    if (!window.AGENT_HOSTS) { try { await loadAgentHosts(); } catch (e) { /* 列表渲染不因 Agent 拉取失败中断 */ } }
     const tasks = await api("GET", "/api/tasks?db_type=file");
     const pg = Pager.slice("fileTasks", tasks);
     $("fileTaskTable").innerHTML = pg.list.map((t, fi) => {
       let extra = {};
       try { extra = JSON.parse(t.extra_options || "{}"); } catch (e) { extra = {}; }
       const src = extra.source_type === "remote"
-        ? `${esc(extra.source_host || "")} : ${esc((extra.source_paths || [])[0] || "")}`
+        ? `${esc(fhostLabel(extra.source_host))} : ${esc((extra.source_paths || [])[0] || "")}`
         : `本地 : ${esc((extra.source_paths || [])[0] || "")}`;
       const dst = extra.target_type === "remote"
-        ? `${esc(extra.target_host || "")} : ${esc(extra.target_path || "")}`
+        ? `${esc(fhostLabel(extra.target_host))} : ${esc(extra.target_path || "")}`
         : `本地 : ${esc(extra.target_path || "")}`;
+      const chBadge = t.backup_transport === "lanfree"
+        ? '<span class="stx-badge stx-badge--info" title="Agent 代理通道（LAN-Free）：数据流经被备份主机 Agent，免 SSH">Agent</span>'
+        : (t.backup_transport === "lan"
+            ? '<span class="stx-badge stx-badge--outline" title="SSH 直连通道">SSH</span>' : "");
       return `<tr>
         <td>${pg.startNo + fi}</td>
         <td>${esc(t.biz_label || "-")}</td>
         <td>${esc(t.name)}</td>
         <td class="text-truncate" style="max-width:200px">${src}</td>
         <td class="text-truncate" style="max-width:200px">${dst}</td>
-        <td><code>${esc((extra.source_host) || "-")}</code> → <code>${esc((extra.target_host) || "-")}</code></td>
+        <td><code>${esc(fhostLabel(extra.source_host))}</code> → <code>${esc(fhostLabel(extra.target_host))}</code> ${chBadge}</td>
         <td>${esc(t.backup_type_display || t.backup_type)}</td>
         <td>${scheduleCell(t)}</td>
-        <td>${t.enabled ? statusBadge(t.last_status || "never") : '<span class="badge bg-secondary">' + T("已停用") + '</span>'}</td>
+        <td>${t.enabled ? statusBadge(t.last_status || "never") : '<span class="stx-badge stx-badge--neutral">' + T("已停用") + '</span>'}</td>
         <td class="text-end" style="white-space:nowrap">
           ${t._running
-            ? `<button class="btn btn-sm btn-outline-danger" onclick="stopTask(${t.id})" title="停止运行中的备份（协作式取消，断点保留可续传）">停止</button>
-          <button class="btn btn-sm btn-outline-secondary" onclick="liveLog(${t.id})" title="实时查看操作日志">实时日志</button>`
-            : `<button class="btn btn-sm btn-outline-success" onclick="runFileTask(${t.id})">备份</button>`}
-          <button class="btn btn-sm btn-outline-primary" onclick="editFileTask(${t.id})">编辑</button>
-          <button class="btn btn-sm btn-outline-danger" onclick="delFileTask(${t.id})">删除</button>
+            ? `<button class="btn-row btn-row-danger" onclick="stopTask(${t.id})" title="停止运行中的备份（协作式取消，断点保留可续传）"><i class="bi bi-stop-circle"></i> ${T("停止")}</button>
+          <button class="btn-row" onclick="liveLog(${t.id})" title="实时查看本次备份的操作日志（2.5s 自动刷新）"><i class="bi bi-terminal"></i> ${T("实时日志")}</button>`
+            : `${(t.last_status === "success" || t.last_status === "failed" || t.last_status === "cancelled")
+          ? `<button class="btn-row" onclick="liveLog(${t.id})" title="查看最近一次备份的操作日志与结论"><i class="bi bi-terminal"></i> ${T("日志")}</button>` : ""}
+          <button class="btn-row btn-row-primary" onclick="runFileTask(${t.id})" title="${T("立即备份")}"><i class="bi bi-play-circle"></i> ${T("立即备份")}</button>
+          <button class="btn-row" onclick="BKP.runBackupPrecheck(${t.id})" title="备份预检：先探测配置/通道/源路径/工具/空间能否支持本次备份"><i class="bi bi-clipboard-check"></i> ${T("预检")}</button>`}
+          ${(t.last_status === "failed" && !t._running)
+            ? `<button class="btn-row" onclick="retryTask(${t.id})" title="重跑最近一次失败的备份（沿用原备份类型，失败记录保留）"><i class="bi bi-arrow-clockwise"></i> ${T("重试")}</button>` : ""}
+          <button class="btn-row" onclick="editFileTask(${t.id})" title="${T("编辑")}"><i class="bi bi-pencil"></i> ${T("编辑")}</button>
+          <button class="btn-row" onclick="cloneTask(${t.id})" title="克隆任务：复制全部配置，默认停用，核对后启用"><i class="bi bi-copy"></i> ${T("克隆")}</button>
+          <button class="btn-row btn-row-danger" onclick="delTask(${t.id})" title="${T("删除")}"><i class="bi bi-trash"></i> ${T("删除")}</button>
         </td>
       </tr>`;
     }).join("") ||
@@ -5148,14 +5622,32 @@
     catch (e) { toast(e.message, "danger"); }
   };
 
-  // ---------------- 主机纳管 ----------------
+  // ---------------- 主机纳管（独立页面 /hosts） ----------------
   function bindHostFormEvents() {
-    $("h_auth_type").onchange = () => {
-      const v = $("h_auth_type").value;
+    const authSel = $("h_auth_type");
+    if (!authSel) return;                 // /file_backup 等页面不再内嵌主机表单
+    authSel.onchange = () => {
+      const v = authSel.value;
       document.querySelectorAll(".h-pwd-only").forEach((el) => el.classList.toggle("d-none", v !== "password"));
       document.querySelectorAll(".h-key-only").forEach((el) => el.classList.toggle("d-none", v !== "key"));
     };
   }
+
+  async function initHosts() {
+    const hmEl = document.getElementById("hostModal");
+    if (hmEl) hostModal = STX.modal(hmEl);
+    bindHostFormEvents();
+    const hsBtn = $("hostSaveBtn");
+    if (hsBtn) hsBtn.onclick = saveHost;
+    const nhBtn = $("newHostBtn");
+    if (nhBtn) nhBtn.onclick = () => openHostModal(null);
+    await loadHosts();
+  }
+  window.initHosts = initHosts;
+  // 页面内联 onclick（如工具栏「刷新」）直接调这些函数：必须挂到 window，
+  // 否则 ReferenceError 静默无响应（历史踩过的 loadPools 同类缺陷）。
+  window.openHostModal = (h) => openHostModal(h);
+  window.saveHost = () => saveHost();
 
   function openHostModal(host) {
     $("hostForm").reset();
@@ -5205,7 +5697,7 @@
     try {
       if (id) { await api("PUT", `/api/hosts/${id}`, data); toast("主机已更新"); }
       else { await api("POST", "/api/hosts", data); toast("主机已纳管"); }
-      hostModal.hide();
+      hostModal.close();
       await loadHosts();
       await loadFileTasks();
     } catch (e) { toast(e.message, "danger"); }
@@ -5213,25 +5705,27 @@
 
   async function loadHosts() {
     FILE_HOSTS = await api("GET", "/api/hosts");
+    const hostTb = $("hostTable");
+    if (!hostTb) return;              // 主机纳管已独立成 /hosts 页，其它页面只刷新缓存
     const pgh = Pager.slice("hosts", FILE_HOSTS);
-    $("hostTable").innerHTML = pgh.list.map((h, hi) => {
+    hostTb.innerHTML = pgh.list.map((h, hi) => {
       const status = h.last_status || "unknown";
       const dotCls = status === "ok" ? "ok" : (status === "failed" ? "fail" : "unknown");
       const statusText = status === "ok" ? "正常" : (status === "failed" ? "失败" : "未探测");
       const statusBadge = status === "ok"
-        ? '<span class="badge bg-success">正常</span>'
+        ? '<span class="stx-badge stx-badge--success">正常</span>'
         : (status === "failed"
-            ? '<span class="badge bg-danger">失败</span>'
-            : '<span class="badge bg-secondary">未探测</span>');
+            ? '<span class="stx-badge stx-badge--danger">失败</span>'
+            : '<span class="stx-badge stx-badge--neutral">未探测</span>');
       const dot = `<span class="host-dot ${dotCls}"></span>`;
       const DBT = {oracle: "Oracle", dameng: "达梦", mysql: "MySQL", mariadb: "MariaDB",
         postgresql: "PG", kingbase: "金仓", opengauss: "openGauss", panwei: "磐维",
         sqlserver: "SQLServer", redis: "Redis", mongodb: "MongoDB"};
       const dbtBadge = h.db_type
-        ? `<span class="badge bg-info text-dark" title="该记录服务的数据库类型">${esc(DBT[h.db_type] || h.db_type)}</span>`
-        : '<span class="badge bg-light text-muted" title="通用 SSH 备份机">通用</span>';
+        ? `<span class="stx-badge stx-badge--info" title="该记录服务的数据库类型">${esc(DBT[h.db_type] || h.db_type)}</span>`
+        : '<span class="stx-badge stx-badge--outline" title="通用 SSH 备份机">通用</span>';
       const protBadge = h.protected
-        ? '<span class="badge bg-warning text-dark" title="受保护资源：禁止作为恢复/演练目标"><i class="bi bi-shield-lock"></i> 受保护</span>'
+        ? '<span class="stx-badge stx-badge--warning" title="受保护资源：禁止作为恢复/演练目标"><i class="bi bi-shield-lock"></i> 受保护</span>'
         : '';
       return `<tr>
         <td>${pgh.startNo + hi}</td>
@@ -5239,18 +5733,19 @@
         <td><code>${esc(h.host_key)}</code></td>
         <td>${esc(h.hostname)}:${esc(h.port || 22)}</td>
         <td>${esc(h.auth_type === "key" ? "私钥" : "密码")}</td>
-        <td>${dot}${statusBadge}${h.protected ? ' <span class="badge bg-warning text-dark" title="受保护主机禁止作为恢复/演练目标">受保护</span>' : ""}<br><small class="text-muted">${h.last_check_at ? "最近测试 " + esc(fmtTime(h.last_check_at)) : ""}</small></td>
+        <td>${dot}${statusBadge}${h.protected ? ' <span class="stx-badge stx-badge--warning" title="受保护主机禁止作为恢复/演练目标">受保护</span>' : ""}<br><small class="text-muted">${h.last_check_at ? "最近测试 " + esc(fmtTime(h.last_check_at)) : ""}</small></td>
         <td class="text-end">
-          <button class="btn btn-sm btn-outline-secondary" onclick="testHost(${h.id})">测试</button>
-          <button class="btn btn-sm ${h.protected ? "btn-warning" : "btn-outline-warning"}" onclick="toggleProtectHost(${h.id}, ${h.protected ? 1 : 0})" title="受保护主机禁止作为恢复/演练目标（防误恢复覆盖生产数据）">${h.protected ? "解除保护" : "保护"}</button>
-          <button class="btn btn-sm btn-outline-primary" onclick="editHost(${h.id})">编辑</button>
-          <button class="btn btn-sm btn-outline-danger" onclick="delHost(${h.id})">删除</button>
+          <button class="stx-btn stx-btn--sm stx-btn--outline" onclick="testHost(${h.id})">测试</button>
+          <button class="stx-btn stx-btn--sm ${h.protected ?"btn-warning" : "btn-outline-warning"}" onclick="toggleProtectHost(${h.id}, ${h.protected ? 1 : 0})" title="受保护主机禁止作为恢复/演练目标（防误恢复覆盖生产数据）">${h.protected ? "解除保护" : "保护"}</button>
+          <button class="stx-btn stx-btn--sm stx-btn--outline" onclick="editHost(${h.id})">编辑</button>
+          <button class="stx-btn stx-btn--sm stx-btn--danger-outline" onclick="delHost(${h.id})">删除</button>
         </td>
       </tr>`;
     }).join("") ||
       '<tr><td colspan="7" class="text-muted text-center">暂无纳管主机，点击右上角"纳管主机"</td></tr>';
     Pager.attach("hosts", $("hostTable"), pgh.page, pgh.pages, pgh.total, loadHosts);
   }
+  window.loadHosts = () => loadHosts();
 
   window.testHost = async (id) => {
     toast("正在测试连接…");
@@ -5301,28 +5796,28 @@
       };
       tb.innerHTML = tasks.map((t, i) => {
         const st = t.last_status || "never";
-        const badge = st === "synced" ? '<span class="badge badge-ok">已同步</span>'
-          : st === "no_change" ? '<span class="badge bg-secondary">无变更</span>'
-          : st === "running" ? '<span class="badge badge-run">运行中</span>'
-          : st === "failed" ? '<span class="badge badge-fail" title="' + esc(t.last_error || "") + '">失败</span>'
-          : '<span class="badge bg-secondary">未运行</span>';
+        const badge = st === "synced" ? '<span class="stx-badge badge-ok">已同步</span>'
+          : st === "no_change" ? '<span class="stx-badge stx-badge--neutral">无变更</span>'
+          : st === "running" ? '<span class="stx-badge badge-run">运行中</span>'
+          : st === "failed" ? '<span class="stx-badge badge-fail" title="' + esc(t.last_error || "") + '">失败</span>'
+          : '<span class="stx-badge stx-badge--neutral">未运行</span>';
         return `<tr>
           <td>${i + 1}</td>
-          <td><strong>${esc(t.name)}</strong>${t.enabled ? "" : ' <span class="badge bg-secondary">停用</span>'}</td>
+          <td><strong>${esc(t.name)}</strong>${t.enabled ? "" : ' <span class="stx-badge stx-badge--neutral">停用</span>'}</td>
           <td class="small">${esc(hostName(t.ssh_host_id))}</td>
           <td class="small text-truncate" style="max-width:220px" title="${esc((t.src_paths || []).join("\n"))}">${esc((t.src_paths || []).join(", "))}</td>
           <td class="small">${(t.mode || "poll") === "event"
-            ? '<span class="badge bg-info text-dark" title="Agent inotify 事件流：间隔内每次变更都被捕获">事件流</span>'
-            : '<span class="badge bg-light text-dark" title="平台定时指纹扫描：间隔内多次改写只保留最后状态">轮询</span>'}
+            ? '<span class="stx-badge stx-badge--info" title="Agent inotify 事件流：间隔内每次变更都被捕获">事件流</span>'
+            : '<span class="stx-badge stx-badge--outline" title="平台定时指纹扫描：间隔内多次改写只保留最后状态">轮询</span>'}
             <br>${t.interval_sec}s</td>
           <td class="small">${t.keep_versions} 版</td>
           <td class="small">${badge}<br><span class="text-muted">${t.last_run_at ? esc(t.last_run_at.slice(0, 19).replace("T", " ")) : ""}</span></td>
           <td class="text-end text-nowrap">
-            <button class="btn btn-sm btn-outline-primary" onclick="runFileSync(${t.id})">同步</button>
-            <button class="btn btn-sm btn-outline-info" onclick="fsShowVersions(${t.id})">版本</button>
-            <button class="btn btn-sm ${t.enabled ? "btn-outline-warning" : "btn-outline-success"}" onclick="toggleFileSync(${t.id}, ${t.enabled ? 0 : 1})">${t.enabled ? "停用" : "启用"}</button>
-            <button class="btn btn-sm btn-outline-secondary" onclick="editFileSync(${t.id})">编辑</button>
-            <button class="btn btn-sm btn-outline-danger" onclick="delFileSync(${t.id})">删除</button>
+            <button class="stx-btn stx-btn--sm stx-btn--outline" onclick="runFileSync(${t.id})">同步</button>
+            <button class="stx-btn stx-btn--sm stx-btn--outline" onclick="fsShowVersions(${t.id})">版本</button>
+            <button class="stx-btn stx-btn--sm ${t.enabled ?"btn-outline-warning" : "btn-outline-success"}" onclick="toggleFileSync(${t.id}, ${t.enabled ? 0 : 1})">${t.enabled ? "停用" : "启用"}</button>
+            <button class="stx-btn stx-btn--sm stx-btn--outline" onclick="editFileSync(${t.id})">编辑</button>
+            <button class="stx-btn stx-btn--sm stx-btn--danger-outline" onclick="delFileSync(${t.id})">删除</button>
           </td></tr>`;
       }).join("") || '<tr><td colspan="8" class="text-center text-muted">暂无同步任务——源端零安装，平台周期指纹扫描仅拉取变更文件。</td></tr>';
     } catch (e) {
@@ -5338,50 +5833,45 @@
       if (!task) { toast("任务不存在", "danger"); return; }
     }
     const hosts = FILE_HOSTS || [];
-    const wrap = document.createElement("div");
-    wrap.className = "modal fade";
+    const wrap = document.createElement("dialog");
+    wrap.className = "stx-modal stx-modal--lg";
     wrap.innerHTML = `
-      <div class="modal-dialog modal-lg modal-dialog-centered"><div class="modal-content">
-        <div class="modal-header"><h6 class="modal-title"><i class="bi bi-broadcast-pin"></i> ${id ? "编辑" : "新建"}文件实时同步</h6>
-          <button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
-        <div class="modal-body">
+        <div class="stx-modal-head"><h3 class="stx-modal-title"><i class="bi bi-broadcast-pin"></i> ${id ? "编辑" : "新建"}文件实时同步</h3>
+          <button type="button" class="stx-modal-x" data-close aria-label="关闭"><i class="bi bi-x-lg"></i></button></div>
+        <div class="stx-modal-body">
           <div class="row g-3">
-            <div class="col-md-6"><label class="form-label">任务名称 *</label>
-              <input class="form-control" id="fsm_name" value="${task ? esc(task.name) : ""}" placeholder="如 业务附件目录容灾同步"></div>
-            <div class="col-md-6"><label class="form-label">源主机（纳管；不选=本机 SSH）</label>
-              <select class="form-select" id="fsm_host">
+            <div class="col-md-6"><label class="stx-label">任务名称 *</label>
+              <input class="stx-input" id="fsm_name" value="${task ? esc(task.name) : ""}" placeholder="如 业务附件目录容灾同步"></div>
+            <div class="col-md-6"><label class="stx-label">源主机（纳管；不选=本机 SSH）</label>
+              <select class="stx-select" id="fsm_host">
                 <option value="">本机（SSH 127.0.0.1 密钥）</option>
                 ${hosts.map((h) => `<option value="${h.id}" ${task && Number(task.ssh_host_id) === Number(h.id) ? "selected" : ""}>${esc(h.name)}（${esc(h.host_key || "")}）</option>`).join("")}
               </select></div>
-            <div class="col-12"><label class="form-label">源路径（绝对路径，每行一个）*</label>
-              <textarea class="form-control" id="fsm_paths" rows="3" placeholder="/data/app/attachments&#10;/etc/myapp">${task ? esc((task.src_paths || []).join("\n")) : ""}</textarea></div>
-            <div class="col-md-4"><label class="form-label">捕获方式</label>
-              <select class="form-select" id="fsm_mode">
+            <div class="col-12"><label class="stx-label">源路径（绝对路径，每行一个）*</label>
+              <textarea class="stx-textarea" id="fsm_paths" rows="3" placeholder="/data/app/attachments&#10;/etc/myapp">${task ? esc((task.src_paths || []).join("\n")) : ""}</textarea></div>
+            <div class="col-md-4"><label class="stx-label">捕获方式</label>
+              <select class="stx-select" id="fsm_mode">
                 <option value="poll" ${(!task || (task.mode || "poll") === "poll") ? "selected" : ""}>指纹轮询（无需 Agent）</option>
                 <option value="event" ${task && task.mode === "event" ? "selected" : ""}>Agent 事件流（真 CDC）</option>
               </select>
-              <div class="form-text" id="fsm_mode_hint">轮询：间隔内的多次改写只留最后状态。</div></div>
-            <div class="col-md-4"><label class="form-label">同步间隔（秒）</label>
-              <input class="form-control" id="fsm_interval" type="number" min="30" value="${task ? task.interval_sec : 60}"></div>
-            <div class="col-md-4"><label class="form-label">版本保留</label>
-              <input class="form-control" id="fsm_keep" type="number" min="1" value="${task ? task.keep_versions : 10}"></div>
-            <div class="col-12"><label class="form-label">排除（glob，逗号分隔，可空）</label>
-              <input class="form-control" id="fsm_ex" value="${task ? esc((task.excludes || []).join(",")) : "*.tmp,*.log"}"></div>
-            <div class="col-12"><div class="form-check form-switch">
-              <input class="form-check-input" type="checkbox" id="fsm_enabled" ${!task || task.enabled ? "checked" : ""}>
-              <label class="form-check-label" for="fsm_enabled">启用（调度器按间隔自动同步）</label>
-            </div></div>
+              <div class="stx-hint" id="fsm_mode_hint">轮询：间隔内的多次改写只留最后状态。</div></div>
+            <div class="col-md-4"><label class="stx-label">同步间隔（秒）</label>
+              <input class="stx-input" id="fsm_interval" type="number" min="30" value="${task ? task.interval_sec : 60}"></div>
+            <div class="col-md-4"><label class="stx-label">版本保留</label>
+              <input class="stx-input" id="fsm_keep" type="number" min="1" value="${task ? task.keep_versions : 10}"></div>
+            <div class="col-12"><label class="stx-label">排除（glob，逗号分隔，可空）</label>
+              <input class="stx-input" id="fsm_ex" value="${task ? esc((task.excludes || []).join(",")) : "*.tmp,*.log"}"></div>
+            <div class="col-12"><label class="stx-check" for="fsm_enabled"><input class="stx-switch" type="checkbox" id="fsm_enabled" ${!task || task.enabled ? "checked" : ""}>启用（调度器按间隔自动同步）</label></div>
           </div>
-          <div class="form-text mt-2" id="fsm_mode_tip">首轮为全量基线，之后每轮只拉取新增/变更文件（sha256+size+mtime 指纹比对），删除文件记入版本 .deleted.txt。</div>
+          <div class="stx-hint mt-2" id="fsm_mode_tip">首轮为全量基线，之后每轮只拉取新增/变更文件（sha256+size+mtime 指纹比对），删除文件记入版本 .deleted.txt。</div>
         </div>
-        <div class="modal-footer">
-          <button class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
-          <button class="btn btn-primary" id="fsm_save">保存</button>
-        </div>
-      </div></div>`;
+        <footer class="stx-modal-foot">
+          <button type="button" class="stx-btn stx-btn--outline" data-close>取消</button>
+          <button type="button" class="stx-btn" id="fsm_save">保存</button>
+        </footer>`;
     document.body.appendChild(wrap);
-    const modal = new bootstrap.Modal(wrap);
-    wrap.addEventListener("hidden.bs.modal", () => { try { wrap.remove(); } catch (e) { /* noop */ } });
+    const modal = STX.modal(wrap);
+    wrap.addEventListener("stx:closed", () => { try { wrap.remove(); } catch (e) { /* noop */ } });
     const modeSel = wrap.querySelector("#fsm_mode");
     const syncModeTip = () => {
       const event = modeSel.value === "event";
@@ -5413,7 +5903,7 @@
         const saved = id ? await api("PUT", "/api/file-sync/" + id, body)
                          : await api("POST", "/api/file-sync", body);
         toast("已保存", "success");
-        modal.hide();
+        modal.close();
         await loadFileSync();
         // 事件模式保存后立刻探测能力：不支持就当场说清原因，别等跑起来才回退
         if (body.mode === "event") {
@@ -5467,21 +5957,19 @@
     try {
       const d = await api("GET", `/api/file-sync/${id}/versions`);
       const vs = d.versions || [];
-      const wrap = document.createElement("div");
-      wrap.className = "modal fade";
+      const wrap = document.createElement("dialog");
+      wrap.className = "stx-modal";
       wrap.innerHTML = `
-        <div class="modal-dialog modal-dialog-centered modal-dialog-scrollable"><div class="modal-content">
-          <div class="modal-header"><h6 class="modal-title"><i class="bi bi-layers"></i> 同步版本（任务 ${id}）</h6>
-            <button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
-          <div class="modal-body small">
-            ${vs.length ? '<table class="table table-sm"><thead><tr><th>版本</th><th>文件数</th><th>大小</th></tr></thead><tbody>' +
+          <div class="stx-modal-head"><h3 class="stx-modal-title"><i class="bi bi-layers"></i> 同步版本（任务 ${id}）</h3>
+            <button type="button" class="stx-modal-x" data-close aria-label="关闭"><i class="bi bi-x-lg"></i></button></div>
+          <div class="stx-modal-body">
+            ${vs.length ? '<table class="stx-table stx-table--compact"><thead><tr><th>版本</th><th>文件数</th><th>大小</th></tr></thead><tbody>' +
               vs.map((v) => `<tr><td><code>${esc(v.version)}</code></td><td>${v.files}</td><td>${BKP.humanSize(v.size_bytes || 0)}</td></tr>`).join("") + "</tbody></table>"
-            : '<div class="text-muted">暂无版本（尚未执行同步）</div>'}
-          </div>
-        </div></div>`;
+            : '<div class="text-muted small">暂无版本（尚未执行同步）</div>'}
+          </div>`;
       document.body.appendChild(wrap);
-      const modal = new bootstrap.Modal(wrap);
-      wrap.addEventListener("hidden.bs.modal", () => { try { wrap.remove(); } catch (e) { /* noop */ } });
+      const modal = STX.modal(wrap);
+      wrap.addEventListener("stx:closed", () => { try { wrap.remove(); } catch (e) { /* noop */ } });
       modal.show();
     } catch (e) { toast(e.message, "danger"); }
   };
@@ -5493,10 +5981,11 @@
       bindFileWizard();
     }
     const hmEl = document.getElementById("hostModal");
-    if (hmEl) hostModal = new bootstrap.Modal(hmEl);
+    if (hmEl) hostModal = STX.modal(hmEl);
     bindFileTaskFormEvents();
     bindHostFormEvents();
-    loadFileSync();   // P1-4 文件实时同步
+    await loadAgentHosts();   // Agent 主机候选（文件任务远程主机下拉的「免 SSH」分组）
+    if ($("fsTaskTable")) loadFileSync();   // 旧版内嵌文件同步卡片（已独立成 /file-sync 页）
     const ftsBtn = $("fileTaskSaveBtn");
     if (ftsBtn) ftsBtn.onclick = saveFileTask;
     const hsBtn = $("hostSaveBtn");
@@ -5509,16 +5998,284 @@
     await loadFileTasks();
   }
   window.refreshFileBackup = async () => { await loadHosts(); await loadFileTasks(); };
+
+  /** 「实时备份 → 文件」独立页面：同步任务列表 + 弹窗所需的纳管主机数据。 */
+  async function initFileSync() {
+    try { await loadHosts(); }        // 弹窗源主机下拉用 FILE_HOSTS（本页无主机表格，只刷新缓存）
+    catch (e) { console.warn("[initFileSync] 主机列表加载失败:", e); }
+    await loadFileSync();
+  }
+  window.initFileSync = initFileSync;
+
+  // ===================================================================
+  // 文件迁移（「数据迁移 → 文件迁移」）：主机间目录对拷 + 校验
+  // ===================================================================
+  let fmHosts = null;
+  let fmModal = null;
+  let fmJobs = [];
+  let fmPollTimer = null;
+
+  async function loadFmHosts(force) {
+    if (!force && fmHosts) return fmHosts;
+    try {
+      const r = await api("GET", "/api/file-migrate/hosts");
+      fmHosts = r.items || [];
+    } catch (e) { fmHosts = []; }
+    return fmHosts;
+  }
+
+  function fmHostName(ref) {
+    const r = String(ref || "");
+    if (!r) return "本机";
+    const h = (fmHosts || []).find((x) => x.ref === r);
+    if (h) return h.name + "（" + h.channel + "）";
+    return r;
+  }
+
+  function fillFmHostSelect(sel, cur) {
+    if (!sel) return;
+    const items = fmHosts || [];
+    const opt = (h) => `<option value="${esc(h.ref)}">${esc(h.channel)} · ${esc(h.name)}（${esc(h.hostname)}）</option>`;
+    const groups = { local: [], ssh: [], agent: [] };
+    items.forEach((h) => (groups[h.kind] || groups.ssh).push(h));
+    let html = "";
+    if (groups.local.length) html += groups.local.map(opt).join("");
+    if (groups.ssh.length) html += '<optgroup label="SSH 主机">' + groups.ssh.map(opt).join("") + "</optgroup>";
+    if (groups.agent.length) html += '<optgroup label="Agent 主机（免 SSH）">' + groups.agent.map(opt).join("") + "</optgroup>";
+    sel.innerHTML = html || '<option value="">（无可选主机）</option>';
+    if (cur !== undefined && cur !== null && cur !== "") sel.value = cur;
+  }
+
+  function fmBadge(status) {
+    const s = String(status || "");
+    if (s === "success") return '<span class="stx-badge stx-badge--success">成功</span>';
+    if (s === "failed") return '<span class="stx-badge stx-badge--danger">失败</span>';
+    if (s === "running") return '<span class="stx-badge stx-badge--primary"><i class="bi bi-arrow-repeat"></i> 执行中</span>';
+    return '<span class="stx-badge stx-badge--neutral">未执行</span>';
+  }
+
+  async function loadFmJobs() {
+    const tb = $("fmJobTable");
+    if (!tb) return;
+    await loadFmHosts();
+    try {
+      const r = await api("GET", "/api/file-migrate/jobs");
+      fmJobs = r.items || [];
+    } catch (e) { fmJobs = []; }
+    const pg = Pager.slice("fmJobs", fmJobs);
+    tb.innerHTML = pg.list.map((j, i) => {
+      const verify = { sha256: "SHA256", size: "大小", none: "不校验" }[j.verify_mode] || j.verify_mode;
+      return `<tr>
+        <td>${pg.startNo + i}</td>
+        <td>${esc(j.name)}${j.last_message ? `<div class="small text-muted text-truncate" style="max-width:260px" title="${esc(j.last_message)}">${esc(j.last_message)}</div>` : ""}</td>
+        <td class="small">${esc(fmHostName(j.src_ref))}<br><code>${esc(j.src_path)}</code></td>
+        <td class="small">${esc(fmHostName(j.dst_ref))}<br><code>${esc(j.dst_path)}</code></td>
+        <td>${j.mode === "overlay" ? "合并" : "覆盖"}</td>
+        <td>${esc(verify)}</td>
+        <td>${fmBadge(j.last_status)}</td>
+        <td class="small">${j.last_run_at ? esc(fmtTime(j.last_run_at)) : "-"}</td>
+        <td class="text-end" style="white-space:nowrap">
+          <button class="btn-row btn-row-primary" onclick="runFmJob(${j.id})" title="立即执行一次迁移（后台运行，进度见下方记录）"><i class="bi bi-play-circle"></i> 执行</button>
+          <button class="btn-row" onclick="loadFmRecords(${j.id})" title="只看该作业的执行记录"><i class="bi bi-clock-history"></i> 记录</button>
+          <button class="btn-row" onclick="openFmJob(${j.id})" title="编辑"><i class="bi bi-pencil"></i> 编辑</button>
+          <button class="btn-row btn-row-danger" onclick="delFmJob(${j.id})" title="删除作业（记录一并删除）"><i class="bi bi-trash"></i> 删除</button>
+        </td>
+      </tr>`;
+    }).join("") || '<tr><td colspan="9" class="text-center text-muted">还没有迁移作业，点右上角「新建迁移」</td></tr>';
+    Pager.attach("fmJobs", tb, pg.page, pg.pages, pg.total, loadFmJobs);
+  }
+  window.loadFmJobs = loadFmJobs;
+
+  window.openFmJob = async (id) => {
+    const form = $("fmJobForm");
+    if (form) form.reset();
+    await loadFmHosts();
+    const modalEl = document.getElementById("fmJobModal");
+    if (modalEl && !fmModal) fmModal = STX.modal(modalEl);
+    let job = null;
+    if (id) {
+      job = (fmJobs || []).find((x) => Number(x.id) === Number(id)) ||
+            ((await api("GET", "/api/file-migrate/jobs")).items || []).find((x) => Number(x.id) === Number(id));
+      if (!job) { toast("作业不存在", "danger"); return; }
+      $("fmJobModalTitle").textContent = "编辑文件迁移";
+      $("fm_id").value = job.id;
+      $("fm_name").value = job.name || "";
+      $("fm_mode").value = job.mode || "full";
+      $("fm_verify").value = job.verify_mode || "sha256";
+      $("fm_src_path").value = job.src_path || "";
+      $("fm_dst_path").value = job.dst_path || "";
+      $("fm_excludes").value = job.excludes || "";
+      $("fm_note").value = job.note || "";
+      $("fm_skip_unchanged").checked = !!job.skip_unchanged;
+      $("fm_enabled").checked = !!job.enabled;
+    } else {
+      $("fmJobModalTitle").textContent = "新建文件迁移";
+      $("fm_id").value = "";
+      $("fm_mode").value = "full";
+      $("fm_verify").value = "sha256";
+      $("fm_skip_unchanged").checked = true;
+      $("fm_enabled").checked = true;
+      $("fm_name").value = "";
+      $("fm_src_path").value = "";
+      $("fm_dst_path").value = "";
+      $("fm_excludes").value = "";
+      $("fm_note").value = "";
+    }
+    fillFmHostSelect($("fm_src_ref"), job ? job.src_ref : "");
+    fillFmHostSelect($("fm_dst_ref"), job ? job.dst_ref : "");
+    if (fmModal) fmModal.show();
+  };
+
+  window.saveFmJob = async () => {
+    const id = ($("fm_id") || {}).value || "";
+    const data = {
+      name: ($("fm_name") || {}).value || "",
+      mode: ($("fm_mode") || {}).value || "full",
+      verify_mode: ($("fm_verify") || {}).value || "sha256",
+      src_ref: ($("fm_src_ref") || {}).value || "",
+      src_path: (($("fm_src_path") || {}).value || "").trim(),
+      dst_ref: ($("fm_dst_ref") || {}).value || "",
+      dst_path: (($("fm_dst_path") || {}).value || "").trim(),
+      excludes: ($("fm_excludes") || {}).value || "",
+      note: ($("fm_note") || {}).value || "",
+      skip_unchanged: !!($("fm_skip_unchanged") || {}).checked,
+      enabled: !!($("fm_enabled") || {}).checked,
+    };
+    if (!data.name.trim()) { toast("请填写作业名称", "danger"); return; }
+    if (!data.src_path || !data.dst_path) { toast("源目录与目标目录均为必填", "danger"); return; }
+    try {
+      if (id) { await api("PUT", `/api/file-migrate/jobs/${id}`, data); toast("作业已更新"); }
+      else { await api("POST", "/api/file-migrate/jobs", data); toast("作业已创建"); }
+      if (fmModal) fmModal.close();
+      await loadFmJobs();
+    } catch (e) { toast("保存失败: " + (e.message || e), "danger"); }
+  };
+
+  window.runFmJob = async (id) => {
+    const job = (fmJobs || []).find((x) => Number(x.id) === Number(id)) || {};
+    const ok = await confirmDialog({
+      title: "执行文件迁移？",
+      message: "将把源目录「" + (job.src_path || "") + "」迁移到目标「" + (job.dst_path || "") +
+               "」；校验方式：" + ({ sha256: "逐文件 SHA256", size: "文件大小", none: "不校验" }[job.verify_mode] || "-") +
+               "。迁移经平台中转，大目录请确认磁盘余量。",
+      confirmText: "开始迁移", danger: false,
+    });
+    if (!ok) return;
+    try {
+      await api("POST", `/api/file-migrate/jobs/${id}/run`);
+      toast("已提交执行，正在轮询进度…");
+      await loadFmRecords(id);
+      pollFmRecords();
+    } catch (e) { toast("执行失败: " + (e.message || e), "danger"); }
+  };
+
+  window.delFmJob = async (id) => {
+    const ok = await confirmDialog({
+      title: "删除该迁移作业？", message: "作业与其执行记录一并删除，已迁移的数据不受影响。",
+      confirmText: "删除", danger: true,
+    });
+    if (!ok) return;
+    try { await api("DELETE", `/api/file-migrate/jobs/${id}`); toast("已删除"); await loadFmJobs(); await loadFmRecords(); }
+    catch (e) { toast("删除失败: " + (e.message || e), "danger"); }
+  };
+
+  let fmRecFilter = 0;
+  async function loadFmRecords(jobId) {
+    const tb = $("fmRecTable");
+    if (!tb) return;
+    fmRecFilter = jobId || 0;
+    try {
+      const r = await api("GET", "/api/file-migrate/records" + (jobId ? "?job_id=" + jobId : ""));
+      const rows = r.items || [];
+      const pg = Pager.slice("fmRecords", rows);
+      window.__fmRecords = rows;
+      tb.innerHTML = pg.list.map((x, i) => {
+        const job = (fmJobs || []).find((j) => Number(j.id) === Number(x.job_id)) || {};
+        const verify = x.verify_mode ? (({ sha256: "SHA256", size: "大小", none: "不校验" }[x.verify_mode]) || x.verify_mode) : "-";
+        const vOk = x.verify_ok ? '<span class="stx-badge stx-badge--success">通过</span>' : '<span class="stx-badge stx-badge--danger">未通过</span>';
+        return `<tr>
+          <td>${pg.startNo + i}</td>
+          <td class="small">${esc(fmtTime(x.started_at))}</td>
+          <td>${esc(job.name || ("作业 " + x.job_id))}</td>
+          <td>${fmBadge(x.status)}</td>
+          <td>${x.files_copied || 0}${x.files_skipped ? ` <span class="text-muted small">(跳过 ${x.files_skipped})</span>` : ""}</td>
+          <td>${x.bytes_copied ? esc(BKP.humanSize(x.bytes_copied)) : "-"}</td>
+          <td>${verify !== "-" ? verify + " " + vOk : "-"}</td>
+          <td>${x.duration_sec != null ? esc(x.duration_sec) + "s" : "-"}</td>
+          <td class="text-end">
+            <button class="btn-row" onclick="fmShowDetail(${x.id})" title="查看迁移明细日志与校验差异"><i class="bi bi-terminal"></i> 明细</button>
+          </td>
+        </tr>`;
+      }).join("") || '<tr><td colspan="9" class="text-center text-muted">暂无执行记录</td></tr>';
+      Pager.attach("fmRecords", tb, pg.page, pg.pages, pg.total, () => loadFmRecords(fmRecFilter));
+    } catch (e) { tb.innerHTML = `<tr><td colspan="9" class="text-center text-danger">加载失败: ${esc(e.message || e)}</td></tr>`; }
+  }
+  window.loadFmRecords = loadFmRecords;
+
+  function pollFmRecords() {
+    if (fmPollTimer) clearTimeout(fmPollTimer);
+    let n = 0;
+    const tick = async () => {
+      n += 1;
+      await loadFmRecords(fmRecFilter);
+      const rows = window.__fmRecords || [];
+      const running = rows.some((x) => x.status === "running");
+      await loadFmJobs();
+      if (running && n < 120) fmPollTimer = setTimeout(tick, 2500);
+      else { fmPollTimer = null; if (!running) toast("迁移任务已结束，可在记录里查看校验结果", "success"); }
+    };
+    fmPollTimer = setTimeout(tick, 1500);
+  }
+
+  window.fmShowDetail = async (rid) => {
+    const rows = window.__fmRecords || [];
+    const x = rows.find((r) => Number(r.id) === Number(rid));
+    if (!x) return;
+    let vres = {};
+    try { vres = JSON.parse(x.verify_detail || "{}"); } catch (e) { vres = {}; }
+    const diffs = (vres.diff || []).map((d) => `<li>${esc(d)}</li>`).join("");
+    const wrap = document.createElement("dialog");
+    wrap.className = "stx-modal stx-modal--lg";
+    wrap.innerHTML = `
+        <div class="stx-modal-head"><h3 class="stx-modal-title"><i class="bi bi-terminal"></i> 迁移明细</h3>
+          <button type="button" class="stx-modal-x" data-close aria-label="关闭"><i class="bi bi-x-lg"></i></button></div>
+        <div class="stx-modal-body">
+          <div class="mb-2"><b>结论：</b>${esc(x.message || "-")}</div>
+          <div class="mb-2"><b>校验：</b>${esc(vres.mode || x.verify_mode || "-")}，
+            检查 ${vres.checked || 0} 个文件，差异 ${(vres.diff || []).length} 处</div>
+          ${diffs ? `<div class="mb-2"><b>差异：</b><ul class="small">${diffs}</ul></div>` : ""}
+          <pre class="small bg-light p-2 rounded" style="max-height:320px;overflow:auto">${esc(x.detail_log || "-")}</pre>
+        </div>
+        <footer class="stx-modal-foot"><button type="button" class="stx-btn stx-btn--outline" data-close>关闭</button></footer>`;
+    document.body.appendChild(wrap);
+    const m = STX.modal(wrap);
+    wrap.addEventListener("stx:closed", () => { try { wrap.remove(); } catch (e) { /* noop */ } });
+    m.show();
+  };
+
+  async function initFileMigrate() {
+    const el = document.getElementById("fmJobModal");
+    if (el) fmModal = STX.modal(el);
+    const btn = $("newFmJobBtn");
+    if (btn) btn.onclick = () => openFmJob(null);
+    const saveBtn = $("fmJobSaveBtn");
+    if (saveBtn) saveBtn.onclick = saveFmJob;
+    await loadFmHosts(true);
+    await loadFmJobs();
+    await loadFmRecords();
+  }
+  window.initFileMigrate = initFileMigrate;
   window.importFileTasksCsv = () => {
     const inp = document.createElement("input");
-    inp.type = "file"; inp.accept = ".csv";
+    inp.type = "file"; inp.accept = ".xlsx,.xlsm,.csv";
     inp.onchange = async () => {
       if (!inp.files[0]) return;
       const fd = new FormData(); fd.append("file", inp.files[0]);
       try {
         const res = await fetch("/api/tasks/import", { method: "POST", body: fd });
         const d = await res.json();
-        toast(`导入完成：新增 ${d.created} 条，跳过 ${d.skipped} 条${d.errors.length ? "，错误 " + d.errors.length + " 条" : ""}`, d.errors.length ? "warning" : "success");
+        if (!res.ok) { toast(d.error || "导入失败", "danger"); return; }
+        if (window.showImportReport) window.showImportReport("文件备份任务导入结果", d);
         await loadFileTasks();
       } catch (e) { toast("导入失败: " + e.message, "danger"); }
     };
@@ -5541,12 +6298,12 @@
         <td class="text-truncate" style="max-width:180px">${src}</td>
         <td class="text-truncate" style="max-width:180px">${dst}</td>
         <td>${scheduleCell(t)}</td>
-        <td>${t.enabled ? statusBadge(t.last_status || "never") : '<span class="badge bg-secondary">' + T("已停用") + '</span>'}</td>
+        <td>${t.enabled ? statusBadge(t.last_status || "never") : '<span class="stx-badge stx-badge--neutral">' + T("已停用") + '</span>'}</td>
         <td>${fmtTime(t.last_run_at) || "-"}</td>
         <td class="text-end">
-          <button class="btn btn-sm btn-outline-success" onclick="runSync(${t.id})">同步</button>
-          <button class="btn btn-sm btn-outline-primary" onclick="editSync(${t.id})">编辑</button>
-          <button class="btn btn-sm btn-outline-danger" onclick="delSync(${t.id})">删除</button>
+          <button class="stx-btn stx-btn--sm stx-btn--outline" onclick="runSync(${t.id})">同步</button>
+          <button class="stx-btn stx-btn--sm stx-btn--outline" onclick="editSync(${t.id})">编辑</button>
+          <button class="stx-btn stx-btn--sm stx-btn--danger-outline" onclick="delSync(${t.id})">删除</button>
         </td>
       </tr>`;
     }).join("") ||
@@ -5671,7 +6428,7 @@
           toast(resp.warnings.join("；"), "warning");
         }
       }
-      syncModal.hide();
+      syncModal.close();
       await loadSyncTasks(); await loadSyncRecords();
     } catch (e) { toast(e.message, "danger"); }
   }
@@ -5692,7 +6449,7 @@
 
   async function initSync() {
     const smEl = document.getElementById("syncModal");
-    if (smEl) syncModal = new bootstrap.Modal(smEl);
+    if (smEl) syncModal = STX.modal(smEl);
     bindSyncFormEvents();
     const ssBtn = $("syncSaveBtn");
     if (ssBtn) ssBtn.onclick = saveSync;
@@ -5707,16 +6464,44 @@
   async function initRestoreRecords() {
     const kw = ($("restoreRecordSearch")?.value || "").trim();
     const st = ($("restoreStatusFilter")?.value || "");
-    let url = kw ? "/api/restores?keyword=" + encodeURIComponent(kw) : "/api/restores";
+    // 类型筛选：与「备份记录」页共用一套分组（recTypeMatch / REC_TYPE_GROUPS）
+    if (!window._restoreTypeFromUrl) {
+      window._restoreTypeFromUrl = true;
+      const qType = new URLSearchParams(location.search).get("type");
+      if (qType && $("restoreTypeFilter")) $("restoreTypeFilter").value = qType;
+    }
+    const typeKey = ($("restoreTypeFilter")?.value || "");
+    // source=all：把操作系统恢复作业（os_backup_records.kind='restore'）一并纳入，
+    // 否则这些恢复轨迹在记录表收敛后无处可查。
+    let url = kw ? "/api/restores?source=all&keyword=" + encodeURIComponent(kw)
+      : "/api/restores?source=all";
     const rs0 = await api("GET", url);
-    // 状态筛选（成功/失败）+ 保存到全局，方便"查看日志"按钮快速读取
-    const rs = st ? rs0.filter((r) => r.status === st) : rs0;
+    // 状态筛选（成功/失败）+ 类型筛选 + 保存到全局，方便"查看日志"按钮快速读取
+    const rs = (st ? rs0.filter((r) => r.status === st) : rs0)
+      .filter((r) => recTypeMatch(r, typeKey));
     window.RESTORE_RECORD_ROWS = rs;
     const pg = Pager.slice("restores", rs);
     $("restoreRecordsTable").innerHTML = pg.list.map((r, ri) => {
+      // 异源行（操作系统恢复作业）：id 是 "os:<n>" 字符串，不能参与本页批量操作，
+      // 「查看」走操作系统记录日志接口。
+      if (r && r.is_unified) {
+        return `<tr>
+          <td><input type="checkbox" class="stx-checkbox" disabled title="来自操作系统记录表，不能参与本页批量操作"></td>
+          <td>${pg.startNo + ri}</td>
+          <td>${esc(String(r.record_id || "-"))}</td>
+          <td>${esc(r.biz_label || r.task_name || "-")}</td>
+          <td><code>${esc(r.host_ip || "-")}</code></td>
+          <td>${esc(r.db_type_display || "-")}</td>
+          <td>-</td>
+          ${restoreVolumeCell(r)}
+          <td>${esc(r.target_host || "-")}</td><td>${esc(r.target_db || "-")}</td>
+          <td>${fmtTime(r.started_at)}</td><td>${statusBadge(r.status)}</td>
+          <td>-</td><td class="text-truncate" style="max-width:260px" title="${esc(r.message || "")}">${esc(r.message || "")}</td>
+          <td><button class="stx-btn stx-btn--sm stx-btn--outline" onclick="showOsRestoreLog(${Number(r.record_id)})">查看</button></td></tr>`;
+      }
       // 收编为统一 fmtBizCell（原为内联拼装，缺 #id 且不走 R2）
       const checked = window.restoreSel.has(r.id) ? " checked" : "";
-      return `<tr><td><input type="checkbox" class="form-check-input rs-sel" data-id="${r.id}"${checked}></td><td>${pg.startNo + ri}</td><td>${r.record_id}</td>
+      return `<tr><td><input type="checkbox" class="stx-checkbox rs-sel" data-id="${r.id}"${checked}></td><td>${pg.startNo + ri}</td><td>${r.record_id}</td>
        <td>${fmtBizCell(r)}</td>
        <td><code>${esc(r.host_ip || "-")}</code></td>
        <td>${esc(r.db_type_display || r.db_type || "-")}</td>
@@ -5725,7 +6510,7 @@
        <td>${esc(r.target_host || "-")}</td><td>${esc(r.target_db || "-")}</td>
        <td>${fmtTime(r.started_at)}</td><td>${statusBadge(r.status)}</td>
        <td>${esc(r.operator || "-")}</td><td>${esc(r.message || "")}</td>
-       <td><button class="btn btn-sm btn-outline-primary" onclick="showRestoreLog(${r.id})">查看</button></td></tr>`;
+       <td><button class="stx-btn stx-btn--sm stx-btn--outline" onclick="showRestoreLog(${r.id})">查看</button></td></tr>`;
     }).join("") ||
       '<tr><td colspan="15" class="text-muted text-center">暂无恢复记录</td></tr>';
     Pager.attach("restores", $("restoreRecordsTable"), pg.page, pg.pages, pg.total, initRestoreRecords);
@@ -5745,6 +6530,12 @@
     if (sf && !sf._wired) {
       sf._wired = true;
       sf.addEventListener("change", initRestoreRecords);
+    }
+    // 类型筛选
+    const tf = $("restoreTypeFilter");
+    if (tf && !tf._wired) {
+      tf._wired = true;
+      tf.addEventListener("change", initRestoreRecords);
     }
     // 行选择（事件委托，翻页后仍有效）
     const tb = $("restoreRecordsTable");
@@ -5779,6 +6570,23 @@
   }
 
   // 弹窗展示恢复详细日志
+  // 操作系统恢复作业的日志（记录在 os_backup_records，日志走专用接口）
+  window.showOsRestoreLog = async (id) => {
+    const el = $("restoreLogContent");
+    const modalEl = $("restoreLogModal");
+    if (el) el.textContent = "加载中…";
+    if (modalEl) { try { STX.modal(modalEl).show(); } catch (e) { /* 弹窗不可用则退回 alert */ } }
+    try {
+      const d = await api("GET", `/api/os-backup/records/${id}/log`);
+      const txt = d.text || d.message || "暂无详细日志";
+      if (el) el.textContent = txt;
+      else alert(txt);
+    } catch (e) {
+      const msg = "读取日志失败: " + (e.message || e);
+      if (el) el.textContent = msg; else alert(msg);
+    }
+  };
+
   window.showRestoreLog = (id) => {
     const r = (window.RESTORE_RECORD_ROWS || []).find(x => x.id === id);
     const content = r?.detail_log || r?.message || "暂无详细日志";
@@ -5786,7 +6594,7 @@
     if (el) el.textContent = content;
     const modalEl = $("restoreLogModal");
     if (modalEl) {
-      const modal = bootstrap.Modal.getOrCreateInstance(modalEl);
+      const modal = STX.modal(modalEl);
       modal.show();
     }
   };
@@ -5795,7 +6603,7 @@
   const inspBadge = (s) => {
     const m = { pass: ["badge-ok", "正常"], warn: ["badge-sim", "警告"], fail: ["badge-fail", "异常"] };
     const [c, t] = m[s] || ["bg-secondary", s || "-"];
-    return `<span class="badge ${c}">${t}</span>`;
+    return `<span class="stx-badge ${c}">${t}</span>`;
   };
 
   async function loadInspections() {
@@ -5804,8 +6612,8 @@
     $("inspectionTable").innerHTML = pg.list.map((r, ri) => {
       const trig = r.triggered_by || "-";
       const trigBadge = trig === "schedule"
-        ? '<span class="badge bg-info">定时</span>'
-        : (trig === "manual" ? '<span class="badge bg-secondary">手动</span>' : esc(trig));
+        ? '<span class="stx-badge stx-badge--info">定时</span>'
+        : (trig === "manual" ? '<span class="stx-badge stx-badge--neutral">手动</span>' : esc(trig));
       return `<tr><td>${pg.startNo + ri}</td><td>${esc(r.task_name || r.task_id)}</td>
        <td>${esc((window.__dbTypeNames || {})[r.db_type] || r.db_type || "-")}</td><td>${inspBadge(r.status)}</td>
        <td class="text-truncate" style="max-width:360px" title="${esc(r.detail || "")}">${esc(r.detail || "")}</td>
@@ -5877,9 +6685,9 @@
         <td>${statusBadge(d.status)}</td>
         <td>${fmtTime(d.started_at) || '-'}</td>
         <td class="text-end">
-          ${d.status === 'running' ? '' : `<button class="btn btn-sm btn-outline-success" onclick="runDeploy(${d.id})">部署</button>`}
-          <button class="btn btn-sm btn-outline-info" onclick="viewDeployLog(${d.id},'${esc(d.name)}')">日志</button>
-          <button class="btn btn-sm btn-outline-danger" onclick="delDeploy(${d.id})">删除</button>
+          ${d.status === 'running' ? '' : `<button class="stx-btn stx-btn--sm stx-btn--outline" onclick="runDeploy(${d.id})">部署</button>`}
+          <button class="stx-btn stx-btn--sm stx-btn--outline" onclick="viewDeployLog(${d.id},'${esc(d.name)}')">日志</button>
+          <button class="stx-btn stx-btn--sm stx-btn--danger-outline" onclick="delDeploy(${d.id})">删除</button>
         </td>
       </tr>`).join("") ||
       '<tr><td colspan="10" class="text-muted text-center">暂无部署，点击右上角"新建部署"</td></tr>';
@@ -6232,11 +7040,11 @@
   async function initDeploy() {
     try {
       const dmEl = document.getElementById("deployModal");
-      if (dmEl) deployModal = new bootstrap.Modal(dmEl);
+      if (dmEl) deployModal = STX.modal(dmEl);
       const dlmEl = document.getElementById("deployLogModal");
       if (dlmEl) {
-        deployLogModal = new bootstrap.Modal(dlmEl);
-        dlmEl.addEventListener("hidden.bs.modal", () => {
+        deployLogModal = STX.modal(dlmEl);
+        dlmEl.addEventListener("stx:closed", () => {
           clearTimeout(window._deployLogTimer);
           window._deployLogTimer = null;
           const el = $("deployLogContent");
@@ -6414,7 +7222,7 @@
         if (runRes.accepted) {
           toast("部署已开始，请查看日志监控进度", "success");
         }
-        deployModal.hide();
+        deployModal.close();
         await loadDeployments();
         setTimeout(() => window.viewDeployLog(depId, $("d_name").value || "部署中"), 800);
       } catch (e) {
@@ -6758,7 +7566,7 @@
     await rtFillCreateCandidates(preferTaskId);
     if (!RT.createModal) {
       const el = document.getElementById("rtCreateModal");
-      if (el && window.bootstrap) RT.createModal = new bootstrap.Modal(el);
+      if (el && window.STX) RT.createModal = STX.modal(el);
     }
     // 回填该任务已保存的采集通道（extra_options.rt_transport）
     (function fillTransport() {
@@ -6806,7 +7614,7 @@
     btn.innerHTML = '<span class="spinner-border spinner-border-sm"></span> 开启中…';
     try {
       await api("PUT", "/api/rt/tasks/" + taskId + "/config", payload);
-      if (RT.createModal) RT.createModal.hide();
+      if (RT.createModal) RT.createModal.close();
       // T06：守护 stopped 时任务虽已置 rt_enabled=1，但 worker 不会拉起，
       // 不产出恢复点 —— 此处降级为 warning 并显形常驻提示条，杜绝静默成功。
       const daemonRunning = await rtProbeDaemonRunning();
@@ -6946,7 +7754,7 @@
         '<td class="rt-mono">' + esc(p.position_label || "-") + "</td>" +
         "<td>" + rtBytes(p.size_bytes) + "</td>" +
         "<td>" + verify + "</td>" +
-        '<td class="text-end"><button class="btn btn-outline-secondary btn-sm" data-ts="' +
+        '<td class="text-end"><button class="stx-btn stx-btn--outline stx-btn--sm" data-ts="' +
         esc(p.pit_at) + '" type="button">选此点</button></td>' +
         "</tr>";
     }).join("");
@@ -7077,7 +7885,7 @@
       });
       toast((res.simulated ? "[仿真] " : "") + (res.message || "恢复完成"),
         res.ok ? "dark" : "danger", 6000);
-      if (res.ok && !dryRun && RT.modal) RT.modal.hide();
+      if (res.ok && !dryRun && RT.modal) RT.modal.close();
     } catch (e) {
       toast("恢复失败：" + e.message, "danger", 6000);
     } finally {
@@ -7089,9 +7897,9 @@
   // ---------- 初始化 ----------
   async function initRtTimeline() {
     const modalEl = document.getElementById("rtRecoverModal");
-    if (modalEl && window.bootstrap) RT.modal = new bootstrap.Modal(modalEl);
+    if (modalEl && window.STX) RT.modal = STX.modal(modalEl);
     const createEl = document.getElementById("rtCreateModal");
-    if (createEl && window.bootstrap) RT.createModal = new bootstrap.Modal(createEl);
+    if (createEl && window.STX) RT.createModal = STX.modal(createEl);
 
     // ?task_id= 深链：从告警页 / 备份任务页跳转直达（T07）
     try {
@@ -7200,25 +8008,23 @@
     // ---- P1-2：Oracle 事务级精准还原（事务浏览 → UNDO 回滚） ----
     window.rtOpenTxnModal = async function () {
       if (!RT.taskId) { toast("请先选择实时任务", "warning"); return; }
-      const wrap = document.createElement("div");
-      wrap.className = "modal fade";
+      const wrap = document.createElement("dialog");
+      wrap.className = "stx-modal stx-modal--xl";
       wrap.innerHTML = `
-        <div class="modal-dialog modal-xl modal-dialog-centered modal-dialog-scrollable"><div class="modal-content">
-          <div class="modal-header"><h6 class="modal-title"><i class="bi bi-hourglass-split"></i> 事务级精准还原（Oracle LogMiner）</h6>
-            <button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
-          <div class="modal-body">
+          <div class="stx-modal-head"><h3 class="stx-modal-title"><i class="bi bi-hourglass-split"></i> 事务级精准还原（Oracle LogMiner）</h3>
+            <button type="button" class="stx-modal-x" data-close aria-label="关闭"><i class="bi bi-x-lg"></i></button></div>
+          <div class="stx-modal-body">
             <div class="row g-2 align-items-end mb-2">
-              <div class="col-md-8"><label class="form-label small mb-1">捕获段</label>
-                <select class="form-select form-select-sm" id="rtx_seg"></select></div>
-              <div class="col-md-4 text-end"><button class="btn btn-sm btn-outline-primary" id="rtx_reload">加载事务</button></div>
+              <div class="col-md-8"><label class="stx-label small mb-1">捕获段</label>
+                <select class="stx-select stx-select--sm" id="rtx_seg"></select></div>
+              <div class="col-md-4 text-end"><button class="stx-btn stx-btn--sm stx-btn--outline" id="rtx_reload">加载事务</button></div>
             </div>
             <div id="rtx_txn_box" class="small">选择段后点「加载事务」。</div>
             <div id="rtx_detail_box" class="small mt-3"></div>
-          </div>
-        </div></div>`;
+          </div>`;
       document.body.appendChild(wrap);
-      const modal = new bootstrap.Modal(wrap);
-      wrap.addEventListener("hidden.bs.modal", () => { try { wrap.remove(); } catch (e) { /* noop */ } });
+      const modal = STX.modal(wrap);
+      wrap.addEventListener("stx:closed", () => { try { wrap.remove(); } catch (e) { /* noop */ } });
       const $w = (id) => wrap.querySelector("#" + id);
       const loadSegs = async () => {
         $w("rtx_seg").innerHTML = '<option value="">加载中…</option>';
@@ -7239,7 +8045,7 @@
           const d = await api("GET", `/api/oracle-txn/transactions?task_id=${RT.taskId}&seg=${encodeURIComponent(seg)}`);
           const txns = d.transactions || [];
           if (!txns.length) { $w("rtx_txn_box").innerHTML = '<div class="text-muted">该段没有捕获到已提交事务</div>'; return; }
-          $w("rtx_txn_box").innerHTML = '<table class="table table-sm align-middle"><thead><tr><th>事务 XID</th><th>时间</th><th>SCN</th><th>操作</th><th>对象表</th><th></th></tr></thead><tbody>' +
+          $w("rtx_txn_box").innerHTML = '<table class="stx-table stx-table--compact align-middle"><thead><tr><th>事务 XID</th><th>时间</th><th>SCN</th><th>操作</th><th>对象表</th><th></th></tr></thead><tbody>' +
             txns.map((t) => {
               const ops = [`插${t.n_insert}`, `改${t.n_update}`, `删${t.n_delete}`].join(" / ")
                 + (t.n_ddl ? ` / DDL ${t.n_ddl}` : "");
@@ -7251,8 +8057,8 @@
                 <td class="small">${esc(ops)}</td>
                 <td class="small">${tables}</td>
                 <td class="text-end text-nowrap">
-                  <button class="btn btn-sm btn-outline-secondary" data-xid="${esc(t.xid)}" data-act="detail">明细</button>
-                  <button class="btn btn-sm btn-outline-danger" data-xid="${esc(t.xid)}" data-act="rollback">回滚</button>
+                  <button class="stx-btn stx-btn--sm stx-btn--outline" data-xid="${esc(t.xid)}" data-act="detail">明细</button>
+                  <button class="stx-btn stx-btn--sm stx-btn--danger-outline" data-xid="${esc(t.xid)}" data-act="rollback">回滚</button>
                 </td></tr>`;
             }).join("") + "</tbody></table>" +
             `<div class="text-muted">共 ${txns.length} 个事务，按 SCN 降序（最新在前）</div>`;
@@ -7275,7 +8081,7 @@
         const d = await api("GET", `/api/oracle-txn/transaction?task_id=${taskId}&seg=${encodeURIComponent(seg)}&xid=${encodeURIComponent(xid)}`);
         const evs = d.events || [];
         box.innerHTML = `<h6 class="small">事务 <code>${esc(xid)}</code> 时间轴（SCN 升序，共 ${evs.length} 条）</h6>` +
-          '<table class="table table-sm align-middle"><thead><tr><th>SCN</th><th>时间</th><th>表</th><th>操作</th><th>SQL_REDO</th></tr></thead><tbody>' +
+          '<table class="stx-table stx-table--compact align-middle"><thead><tr><th>SCN</th><th>时间</th><th>表</th><th>操作</th><th>SQL_REDO</th></tr></thead><tbody>' +
           evs.slice(0, 200).map((e) => `<tr>
             <td class="small">${esc(String(e.scn || ""))}</td>
             <td class="small">${esc((e.ts || "").slice(0, 19))}</td>
@@ -7298,14 +8104,14 @@
            <td><code class="small" style="white-space:pre-wrap;word-break:break-all">${esc((s.undo_sql || "").slice(0, 260))}</code></td></tr>`).join("");
         const skips = (p.skipped || []).map((s) =>
           `<div class="small text-muted">SCN ${esc(String(s.scn))} ${esc(s.table)} ${esc(s.op)}：${esc(s.reason)}</div>`).join("");
-        box.innerHTML = `<div class="alert alert-warning small py-2">
+        box.innerHTML = `<div class="stx-alert stx-alert--warning small py-2">
             事务 <code>${esc(xid)}</code> 回滚计划：<b>${p.n_undo} 条 UNDO</b>（${esc(p.order)}），
             ${p.n_skip} 条不可撤销（DDL 等无 SQL_UNDO，将跳过）。
             执行将<b>直接修改生产库</b>，每条 UNDO 独立提交。
           </div>` +
-          (stmts ? '<table class="table table-sm"><thead><tr><th>#</th><th>表</th><th>操作</th><th>SQL_UNDO</th></tr></thead><tbody>' + stmts + "</tbody></table>" : "") +
+          (stmts ? '<table class="stx-table stx-table--compact"><thead><tr><th>#</th><th>表</th><th>操作</th><th>SQL_UNDO</th></tr></thead><tbody>' + stmts + "</tbody></table>" : "") +
           skips +
-          '<div class="text-end mt-2"><button class="btn btn-danger btn-sm" id="rtx_exec">确认执行回滚</button></div>';
+          '<div class="text-end mt-2"><button class="stx-btn stx-btn--danger-outline stx-btn--sm" id="rtx_exec">确认执行回滚</button></div>';
         const execBtn = box.querySelector("#rtx_exec");
         if (execBtn) execBtn.onclick = async () => {
           if (!window.confirm(`确认回滚事务 ${xid}？（${p.n_undo} 条 UNDO 将直接在生产库执行）`)) return;
@@ -7316,11 +8122,11 @@
               code ? { verify_code: code } : {})));
             const res = r.result || {};
             const fails = (res.results || []).filter((x) => !x.ok);
-            box.innerHTML = `<div class="alert ${r.ok ? "alert-success" : "alert-danger"} small py-2">
+            box.innerHTML = `<div class="stx-alert ${r.ok ? "stx-alert--success" : "stx-alert--danger"} small py-2">
                 回滚完成：执行 ${res.executed} 条 / 失败 ${res.failed} 条 · 耗时 ${res.duration_sec}s</div>` +
               (fails.length ? '<div class="small text-danger">' + fails.slice(0, 10).map((f) => `第${f.seq}项 ${esc(f.table)}: ${esc(f.error || "")}`).join("<br>") + "</div>" : "");
           } catch (e) {
-            box.innerHTML = '<div class="alert alert-danger small py-2">执行失败: ' + esc(e.message) + "</div>";
+            box.innerHTML = '<div class="stx-alert stx-alert--danger small py-2">执行失败: ' + esc(e.message) + "</div>";
             execBtn.disabled = false;
           }
         };
@@ -7373,7 +8179,10 @@
       if (page === "dashboard") await initDashboard();
       else if (page === "tasks") await initTasks();
       else if (page === "records") await initRecords();
+      else if (page === "hosts") await initHosts();
       else if (page === "file_backup") await initFileBackup();
+      else if (page === "file_sync") await initFileSync();
+      else if (page === "file_migrate") await initFileMigrate();
       // sync 页面由独立的 static/js/sync.js 管理，不再调用 app.js 中的旧版 initSync，
       // 避免请求 /api/sync/tasks、/api/sync/records 等旧路径造成 404。
       else if (page === "restore_records") await initRestoreRecords();
@@ -7408,9 +8217,9 @@
     const d = await api("GET", "/api/drills");
     const pg = Pager.slice("drills", d);
     $("drillTable").innerHTML = pg.list.map((dr, dri) => {
-      const scoreBadge = dr.score >= 90 ? '<span class="badge bg-success">' + dr.score + '</span>'
-                       : dr.score >= 60 ? '<span class="badge bg-warning text-dark">' + dr.score + '</span>'
-                       : dr.score > 0 ? '<span class="badge bg-danger">' + dr.score + '</span>'
+      const scoreBadge = dr.score >= 90 ? '<span class="stx-badge stx-badge--success">' + dr.score + '</span>'
+                       : dr.score >= 60 ? '<span class="stx-badge stx-badge--warning">' + dr.score + '</span>'
+                       : dr.score > 0 ? '<span class="stx-badge stx-badge--danger">' + dr.score + '</span>'
                        : '-';
       return '<tr>' +
         '<td>' + (pg.startNo + dri) + '</td>' +
@@ -7423,9 +8232,9 @@
         '<td>' + (dr.rpo_actual_sec != null ? (dr.rpo_actual_sec > 3600 ? (dr.rpo_actual_sec/3600).toFixed(1)+'h' : dr.rpo_actual_sec.toFixed(1)+'s') : '-') + '</td>' +
         '<td>' + (fmtTime(dr.finished_at) || '-') + '</td>' +
         '<td class="text-end">' +
-          (dr.status === 'pending' ? '<button class="btn btn-sm btn-outline-success" onclick="runDrill(' + dr.id + ')">...</button>' : '') +
-          '<button class="btn btn-sm btn-outline-info" onclick="viewDrillReport(' + dr.id + ')">...</button>' +
-          '<button class="btn btn-sm btn-outline-danger" onclick="delDrill(' + dr.id + ')">...</button>' +
+          (dr.status === 'pending' ? '<button class="stx-btn stx-btn--sm stx-btn--outline" onclick="runDrill(' + dr.id + ')">...</button>' : '') +
+          '<button class="stx-btn stx-btn--sm stx-btn--outline" onclick="viewDrillReport(' + dr.id + ')">...</button>' +
+          '<button class="stx-btn stx-btn--sm stx-btn--danger-outline" onclick="delDrill(' + dr.id + ')">...</button>' +
         '</td></tr>';
     }).join("") || '<tr><td colspan="10" class="text-muted text-center">...</td></tr>';
     Pager.attach("drills", $("drillTable"), pg.page, pg.pages, pg.total, window.loadDrills);
@@ -7445,7 +8254,7 @@
         + '\n: ' + (report.recommendation || '')
       : (d.issues_found || d.report || d.notes || '...');
     const drmEl = document.getElementById("drillReportModal");
-    if (drmEl) new bootstrap.Modal(drmEl).show();
+    if (drmEl) STX.modal(drmEl).show();
   };
 
   window.delDrill = async (id) => {
@@ -7465,7 +8274,7 @@
   }
   async function initDrills() {
     const dmEl = document.getElementById("drillModal");
-    if (dmEl) drillModal = new bootstrap.Modal(dmEl);
+    if (dmEl) drillModal = STX.modal(dmEl);
     const tasks = await api("GET", "/api/tasks");
     window._taskNames = Object.fromEntries(tasks.map(t => [t.id, t.name]));
     const taskOpts = tasks.map(t => '<option value="' + t.id + '">' + esc(t.name) + ' (' + esc(t.db_type) + ')</option>').join("");
@@ -7522,7 +8331,7 @@
         }
       }
       if (!data.name) { toast("请输入演练名称", "warning"); return; }
-      try { const r = await api("POST", "/api/drills", data); toast("已创建演练 " + r.id); drillModal.hide(); await loadDrills(); }
+      try { const r = await api("POST", "/api/drills", data); toast("已创建演练 " + r.id); drillModal.close(); await loadDrills(); }
       catch (e) { toast(e.message, "danger"); }
     };
     // 绑定排程按钮
@@ -7599,9 +8408,9 @@
       if (!d.ok) { host.innerHTML = '<div class="text-muted small">' + esc(d.error || "无数据") + '</div>'; return; }
       const b = d.baseline || {};
       const verdictBadge = (v) => v === "达标" || v === "达标(近实时)"
-        ? '<span class="badge bg-success">达标</span>'
-        : v === "超标" ? '<span class="badge bg-danger">超标</span>'
-        : '<span class="badge bg-secondary">无数据</span>';
+        ? '<span class="stx-badge stx-badge--success">达标</span>'
+        : v === "超标" ? '<span class="stx-badge stx-badge--danger">超标</span>'
+        : '<span class="stx-badge stx-badge--neutral">无数据</span>';
       const card = (title, baseVal, target, unit, verdict) =>
         '<div class="border rounded p-2 mb-2" style="border-color:var(--primary-light)">' +
           '<div class="d-flex justify-content-between align-items-center">' +
@@ -7671,10 +8480,10 @@
 
   function _dmRuleBadgeHtml(rule) {
     const color = {
-      mask: "bg-warning text-dark", hash: "bg-danger",
-      fake: "bg-info text-dark", drop: "bg-secondary",
-    }[rule] || "bg-light text-dark";
-    return '<span class="badge ' + color + '">' + esc(rule) + '</span>';
+      mask: "stx-badge--warning", hash: "bg-danger",
+      fake: "stx-badge--info", drop: "bg-secondary",
+    }[rule] || "stx-badge--outline";
+    return '<span class="stx-badge ' + color + '">' + esc(rule) + '</span>';
   }
 
   function _dmRenderRulePreview() {
@@ -7898,6 +8707,8 @@
   async function dmExport() {
     const src = $("dmSource");
     if (!src || !src.value) { toast("请先选择来源备份记录", "warning"); return; }
+    const table = ($("dmTable") && $("dmTable").value || "").trim();
+    if (!table) { toast("请先选择目标表：脱敏导出从来源库读取真实数据（不再产出仿真行）", "warning"); return; }
     const columns = _dmSelectedColumns();
     if (!columns.length) { toast("请至少选择一个导出列", "warning"); return; }
     let mask_rules = undefined;
@@ -7907,12 +8718,11 @@
       catch (e) { toast("脱敏规则不是合法 JSON", "warning"); return; }
     }
     const rowCount = Math.max(1, Math.min(2000, Number($("dmRowCount").value) || 50));
-    const payload = { source_record_id: Number(src.value), columns, mask_rules, row_count: rowCount };
+    const payload = { source_record_id: Number(src.value), columns, mask_rules, row_count: rowCount, table };
     try {
       const r = await api("POST", "/api/datamining/export", payload);
-      // 2026-11-29：这条通道产出的是仿真行，必须显式告知，避免被当成真实数据交付
-      toast("脱敏导出成功，文件 " + r.id + "（" + r.row_count + " 行）"
-        + (r.data_source === "simulated" ? "　注意：仿真示例数据，非真实取数" : ""));
+      // 2026-12-01：本通道已是真实取数（源实例 SELECT → 脱敏 → CSV）
+      toast("脱敏导出成功，文件 " + r.id + "（真实取数 " + r.row_count + " 行，表 " + table + "）");
       await loadExports();
     } catch (e) { toast("导出失败: " + e.message, "danger"); }
   }
@@ -7945,8 +8755,8 @@
           '<td>' + (e.row_count != null ? e.row_count : '-') + '</td>' +
           '<td>' + (fmtTime(e.created_at) || '-') + '</td>' +
           '<td class="text-end">' +
-            '<a class="btn btn-sm btn-outline-primary me-1" href="/api/datamining/exports/' + e.id + '/download"><i class="bi bi-download"></i> 下载</a>' +
-            '<button class="btn btn-sm btn-outline-danger" onclick="delExport(' + e.id + ')"><i class="bi bi-trash"></i></button>' +
+            '<a class="stx-btn stx-btn--sm stx-btn--outline me-1" href="/api/datamining/exports/' + e.id + '/download"><i class="bi bi-download"></i> 下载</a>' +
+            '<button class="stx-btn stx-btn--sm stx-btn--danger-outline" onclick="delExport(' + e.id + ')"><i class="bi bi-trash"></i></button>' +
           '</td></tr>';
       }).join("");
     } catch (e) { tb.innerHTML = '<tr><td colspan="7" class="text-danger">加载失败: ' + esc(e.message) + '</td></tr>'; }
@@ -7965,7 +8775,7 @@
     sftp: "bi-hdd-network", tape: "bi-cassette",
     ftp: "bi-server", mount: "bi-usb-drive",
   };
-  const TYPE_BADGES = { local: "bg-secondary", minio: "bg-warning text-dark", s3: "bg-info" };
+  const TYPE_BADGES = { local: "bg-secondary", minio: "stx-badge--warning", s3: "bg-info" };
   const TIER_LABELS = { 1: "L1 本地", 2: "L2 热数据", 3: "L3 冷归档" };
   let storageModal;
   let editingStorageId = null;
@@ -7989,14 +8799,14 @@
       localRootInfo = d;
       $("lrPath").textContent = d.path || "-";
       const badge = d.source === "ui"
-        ? '<span class="badge bg-primary">界面配置</span>'
+        ? '<span class="stx-badge stx-badge--primary">界面配置</span>'
         : (d.source === "env"
-          ? '<span class="badge bg-secondary">环境变量 / config.json</span>'
-          : '<span class="badge bg-warning text-dark">默认路径（未配置）</span>');
+          ? '<span class="stx-badge stx-badge--neutral">环境变量 / config.json</span>'
+          : '<span class="stx-badge stx-badge--warning">默认路径（未配置）</span>');
       let extra = "";
       if (d.source !== "ui" && d.env_path) extra = ' <small class="text-muted">BACKUP_ROOT=' + esc(d.env_path) + '</small>';
       else if (d.source === "default") extra = ' <small class="text-muted">默认为程序安装目录下 backups</small>';
-      if (!d.writable) extra += ' <span class="badge bg-danger">不可写</span>';
+      if (!d.writable) extra += ' <span class="stx-badge stx-badge--danger">不可写</span>';
       $("lrSource").innerHTML = badge + extra;
       // Docker 部署：展示容器内路径对应的宿主机路径 / 未挂载风险
       if (d.path) {
@@ -8062,7 +8872,7 @@
     $("lr_modal_tip").textContent = tip;
     if (!localRootModal) {
       const el = document.getElementById("localRootModal");
-      if (el) localRootModal = new bootstrap.Modal(el);
+      if (el) localRootModal = STX.modal(el);
     }
     if (localRootModal) localRootModal.show();
   };
@@ -8089,7 +8899,7 @@
       if (mv && mv.failed && mv.failed.length) {
         $("lr_save_msg").innerHTML = '<span class="text-warning">部分未迁移：' + esc(mv.failed.join("；")) + '</span>';
       }
-      if (localRootModal) localRootModal.hide();
+      if (localRootModal) localRootModal.close();
       try { storageUsage = await api("GET", "/api/storage/usage"); } catch (e) { /* ignore */ }
       await loadLocalRoot();
       await loadTargets();
@@ -8116,10 +8926,10 @@
 
   // 存储卡片状态徽章
   const statusPill = (t) => {
-    if (!t.enabled) return '<span class="badge bg-secondary">已禁用</span>';
-    if (t.last_error) return '<span class="badge bg-danger" title="' + esc(t.last_error) + '">异常</span>';
-    if (t.last_test_at) return '<span class="badge bg-success">已连接</span>';
-    return '<span class="badge bg-warning text-dark">未测试</span>';
+    if (!t.enabled) return '<span class="stx-badge stx-badge--neutral">已禁用</span>';
+    if (t.last_error) return '<span class="stx-badge stx-badge--danger" title="' + esc(t.last_error) + '">异常</span>';
+    if (t.last_test_at) return '<span class="stx-badge stx-badge--success">已连接</span>';
+    return '<span class="stx-badge stx-badge--warning">未测试</span>';
   };
 
   window.toggleReveal = (id) => {
@@ -8134,22 +8944,23 @@
         api("GET", "/api/storage/targets"), api("GET", "/api/tasks")]);
       const targets = (targetData.targets || []).filter((target) => target.enabled);
       const tasks = Array.isArray(taskData) ? taskData : (taskData.data || taskData.tasks || []);
-      const wrap = document.createElement("div");
-      wrap.className = "modal fade";
-      wrap.innerHTML = '<div class="modal-dialog modal-dialog-centered"><div class="modal-content">' +
-        '<div class="modal-header"><h6 class="modal-title">从副本清单导入</h6><button class="btn-close" data-bs-dismiss="modal"></button></div>' +
-        '<form><div class="modal-body"><p class="small text-muted">源平台不可用时，可将完整副本校验后登记到本平台。增量副本需先补齐恢复链。</p>' +
-        '<label class="form-label">存储目标</label><select class="form-select mb-3" name="target" required>' +
+      const wrap = document.createElement("dialog");
+      wrap.className = "stx-modal";
+      wrap.innerHTML = '<form>' +
+        '<div class="stx-modal-head"><h3 class="stx-modal-title">从副本清单导入</h3>' +
+        '<button type="button" class="stx-modal-x" data-close aria-label="关闭"><i class="bi bi-x-lg"></i></button></div>' +
+        '<div class="stx-modal-body"><p class="small text-muted">源平台不可用时，可将完整副本校验后登记到本平台。增量副本需先补齐恢复链。</p>' +
+        '<label class="stx-label">存储目标</label><select class="stx-select mb-3" name="target" required>' +
         '<option value="">请选择存储目标</option>' + targets.map((target) => '<option value="' + target.id + '">' + esc(target.name) + '</option>').join('') + '</select>' +
-        '<label class="form-label">关联备份任务</label><select class="form-select mb-3" name="task" required>' +
+        '<label class="stx-label">关联备份任务</label><select class="stx-select mb-3" name="task" required>' +
         '<option value="">请选择备份任务</option>' + tasks.map((task) => '<option value="' + task.id + '">' + esc(task.name + ' (' + task.db_type + ')') + '</option>').join('') + '</select>' +
-        '<label class="form-label">副本清单对象键</label><input class="form-control mb-3" name="manifest" required placeholder="pool/...aidbm-replica.json">' +
-        '<label class="form-label">可信 SHA256（可选）</label><input class="form-control" name="checksum" pattern="[a-fA-F0-9]{64}">' +
-        '</div><div class="modal-footer"><button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>' +
-        '<button type="submit" class="btn btn-primary">校验并导入</button></div></form></div></div>';
+        '<label class="stx-label">副本清单对象键</label><input class="stx-input mb-3" name="manifest" required placeholder="pool/...aidbm-replica.json">' +
+        '<label class="stx-label">可信 SHA256（可选）</label><input class="stx-input" name="checksum" pattern="[a-fA-F0-9]{64}">' +
+        '</div><footer class="stx-modal-foot"><button type="button" class="stx-btn stx-btn--outline" data-close>取消</button>' +
+        '<button type="submit" class="stx-btn">校验并导入</button></footer></form>';
       document.body.appendChild(wrap);
-      const modal = new bootstrap.Modal(wrap);
-      wrap.addEventListener("hidden.bs.modal", () => wrap.remove());
+      const modal = STX.modal(wrap);
+      wrap.addEventListener("stx:closed", () => wrap.remove());
       wrap.querySelector("form").addEventListener("submit", async (event) => {
         event.preventDefault();
         const form = event.currentTarget;
@@ -8160,7 +8971,7 @@
             target_id: Number(form.elements.target.value), task_id: Number(form.elements.task.value),
             manifest_key: form.elements.manifest.value.trim(), expected_checksum: form.elements.checksum.value.trim()});
           toast("副本已导入，备份记录编号：" + result.record_id, "success", 6000);
-          modal.hide();
+          modal.close();
         } catch (error) { toast(error.message || "导入失败", "danger"); }
         finally { button.disabled = false; }
       });
@@ -8179,7 +8990,7 @@
         return;
       }
       const arrow = ' <i class="bi bi-arrow-right text-muted"></i> ';
-      box.innerHTML = '<div class="table-responsive"><table class="table table-sm align-middle mb-0"><thead><tr>' +
+      box.innerHTML = '<div class="table-responsive"><table class="stx-table stx-table--compact align-middle mb-0"><thead><tr>' +
         '<th>链路</th><th>站点拓扑</th><th>模式</th><th>最近执行</th><th class="text-end">操作</th></tr></thead><tbody>' +
         chains.map((ch) => {
           const sites = (ch.sites || []).map((s) =>
@@ -8187,19 +8998,19 @@
           const lr = ch.last_result;
           const lastRun = ch.last_run_at
             ? `${esc(ch.last_run_at.slice(0, 16).replace("T", " "))} · ` +
-              (lr && lr.ok ? '<span class="badge badge-ok">全站成功</span>'
-                : '<span class="badge badge-fail">存在失败</span>') +
+              (lr && lr.ok ? '<span class="stx-badge badge-ok">全站成功</span>'
+                : '<span class="stx-badge badge-fail">存在失败</span>') +
               `（备份记录 ${(lr && lr.record_id) || "-"}）`
             : '<span class="text-muted">未执行</span>';
           return `<tr>
-            <td><strong>${esc(ch.name)}</strong>${ch.enabled ? "" : ' <span class="badge bg-secondary">停用</span>'}</td>
+            <td><strong>${esc(ch.name)}</strong>${ch.enabled ? "" : ' <span class="stx-badge stx-badge--neutral">停用</span>'}</td>
             <td class="small">${sites}</td>
             <td class="small">${ch.mode === "parallel" ? "扇出并行" : "逐级级联"}</td>
             <td class="small">${lastRun}</td>
             <td class="text-end text-nowrap">
-              <button class="btn btn-sm btn-outline-primary" onclick="runPool(${ch.id})">执行</button>
-              <button class="btn btn-sm btn-outline-secondary" onclick="openPoolModal(${ch.id})">编辑</button>
-              <button class="btn btn-sm btn-outline-danger" onclick="delPool(${ch.id})">删除</button>
+              <button class="stx-btn stx-btn--sm stx-btn--outline" onclick="runPool(${ch.id})">执行</button>
+              <button class="stx-btn stx-btn--sm stx-btn--outline" onclick="openPoolModal(${ch.id})">编辑</button>
+              <button class="stx-btn stx-btn--sm stx-btn--danger-outline" onclick="delPool(${ch.id})">删除</button>
             </td></tr>`;
         }).join("") + "</tbody></table></div>";
     } catch (e) {
@@ -8235,60 +9046,58 @@
     let targets = [];
     try { targets = (await api("GET", "/api/storage/targets")).targets || []; }
     catch (e) { /* 忽略 */ }
-    const wrap = document.createElement("div");
-    wrap.className = "modal fade";
+    const wrap = document.createElement("dialog");
+    wrap.className = "stx-modal stx-modal--lg";
     wrap.innerHTML = `
-      <div class="modal-dialog modal-lg modal-dialog-centered"><div class="modal-content">
-        <div class="modal-header"><h6 class="modal-title"><i class="bi bi-diagram-3"></i> ${id ? "编辑" : "新建"}池复制作业链</h6>
-          <button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
-        <div class="modal-body">
+        <div class="stx-modal-head"><h3 class="stx-modal-title"><i class="bi bi-diagram-3"></i> ${id ? "编辑" : "新建"}池复制作业链</h3>
+          <button type="button" class="stx-modal-x" data-close aria-label="关闭"><i class="bi bi-x-lg"></i></button></div>
+        <div class="stx-modal-body">
           <div class="row g-3">
-            <div class="col-md-6"><label class="form-label">链名称 *</label>
-              <input class="form-control" id="pl_name" placeholder="如 北京-上海-两地三中心" value="${chain ? esc(chain.name) : ""}"></div>
-            <div class="col-md-3"><label class="form-label">复制模式</label>
-              <select class="form-select" id="pl_mode">
+            <div class="col-md-6"><label class="stx-label">链名称 *</label>
+              <input class="stx-input" id="pl_name" placeholder="如 北京-上海-两地三中心" value="${chain ? esc(chain.name) : ""}"></div>
+            <div class="col-md-3"><label class="stx-label">复制模式</label>
+              <select class="stx-select" id="pl_mode">
                 <option value="serial">逐级级联（serial）</option>
                 <option value="parallel">扇出并行（parallel）</option>
               </select></div>
-            <div class="col-md-3"><label class="form-label">重试</label>
+            <div class="col-md-3"><label class="stx-label">重试</label>
               <div class="input-group input-group-sm">
-                <input class="form-control" id="pl_retries" type="number" min="1" value="3" title="最大重试次数">
+                <input class="stx-input" id="pl_retries" type="number" min="1" value="3" title="最大重试次数">
                 <span class="input-group-text">次 /</span>
-                <input class="form-control" id="pl_retry_iv" type="number" min="1" value="30" title="重试间隔秒">
+                <input class="stx-input" id="pl_retry_iv" type="number" min="1" value="30" title="重试间隔秒">
                 <span class="input-group-text">s</span>
               </div></div>
           </div>
-          <div class="mt-3"><label class="form-label">站点点位（按序构成 A → B → C 拓扑）</label>
+          <div class="mt-3"><label class="stx-label">站点点位（按序构成 A → B → C 拓扑）</label>
             <div id="pl_sites"></div>
-            <button class="btn btn-sm btn-outline-secondary mt-1" id="pl_add_site">+ 添加站点</button>
+            <button class="stx-btn stx-btn--sm stx-btn--outline mt-1" id="pl_add_site">+ 添加站点</button>
           </div>
         </div>
-        <div class="modal-footer">
-          <button class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
-          <button class="btn btn-primary" id="pl_save">保存</button>
-        </div>
-      </div></div>`;
+        <footer class="stx-modal-foot">
+          <button type="button" class="stx-btn stx-btn--outline" data-close>取消</button>
+          <button type="button" class="stx-btn" id="pl_save">保存</button>
+        </footer>`;
     document.body.appendChild(wrap);
-    const modal = new bootstrap.Modal(wrap);
-    wrap.addEventListener("hidden.bs.modal", () => { try { wrap.remove(); } catch (e) { /* noop */ } });
+    const modal = STX.modal(wrap);
+    wrap.addEventListener("stx:closed", () => { try { wrap.remove(); } catch (e) { /* noop */ } });
     const $w = (s) => wrap.querySelector(s);
     $w("pl_mode").value = chain ? chain.mode : "serial";
     const siteRow = (site) => {
       const div = document.createElement("div");
       div.className = "row g-2 align-items-center mb-2 pl-site-row";
       div.innerHTML = `
-        <div class="col-md-1 text-center"><span class="badge bg-secondary">S${div.dataset ? "" : ""}</span></div>
-        <div class="col-md-3"><select class="form-select form-select-sm pl-t">
+        <div class="col-md-1 text-center"><span class="stx-badge stx-badge--neutral">S${div.dataset ? "" : ""}</span></div>
+        <div class="col-md-3"><select class="stx-select stx-select--sm pl-t">
           <option value="">— 选择存储目标 —</option>
           ${targets.map((t) => `<option value="${t.id}">${esc(t.name)}（${esc(t.type)}）</option>`).join("")}
         </select></div>
-        <div class="col-md-3"><select class="form-select form-select-sm pl-role">
+        <div class="col-md-3"><select class="stx-select stx-select--sm pl-role">
           <option value="production">生产中心</option>
           <option value="same_city">同城灾备</option>
           <option value="remote">异地灾备</option>
         </select></div>
-        <div class="col-md-4"><input class="form-control form-control-sm pl-n" placeholder="站点名称（留空用目标名）"></div>
-        <div class="col-md-1 text-end"><button class="btn btn-sm btn-outline-danger pl-del">×</button></div>`;
+        <div class="col-md-4"><input class="stx-input stx-input--sm pl-n" placeholder="站点名称（留空用目标名）"></div>
+        <div class="col-md-1 text-end"><button class="stx-btn stx-btn--sm stx-btn--danger-outline pl-del">×</button></div>`;
       div.querySelector(".pl-del").onclick = () => div.remove();
       if (site) {
         div.querySelector(".pl-t").value = site.target_id;
@@ -8298,7 +9107,8 @@
       return div;
     };
     const renumber = () => wrap.querySelectorAll(".pl-site-row").forEach((row, i) => {
-      row.querySelector("span.badge").textContent = "S" + (i + 1);
+      const tag = row.querySelector(".stx-badge");
+      if (tag) tag.textContent = "S" + (i + 1);
     });
     $w("pl_add_site").onclick = () => { wrap.querySelector("#pl_sites").appendChild(siteRow()); renumber(); };
     const sites0 = (chain && chain.sites && chain.sites.length) ? chain.sites : [{}];
@@ -8326,7 +9136,7 @@
         if (id) await api("PUT", `/api/pool/chains/${id}`, body);
         else await api("POST", "/api/pool/chains", body);
         toast("已保存", "success");
-        modal.hide();
+        modal.close();
         await loadPools();
       } catch (e) { toast("保存失败: " + e.message, "danger"); }
     };
@@ -8335,38 +9145,37 @@
 
   /** 副本分布视图（记录页「副本」按钮 / 池复制入口共用）。 */
   window.openPoolReplicas = async function (recordId) {
-    const wrap = document.createElement("div");
-    wrap.className = "modal fade";
+    const wrap = document.createElement("dialog");
+    wrap.className = "stx-modal stx-modal--lg";
     wrap.innerHTML = `
-      <div class="modal-dialog modal-lg modal-dialog-centered modal-dialog-scrollable"><div class="modal-content">
-        <div class="modal-header"><h6 class="modal-title"><i class="bi bi-collection"></i> 副本分布（备份记录 ${recordId}）</h6>
-          <button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>
-        <div class="modal-body small"><div class="text-muted">加载中…</div></div>
-      </div></div>`;
+        <div class="stx-modal-head"><h3 class="stx-modal-title"><i class="bi bi-collection"></i> 副本分布（备份记录 ${recordId}）</h3>
+          <button type="button" class="stx-modal-x" data-close aria-label="关闭"><i class="bi bi-x-lg"></i></button></div>
+        <div class="stx-modal-body"><div class="text-muted">加载中…</div></div>`;
     document.body.appendChild(wrap);
-    const modal = new bootstrap.Modal(wrap);
-    wrap.addEventListener("hidden.bs.modal", () => { try { wrap.remove(); } catch (e) { /* noop */ } });
+    const modal = STX.modal(wrap);
+    wrap.addEventListener("stx:closed", () => { try { wrap.remove(); } catch (e) { /* noop */ } });
     try {
       const d = await api("GET", "/api/pool/replicas?record_id=" + recordId);
       const rs = d.replicas || [];
-      const box = wrap.querySelector(".modal-body");
+      const box = wrap.querySelector(".stx-modal-body");
       if (!rs.length) {
         box.innerHTML = '<div class="text-muted">该记录暂无池副本（未配置启用的复制作业链，或配置链之前备份）。</div>';
       } else {
-        box.innerHTML = '<table class="table table-sm align-middle"><thead><tr><th>链路</th><th>站点</th><th>状态</th><th>对象</th><th>大小</th><th>时间</th><th></th></tr></thead><tbody>' +
+        box.innerHTML = '<table class="stx-table stx-table--compact align-middle"><thead><tr><th>链路</th><th>站点</th><th>状态</th><th>对象</th><th>大小</th><th>时间</th><th></th></tr></thead><tbody>' +
           rs.map((r) => `<tr>
             <td class="small">${esc(r.chain_name)}</td>
             <td class="small">S${r.seq} ${esc(r.target_name)}<br><span class="text-muted">${esc({ production: "生产中心", same_city: "同城灾备", remote: "异地灾备" }[r.site_role] || r.site_role || "")}</span></td>
-            <td>${r.status === "success" ? (r.recoverable ? '<span class="badge badge-ok">副本已校验</span>' : '<span class="badge bg-warning text-dark">副本待校验</span>') : r.status === "skipped" ? '<span class="badge bg-secondary">跳过</span>' : '<span class="badge badge-fail">失败</span>'}</td>
+            <td>${r.status === "success" ? (r.recoverable ? '<span class="stx-badge badge-ok">副本已校验</span>' : '<span class="stx-badge stx-badge--warning">副本待校验</span>') : r.status === "skipped" ? '<span class="stx-badge stx-badge--neutral">跳过</span>' : '<span class="stx-badge badge-fail">失败</span>'}</td>
             <td class="small text-break" style="max-width:220px"><code>${esc(r.object_key || "-")}</code><div class="text-muted">${esc(r.manifest_key || "")}</div></td>
             <td class="small">${BKP.humanSize(r.size_bytes || 0)}</td>
             <td class="small">${esc((r.created_at || "").slice(0, 19))}</td>
-            <td>${r.fetchable ? `<button class="btn btn-sm btn-outline-primary" data-log="${r.chain_id}" data-lid="${r.id || ""}" onclick="fetchPoolBack(${recordId}, this.dataset.lid)">取回</button>` : ""}</td>
+            <td>${r.fetchable ? `<button class="stx-btn stx-btn--sm stx-btn--outline" data-log="${r.chain_id}" data-lid="${r.id || ""}" onclick="fetchPoolBack(${recordId}, this.dataset.lid)">取回</button>` : ""}</td>
           </tr>`).join("") + "</tbody></table>" +
           `<div class="text-muted">本地一层：${esc(d.local_backup_path || "-")} · tier=${esc(d.storage_tier || "-")}</div>`;
       }
     } catch (e) {
-      wrap.querySelector(".modal-body").innerHTML = '<div class="text-danger">' + esc(e.message) + "</div>";
+      const box = wrap.querySelector(".stx-modal-body");
+      if (box) box.innerHTML = '<div class="text-danger">' + esc(e.message) + "</div>";
     }
     modal.show();
   };
@@ -8385,7 +9194,14 @@
   // 存储介质筛选（左侧菜单「FTP 存储 / NFS 挂载 / 外挂存储」→ /storage?kind=xxx）
   // kind → {label, 新建预置类型, 匹配函数}
   const STORAGE_KIND_META = {
+    // 统一分类（2026-12-01 菜单去重后，全部类型都从「存储设备纳管」一页进入）
+    object: { label: "对象存储（S3 / MinIO）", preset: "s3", addLabel: "新增对象存储" },
+    file: { label: "文件存储（NFS / CIFS / SFTP）", preset: "mount", addLabel: "新增文件存储" },
+    local: { label: "本地磁盘", preset: "local", addLabel: "新增本地存储" },
+    tape: { label: "磁带库", preset: "tape", addLabel: "新增磁带库" },
+    dedup: { label: "去重池", preset: "dedup", addLabel: "新增去重池" },
     ftp: { label: "FTP 存储", preset: "ftp", addLabel: "新增 FTP 存储目标" },
+    // 兼容旧深链（历史书签/外链 still work）
     nfs: { label: "NFS 挂载", preset: "mount", addLabel: "新增 NFS 挂载点", medium: ["nfs"] },
     mount: { label: "外挂存储", preset: "mount", addLabel: "新增外挂存储目标" },
   };
@@ -8407,9 +9223,16 @@
   // mount（外挂存储）→ 所有 type=mount（含 NFS，外挂是统称）。
   function filterTargetsByKind(list, kind) {
     if (!kind) return list;
-    if (kind === "ftp") return list.filter(t => String(t.type || "").toLowerCase() === "ftp");
-    if (kind === "nfs") return list.filter(t => String(t.type || "").toLowerCase() === "mount" && _mountMedium(t) === "nfs");
-    if (kind === "mount") return list.filter(t => String(t.type || "").toLowerCase() === "mount");
+    const typ = (t) => String((t && t.type) || "").toLowerCase();
+    if (kind === "object") return list.filter(t => ["minio", "s3"].indexOf(typ(t)) >= 0);
+    // 文件存储：主机侧挂载点（NFS/CIFS/iSCSI/FC）+ SFTP 远端
+    if (kind === "file") return list.filter(t => ["mount", "sftp"].indexOf(typ(t)) >= 0);
+    if (kind === "local") return list.filter(t => typ(t) === "local");
+    if (kind === "tape") return list.filter(t => typ(t) === "tape");
+    if (kind === "dedup") return list.filter(t => typ(t) === "dedup");
+    if (kind === "ftp") return list.filter(t => typ(t) === "ftp");
+    if (kind === "nfs") return list.filter(t => typ(t) === "mount" && _mountMedium(t) === "nfs");
+    if (kind === "mount") return list.filter(t => typ(t) === "mount");
     return list;
   }
 
@@ -8494,16 +9317,16 @@
         tierTargets.map(t => {
           const icon = TYPE_ICONS[t.type] || "bi-hdd";
           const statusOk = t.enabled && !t.last_error;
-          const POOL_BADGES = { dedup: "bg-info", synthetic: "bg-warning text-dark", archive: "bg-secondary" };
+          const POOL_BADGES = { dedup: "bg-info", synthetic: "stx-badge--warning", archive: "bg-secondary" };
           const poolBadge = t.pool_kind && t.pool_kind !== "local"
-            ? ' <span class="badge ' + (POOL_BADGES[t.pool_kind] || "bg-secondary") + '" style="font-size:0.6em" title="池类型">' + esc(t.pool_kind_name || t.pool_kind) + '</span>'
+            ? ' <span class="stx-badge ' + (POOL_BADGES[t.pool_kind] ||"bg-secondary") + '" style="font-size:0.6em" title="池类型">' + esc(t.pool_kind_name || t.pool_kind) + '</span>'
             : '';
           return '<div class="tier-target-item' + (!t.enabled ? ' opacity-50' : '') + '">' +
             '<div class="d-flex justify-content-between align-items-start">' +
               '<div class="flex-grow-1 min-w-0">' +
                 '<div class="d-flex align-items-center gap-1 mb-1">' +
                   '<strong class="text-truncate">' + esc(t.name) + '</strong>' +
-                  (t.is_default ? ' <span class="badge bg-primary" style="font-size:0.6em">默认</span>' : '') +
+                  (t.is_default ? ' <span class="stx-badge stx-badge--primary" style="font-size:0.6em">默认</span>' : '') +
                   poolBadge +
                   statusPill(t) +
                 '</div>' +
@@ -8515,7 +9338,7 @@
                 '</div>' +
               '</div>' +
               '<div class="dropdown ms-2 flex-shrink-0">' +
-                '<button type="button" class="btn btn-sm btn-link text-muted p-0" data-bs-toggle="dropdown" aria-expanded="false"><i class="bi bi-three-dots-vertical"></i></button>' +
+                '<button type="button" class="stx-btn stx-btn--sm stx-btn--link text-muted p-0" data-bs-toggle="dropdown" aria-expanded="false"><i class="bi bi-three-dots-vertical"></i></button>' +
                 '<ul class="dropdown-menu dropdown-menu-end">' +
                   '<li><a class="dropdown-item" href="#" onclick="editStorage(' + t.id + ');return false;"><i class="bi bi-pencil me-1"></i>编辑</a></li>' +
                   '<li><a class="dropdown-item" href="#" onclick="testStorageById(' + t.id + ');return false;"><i class="bi bi-plug me-1"></i>测试连接</a></li>' +
@@ -8829,7 +9652,7 @@
         $("stTestBtn").classList.remove("d-none");
         toast("已创建: " + name + " " + r.id);
       }
-      storageModal.hide();
+      storageModal.close();
       await loadTargets();
     } catch (e) { toast(e.message, "danger"); }
   };
@@ -8894,7 +9717,7 @@
   window.openReplicateConfig = async () => {
     if (!replicateConfigModal) {
       const el = document.getElementById("replicateConfigModal");
-      if (el) replicateConfigModal = new bootstrap.Modal(el);
+      if (el) replicateConfigModal = STX.modal(el);
     }
     // 加载当前配置
     try {
@@ -8929,15 +9752,15 @@
     try {
       await api("POST", "/api/storage/replication-config", cfg);
       toast("复制策略已保存", "success");
-      if (replicateConfigModal) replicateConfigModal.hide();
+      if (replicateConfigModal) replicateConfigModal.close();
     } catch (e) { toast(e.message, "danger"); }
   };
 
   async function initStorage() {
     const smEl = document.getElementById("storageModal");
-    if (smEl) storageModal = new bootstrap.Modal(smEl);
+    if (smEl) storageModal = STX.modal(smEl);
     const rcEl = document.getElementById("replicateConfigModal");
-    if (rcEl) replicateConfigModal = new bootstrap.Modal(rcEl);
+    if (rcEl) replicateConfigModal = STX.modal(rcEl);
     loadPools();   // P1-3 池复制作业链
     try {
       storageUsage = await api("GET", "/api/storage/usage");
@@ -9034,7 +9857,7 @@
       general: ["var(--text-muted)", "一般"],
     };
     const m = map[level] || ["var(--text-muted)", level || "-"];
-    return '<span class="badge" style="background:' + m[0] + ';color:var(--text-on-dark)">' + m[1] + '</span>';
+    return '<span class="stx-badge" style="background:' + m[0] + ';color:var(--text-on-dark)">' + m[1] + '</span>';
   }
 
   function rpoText(min) {
@@ -9081,13 +9904,13 @@
         '<td>' + rpoText(p.rpo_target_min) + '</td>' +
         '<td>' + rtoText(p.rto_target_min) + '</td>' +
         '<td class="small" title="' + esc((p.next_runs || []).join(' / ')) + '">' + esc(p.schedule_summary || backupModeText(p.backup_strategy)) + '</td>' +
-        '<td>' + (p.enabled ? '<span class="badge badge-ok">已启用</span>' : '<span class="badge bg-secondary">' + T("已停用") + '</span>') + '</td>' +
+        '<td>' + (p.enabled ? '<span class="stx-badge badge-ok">已启用</span>' : '<span class="stx-badge stx-badge--neutral">' + T("已停用") + '</span>') + '</td>' +
         '<td>' + (p.bound_task_count || 0) + ' 个</td>' +
         '<td class="text-end">' +
-          '<button class="btn btn-sm btn-outline-primary me-1" onclick="viewPolicyRecords(' + p.id + ')">备份记录</button>' +
-          '<button class="btn btn-sm btn-outline-secondary me-1" onclick="editPolicy(' + p.id + ')">编辑</button>' +
-          '<button class="btn btn-sm btn-outline-info me-1" onclick="openBindModal(' + p.id + ')">绑定</button>' +
-          '<button class="btn btn-sm btn-outline-danger" onclick="deletePolicy(' + p.id + ')">删除</button>' +
+          '<button class="stx-btn stx-btn--sm stx-btn--outline me-1" onclick="viewPolicyRecords(' + p.id + ')">备份记录</button>' +
+          '<button class="stx-btn stx-btn--sm stx-btn--outline me-1" onclick="editPolicy(' + p.id + ')">编辑</button>' +
+          '<button class="stx-btn stx-btn--sm stx-btn--outline me-1" onclick="openBindModal(' + p.id + ')">绑定</button>' +
+          '<button class="stx-btn stx-btn--sm stx-btn--danger-outline" onclick="deletePolicy(' + p.id + ')">删除</button>' +
         '</td>' +
       '</tr>';
     }).join("");
@@ -9095,9 +9918,9 @@
 
   async function initProtection() {
     const pmEl = document.getElementById("policyModal");
-    if (pmEl) policyModalInst = new bootstrap.Modal(pmEl);
+    if (pmEl) policyModalInst = STX.modal(pmEl);
     const bmEl = document.getElementById("bindModal");
-    if (bmEl) bindModalInst = new bootstrap.Modal(bmEl);
+    if (bmEl) bindModalInst = STX.modal(bmEl);
 
     // ---- 调度表单 ↔ 结构化 backup_strategy（2026-11-13 重构）----
     function collectSchedule() {
@@ -9253,7 +10076,7 @@
         }
         const n = (resp && resp.sync && resp.sync.updated) || 0;
         if (n) toast("已同步 " + n + " 个绑定任务的调度与保留", "info", 4000);
-        policyModalInst.hide();
+        policyModalInst.close();
         await loadPolicies();
       } catch (e) { showPolicyError(e.message); }
     };
@@ -9344,20 +10167,20 @@
         const order = ["obj", "file", "vm", "db", "other"];
         tbody.innerHTML = order.filter(function (k) { return groups[k]; }).map(function (k) {
           const g = groups[k];
-          const head = '<tr class="table-light"><td colspan="4" class="small fw-semibold">' +
+          const head = '<tr class="is-muted"><td colspan="4" class="small fw-semibold">' +
             esc(g.label) + '（' + g.items.length + '）</td></tr>';
           const body = g.items.map(function (t) {
             const checked = bindChecked.has(Number(t.id)) ? "checked" : "";
             const cur = t.policy_id
-              ? (t.policy_id === bindPolicyId ? '<span class="badge badge-ok">本策略</span>'
-                                              : '<span class="badge bg-secondary">其他</span>')
+              ? (t.policy_id === bindPolicyId ? '<span class="stx-badge badge-ok">本策略</span>'
+                                              : '<span class="stx-badge stx-badge--neutral">其他</span>')
               : '<span class="text-muted">未绑定</span>';
             const cn = BIND_TYPE_CN[String(t.db_type || "").toLowerCase()] || t.db_type;
             return '<tr>' +
-              '<td><input class="form-check-input bind-check" type="checkbox" value="' + t.id +
+              '<td><input class="stx-checkbox bind-check" type="checkbox" value="' + t.id +
               '" ' + checked + ' onchange="onBindCheck(this)"></td>' +
               '<td>' + esc(t.name) + '</td>' +
-              '<td><span class="badge bg-info">' + esc(cn) + '</span></td>' +
+              '<td><span class="stx-badge stx-badge--info">' + esc(cn) + '</span></td>' +
               '<td>' + cur + '</td>' +
             '</tr>';
           }).join("");
@@ -9445,7 +10268,7 @@
           await api("DELETE", "/api/policy/" + bindPolicyId + "/bind", { task_ids: toUnbind });
         }
         toast("绑定已保存", "success");
-        bindModalInst.hide();
+        bindModalInst.close();
         await loadPolicies();
       } catch (e) { toast(e.message, "danger"); }
     };
@@ -9456,7 +10279,7 @@
   // ======================= 迁移保护（Phase 2） =======================
   async function initMigration() {
     const migrationModalEl = document.getElementById("migrationModal");
-    const migrationModalInst = migrationModalEl ? new bootstrap.Modal(migrationModalEl) : null;
+    const migrationModalInst = migrationModalEl ? STX.modal(migrationModalEl) : null;
 
     async function loadTasksInto(sel) {
       try {
@@ -9474,21 +10297,21 @@
       const pg = Pager.slice("migrations", rows);
       $("migrationTable").innerHTML = pg.list.map(function (p, pi) {
         const verified = p.verified
-          ? '<span class="badge badge-ok">已校验</span>'
-          : '<span class="badge bg-secondary">未校验</span>';
+          ? '<span class="stx-badge badge-ok">已校验</span>'
+          : '<span class="stx-badge stx-badge--neutral">未校验</span>';
         const golden = p.golden_backup_record_id ? String(p.golden_backup_record_id) : '-';
         const taskLabel = p.task_id ? (esc(p.task_name || ("任务 " + p.task_id))) : '-';
         return '<tr>' +
           '<td>' + (pg.startNo + pi) + '</td>' +
           '<td>' + taskLabel + '</td>' +
-          '<td><span class="badge bg-info">' + esc(p.stage || '-') + '</span></td>' +
+          '<td><span class="stx-badge stx-badge--info">' + esc(p.stage || '-') + '</span></td>' +
           '<td>' + golden + '</td>' +
           '<td>' + verified + '</td>' +
           '<td>' + (p.old_retention_days != null ? p.old_retention_days : '-') + '</td>' +
           '<td>' + statusBadge(p.status) + '</td>' +
           '<td>' + esc(p.note || '') + '</td>' +
           '<td class="text-end">' +
-            '<button class="btn btn-sm btn-outline-secondary" onclick="verifyMigration(' + p.id + ')">' +
+            '<button class="stx-btn stx-btn--sm stx-btn--outline" onclick="verifyMigration(' + p.id + ')">' +
             '<i class="bi bi-check2-circle"></i> 验证</button>' +
           '</td>' +
         '</tr>';
@@ -9526,7 +10349,7 @@
       try {
         await api("POST", "/api/migration", payload);
         toast("迁移计划已创建并触发 " + payload.stage, "success");
-        if (migrationModalInst) migrationModalInst.hide();
+        if (migrationModalInst) migrationModalInst.close();
         await loadMigrations();
       } catch (e) { toast(e.message, "danger"); }
     };
@@ -9545,9 +10368,9 @@
   // ======================= 一站式数据迁移计划（DTS 对标） =======================
   async function initDbMigrate() {
     const dmModalEl = document.getElementById("dbMigrateModal");
-    const dmModalInst = dmModalEl ? new bootstrap.Modal(dmModalEl) : null;
+    const dmModalInst = dmModalEl ? STX.modal(dmModalEl) : null;
     const dmDetailEl = document.getElementById("dbMigrateDetailModal");
-    const dmDetailInst = dmDetailEl ? new bootstrap.Modal(dmDetailEl) : null;
+    const dmDetailInst = dmDetailEl ? STX.modal(dmDetailEl) : null;
 
     // 迁移计划的类型下拉：按平台真实支持的类型全量填充（源/目标各一个）。
     // 历史实现是模板里硬编码 mysql/postgresql 两个 option，用户看不到
@@ -9605,7 +10428,7 @@
         failed: ["badge-fail", "失败"],
       };
       const pair = m[s] || ["bg-secondary", s || "-"];
-      return '<span class="badge ' + pair[0] + '">' + pair[1] + '</span>';
+      return '<span class="stx-badge ' + pair[0] + '">' + pair[1] + '</span>';
     }
 
     function phaseChips(phases, types) {
@@ -9620,7 +10443,7 @@
         const p = (phases || {})[ph];
         const ok = p && p.ok;
         const cls = !p ? "bg-secondary" : (ok ? "badge-ok" : "badge-fail");
-        return '<span class="badge ' + cls + '" style="margin-right:4px">' + names[ph] + '</span>';
+        return '<span class="stx-badge ' + cls + '" style="margin-right:4px">' + names[ph] + '</span>';
       }).join("");
     }
 
@@ -9630,19 +10453,19 @@
       const pg = Pager.slice("dbMigrations", rows);
       $("dbMigrateTable").innerHTML = pg.list.map(function (p, pi) {
         if (["checking", "migrating", "verifying"].indexOf(p.status) >= 0) running = true;
-        const link = '<span class="badge bg-info">' + esc(p.src_db_type) + '</span> ' +
+        const link = '<span class="stx-badge stx-badge--info">' + esc(p.src_db_type) + '</span> ' +
           esc(p.src_host + ':' + (p.src_port || '-') + '/' + p.src_db_name) +
           ' <i class="bi bi-arrow-right"></i> ' +
-          '<span class="badge bg-success">' + esc(p.tgt_db_type) + '</span> ' +
+          '<span class="stx-badge stx-badge--success">' + esc(p.tgt_db_type) + '</span> ' +
           esc(p.tgt_host + ':' + (p.tgt_port || '-') + '/' + p.tgt_db_name);
         const types = (p.migrate_types || []).map(function (t) {
           return { structure: "结构", full: "全量", verify: "校验" }[t] || t;
         }).join("+");
-        const detail = '<button class="btn btn-sm btn-outline-primary" onclick="showDbMigrateDetail(' + p.id + ')">' +
+        const detail = '<button class="stx-btn stx-btn--sm stx-btn--outline" onclick="showDbMigrateDetail(' + p.id + ')">' +
           '<i class="bi bi-card-list"></i> 详情/报告</button> ';
-        const rerun = '<button class="btn btn-sm btn-outline-secondary" onclick="rerunDbMigrate(' + p.id + ')">' +
+        const rerun = '<button class="stx-btn stx-btn--sm stx-btn--outline" onclick="rerunDbMigrate(' + p.id + ')">' +
           '<i class="bi bi-arrow-repeat"></i> 重新执行</button> ';
-        const del = '<button class="btn btn-sm btn-outline-danger" onclick="deleteDbMigrate(' + p.id + ')">' +
+        const del = '<button class="stx-btn stx-btn--sm stx-btn--danger-outline" onclick="deleteDbMigrate(' + p.id + ')">' +
           '<i class="bi bi-trash"></i> 删除</button>';
         return '<tr>' +
           '<td>' + (pg.startNo + pi) + '</td>' +
@@ -9670,14 +10493,14 @@
       try {
         const p = await api("GET", "/api/db-migrate/" + id);
         const phases = p.phases_json || {};
-        let html = '<div class="mb-2"><span class="badge bg-info">' + esc(p.src_db_type) + '</span> ' +
+        let html = '<div class="mb-2"><span class="stx-badge stx-badge--info">' + esc(p.src_db_type) + '</span> ' +
           esc(p.src_host + ':' + (p.src_port || '-') + '/' + p.src_db_name) +
           ' <i class="bi bi-arrow-right"></i> ' +
-          '<span class="badge bg-success">' + esc(p.tgt_db_type) + '</span> ' +
+          '<span class="stx-badge stx-badge--success">' + esc(p.tgt_db_type) + '</span> ' +
           esc(p.tgt_host + ':' + (p.tgt_port || '-') + '/' + p.tgt_db_name) +
           '　' + statusBadgeDbMigrate(p.status) + '</div>';
         if (p.error_msg) {
-          html += '<div class="alert alert-danger py-2 small">' + esc(p.error_msg) + '</div>';
+          html += '<div class="stx-alert stx-alert--danger py-2 small">' + esc(p.error_msg) + '</div>';
         }
         const names = { precheck: "① 预检查", migrate: "② 结构迁移 + 全量迁移", objects: "②.5 迁移对象（视图/序列/注释/同义词/程序包/类型/例程/触发器）", verify: "③ 数据校验" };
         ["precheck", "migrate", "objects", "verify"].forEach(function (ph) {
@@ -9685,7 +10508,7 @@
           if (!d) return;
           html += '<div class="border rounded p-2 mb-2 small">' +
             '<div class="fw-bold mb-1">' + names[ph] + ' ' +
-            (d.ok === undefined ? '' : '<span class="badge ' + (d.ok ? 'badge-ok' : 'badge-fail') + '">' + (d.ok ? '通过' : '失败') + '</span>') +
+            (d.ok === undefined ? '' : '<span class="stx-badge ' + (d.ok ? 'badge-ok' : 'badge-fail') + '">' + (d.ok ? '通过' : '失败') + '</span>') +
             '</div>';
           if (ph === "precheck") {
             (d.checks || []).forEach(function (c) {
@@ -9832,7 +10655,7 @@
       try {
         await api("POST", "/api/db-migrate", payload);
         toast("迁移计划已创建并开始执行", "success");
-        if (dmModalInst) dmModalInst.hide();
+        if (dmModalInst) dmModalInst.close();
         await loadDbMigrations();
       } catch (e) { toast(e.message, "danger"); }
     };
@@ -9852,13 +10675,13 @@
   // ======================= 克隆服务（Phase 2） =======================
   async function initClone() {
     const cloneModalEl = document.getElementById("cloneModal");
-    const cloneModalInst = cloneModalEl ? new bootstrap.Modal(cloneModalEl) : null;
+    const cloneModalInst = cloneModalEl ? STX.modal(cloneModalEl) : null;
     // 校验结果内存缓存：{cloneId: {ok, message, ts}}，行刷新后仍可回显
     const VERIFY_RESULTS = {};
 
     function statusBadgeClone(s, title) {
       const m = {
-        pending: ["bg-warning text-dark", "排队中"],
+        pending: ["stx-badge--warning", "排队中"],
         approved: ["badge-run", "拉起中"],
         rejected: ["bg-secondary", "已取消"],
         creating: ["badge-run", "拉起中"],
@@ -9868,7 +10691,7 @@
         deleted: ["bg-secondary", "已销毁"],
       };
       const pair = m[s] || ["bg-secondary", s || "-"];
-      return '<span class="badge ' + pair[0] + '"' +
+      return '<span class="stx-badge ' + pair[0] + '"' +
         (title ? ' title="' + esc(title) + '"' : '') + '>' + pair[1] + '</span>';
     }
 
@@ -9963,20 +10786,108 @@
     }
 
     // ---- 目标主机候选：从任务实例 host 聚合 ----
+    let CLONE_HOSTS = [];
+    let CLONE_PREFLIGHT = null;      // 最近一次预检票据（提交时复用以省掉二次预检）
+
+    function syncCloneHostCred() {
+      // 选中纳管主机时：密码框禁用并提示"用平台已保存的凭据"，用户不用再填
+      const inp = $("c_target_host"), pw = $("c_target_password");
+      if (!inp || !pw) return;
+      const v = inp.value.trim();
+      const hit = (CLONE_HOSTS || []).find(function (h) { return (h.hostname || "") === v; });
+      if (hit) {
+        pw.value = "";
+        pw.disabled = true;
+        pw.placeholder = "使用纳管主机「" + (hit.name || hit.hostname) + "」已保存的凭据（无需填写）";
+      } else {
+        pw.disabled = false;
+        pw.placeholder = "可空：沿用源任务密码";
+      }
+    }
     async function loadHostOptions() {
       const dl = $("c_target_host_options");
       if (!dl) return;
-      let hosts = ["127.0.0.1"];
+      const hosts = [];
+      const add = function (h, label) {
+        const v = String(h || "").trim();
+        if (!v) return;
+        if (hosts.some(function (x) { return x.value === v; })) return;
+        hosts.push({ value: v, label: label || v });
+      };
+      // 纳管主机优先（走 SSH/Agent 通道解析工具，零安装）：这是异机克隆的推荐落点
+      CLONE_HOSTS = [];
+      try {
+        const hs = await api("GET", "/api/hosts");
+        (hs || []).forEach(function (h) {
+          if (!h.hostname) return;
+          CLONE_HOSTS.push(h);
+          add(h.hostname, (h.name || h.hostname) + "（纳管主机）");
+        });
+      } catch (e) { /* 无纳管主机列表也不阻塞 */ }
+      // 默认落在第一台纳管主机：不用手打 IP，凭据也用平台里保存的
+      if (!document.getElementById("c_target_host").value && CLONE_HOSTS.length) {
+        document.getElementById("c_target_host").value = CLONE_HOSTS[0].hostname || "";
+      }
       try {
         const tasks = await api("GET", "/api/tasks");
-        (tasks || []).forEach(function (t) {
-          const h = (t.host || "").trim();
-          if (h && hosts.indexOf(h) < 0) hosts.push(h);
-        });
-      } catch (e) { /* 忽略，保留默认本机 */ }
+        (tasks || []).forEach(function (t) { add(t.host, t.host); });
+      } catch (e) { /* 忽略 */ }
+      add("127.0.0.1", "本机 (127.0.0.1)");
       dl.innerHTML = hosts.map(function (h) {
-        return '<option value="' + esc(h) + '">' + (h === "127.0.0.1" ? "本机 (127.0.0.1)" : esc(h)) + '</option>';
+        return '<option value="' + esc(h.value) + '">' + esc(h.label) + '</option>';
       }).join("");
+      const th = document.getElementById("c_target_host");
+      if (th && !th.__boundCred) {
+        th.__boundCred = true;
+        th.addEventListener("change", syncCloneHostCred);
+        th.addEventListener("blur", syncCloneHostCred);
+      }
+      syncCloneHostCred();
+    }
+
+    // ---- 克隆来源切换：备份记录 / 数据库任务（直连克隆）----
+    let CLONE_TASKS = [];
+    window.cloneSourceKindChanged = function () {
+      const kind = (document.querySelector('input[name="c_source_kind"]:checked') || {}).value || "record";
+      const rb = $("c_record_box"), tb = $("c_task_box");
+      if (rb) rb.style.display = kind === "record" ? "" : "none";
+      if (tb) tb.style.display = kind === "task" ? "" : "none";
+      const pf = $("c_preflight");
+      if (pf) {
+        pf.innerHTML = kind === "task"
+          ? "直连克隆：先对源库做一次即时快照（复用备份通道），再拉起克隆库；产物类预检在快照后自动进行。"
+          : "提交前可先做只读预检：源产物 / 目标端口 / 磁盘余量 / 凭据 / 安全隔离态（不创建申请、不拉起 VDB）。";
+      }
+    };
+
+    window.cloneTaskChanged = function () {
+      const sel = $("c_source_task");
+      const hint = $("c_task_hint");
+      if (!sel || !hint) return;
+      const t = CLONE_TASKS.find(function (x) { return String(x.id) === String(sel.value); });
+      if (!t) {
+        hint.textContent = "直连克隆：不要求先有备份，平台先抓一份当前数据快照，再拉起克隆库；过程逐步写入「日志」。";
+        return;
+      }
+      hint.textContent = "源库：" + (t.name || "") + "（" + (t.db_type || "") + " @ " +
+        (t.host || "") + ":" + (t.port || "-") + "）——直连克隆会先抓当前数据快照，再拉起克隆库。";
+    };
+
+    async function loadCloneTasksInto() {
+      const sel = $("c_source_task");
+      if (!sel) return;
+      try {
+        const d = await api("GET", "/api/tasks?limit=500");
+        CLONE_TASKS = (Array.isArray(d) ? d : (d.items || d.data || []));
+      } catch (e) { CLONE_TASKS = []; }
+      // 只列真正可克隆的数据库任务（文件/对象存储等走各自入口）
+      const skip = ["file", "vm", "object_storage", "synology", "netdev", "container", "k8s"];
+      const opts = CLONE_TASKS.filter(function (t) { return skip.indexOf(t.db_type) < 0; })
+        .map(function (t) {
+          return '<option value="' + t.id + '">' + t.id + ' · ' + esc(t.name || "") +
+            ' [' + esc(t.db_type || "") + ' @ ' + esc(t.host || "") + ':' + esc(t.port || "-") + ']</option>';
+        }).join("");
+      sel.innerHTML = '<option value="">— 请选择数据库任务 —</option>' + opts;
     }
 
     // 克隆前容量视图（数据量口径 + 目标端空间需求）
@@ -10031,9 +10942,9 @@
   function ttlBadge(c) {
     const h = c.ttl_hours;
     if (h === null || h === undefined) return '';
-    if (h <= 0) return ' <span class="badge bg-secondary" title="已超过自动销毁时间，等待回收">已过期</span>';
-    if (h <= 24) return ' <span class="badge bg-warning" title="' + Math.round(h) + ' 小时后自动销毁">剩 ' + Math.round(h) + 'h</span>';
-    return ' <span class="badge bg-info" title="' + Math.round(h / 24) + ' 天后自动销毁">剩 ' + Math.round(h / 24) + '天</span>';
+    if (h <= 0) return ' <span class="stx-badge stx-badge--neutral" title="已超过自动销毁时间，等待回收">已过期</span>';
+    if (h <= 24) return ' <span class="stx-badge stx-badge--warning" title="' + Math.round(h) + ' 小时后自动销毁">剩 ' + Math.round(h) + 'h</span>';
+    return ' <span class="stx-badge stx-badge--info" title="' + Math.round(h / 24) + ' 天后自动销毁">剩 ' + Math.round(h / 24) + '天</span>';
   }
 
   window.openCloneDetail = async function (id) {
@@ -10067,9 +10978,9 @@
       const val = esc(r[1]).replace(/\n/g, '<br>');
       return '<tr><td class="text-muted" style="width:190px">' + esc(r[0]) + '</td><td>' + val + '</td></tr>';
     }).join('');
-    const note = c.data_note ? ('<div class="alert alert-info py-2 mt-2 mb-0" style="font-size:.8rem">' + esc(c.data_note) + '</div>') : '';
+    const note = c.data_note ? ('<div class="stx-alert stx-alert--info py-2 mt-2 mb-0" style="font-size:.8rem">' + esc(c.data_note) + '</div>') : '';
     const m = $("cloneDetailModal");
-    $("cloneDetailBody").innerHTML = '<table class="table table-sm mb-0">' + body + '</table>' + note;
+    $("cloneDetailBody").innerHTML = '<table class="stx-table stx-table--compact mb-0">' + body + '</table>' + note;
     $("cloneDetailMeasureBtn").onclick = async function () {
       try {
         const res = await api("POST", "/api/clone/" + id + "/measure", {});
@@ -10079,7 +10990,7 @@
         window.loadClones();
       } catch (e) { window.BKP.toast("实测失败: " + e.message, "danger"); }
     };
-    bootstrap.Modal.getOrCreateInstance(m).show();
+    STX.modal(m).show();
   };
 
   // 克隆时间列：紧凑显示 MM-DD HH:mm，完整时间在 title（列表宽度有限，
@@ -10102,7 +11013,7 @@
           // 整实例克隆：库名是 clone_N，实际库为 clone_N__<原库>（note 里带 scope 标记）
           const _full = String(c.note || '').indexOf('scope=full_instance') >= 0;
           const _tag = _full
-            ? ' <span class="badge bg-info" style="font-size:.62em" title="整实例 VDB：按库拆分为 ' +
+            ? ' <span class="stx-badge stx-badge--info" style="font-size:.62em" title="整实例 VDB：按库拆分为 ' +
               esc(c.vdb_dbname) + '__&lt;原库名&gt;，校验可看库数/表数">整实例</span>'
             : '';
           vdb = '<code title="' + esc((c.vdb_username || '') + '@' + (c.vdb_host || '127.0.0.1') + ':' + (c.vdb_port || '-') + '/' + c.vdb_dbname) + '">' +
@@ -10111,36 +11022,42 @@
           vdb = "实例 " + c.vdb_instance_id;
         }
         const actions = [];
+        // 任何状态都能看执行日志（含 creating 中途、ready 成功链路）
+        actions.push('<button class="stx-btn stx-btn--sm stx-btn--outline" onclick="openCloneLog(' + c.id + ')" title="查看克隆执行日志（逐步动作，可复制）">' +
+          '<i class="bi bi-journal-text"></i> 日志</button>');
         if (c.status === 'failed') {
-          actions.push('<button class="btn btn-sm btn-outline-primary" onclick="retryClone(' + c.id + ')">' +
+          // 失败必须能点开看原因与平台日志（现场反馈：只有徽章、无日志可查）
+          actions.push('<button class="stx-btn stx-btn--sm stx-btn--danger-outline" onclick="openCloneDiagnose(' + c.id + ')" title="查看失败原因、平台日志与处置建议">' +
+            '<i class="bi bi-clipboard-pulse"></i> 失败诊断</button>');
+          actions.push('<button class="stx-btn stx-btn--sm stx-btn--outline" onclick="retryClone(' + c.id + ')">' +
             '<i class="bi bi-arrow-clockwise"></i> 重试拉起</button>');
         }
         if (c.status === 'ready') {
-          actions.push('<button class="btn btn-sm btn-outline-success" onclick="verifyClone(' + c.id + ')">' +
+          actions.push('<button class="stx-btn stx-btn--sm stx-btn--outline" onclick="verifyClone(' + c.id + ')">' +
             '<i class="bi bi-shield-check"></i> 校验</button>');
           // VDB 快照（快照式备份/恢复）：仅快照引擎支持的库型展示
           if (SNAP_SUPPORT.indexOf(c.source_db_type) >= 0) {
-            actions.push('<button class="btn btn-sm btn-outline-primary" onclick="openSnapModal(' + c.id + ')" title="VDB 快照：数据级备份，可随时恢复到该时间点">' +
+            actions.push('<button class="stx-btn stx-btn--sm stx-btn--outline" onclick="openSnapModal(' + c.id + ')" title="VDB 快照：数据级备份，可随时恢复到该时间点">' +
               '<i class="bi bi-camera"></i> 快照</button>');
           }
           if (c.source_record_id) {
             // 2026-11-29：此前只有一个「去恢复」链接，用户找不到"恢复/异机恢复"入口。
             // 现在直接在本页完成：选目标主机（纳管主机或手工填异机）+ 目标库。
-            actions.push('<button class="btn btn-sm btn-outline-primary" onclick="restoreCloneToHost(' +
+            actions.push('<button class="stx-btn stx-btn--sm stx-btn--outline" onclick="restoreCloneToHost(' +
               c.id + ',' + JSON.stringify(c.source_db_type || '') + ',' +
               JSON.stringify(c.target_env || '') + ')" title="把该克隆对应的备份数据恢复到目标主机（支持异机）/目标库">' +
               '<i class="bi bi-box-arrow-in-right"></i> 恢复到异机</button>');
-            actions.push('<a class="btn btn-sm btn-outline-secondary" href="/restore?record_id=' +
+            actions.push('<a class="stx-btn stx-btn--sm stx-btn--outline" href="/restore?record_id=' +
               c.source_record_id + '" title="打开恢复向导（可做表级/时点等高级恢复）">恢复向导</a>');
           }
-          actions.push('<button class="btn btn-sm btn-outline-secondary" onclick="openCloneDetail(' + c.id + ')" title="克隆件详情：数据量口径、来源链路、有效期与空间占用">' +
+          actions.push('<button class="stx-btn stx-btn--sm stx-btn--outline" onclick="openCloneDetail(' + c.id + ')" title="克隆件详情：数据量口径、来源链路、有效期与空间占用">' +
             '<i class="bi bi-info-circle"></i> 详情</button>');
           // B3 应急接管：emergency 用途的克隆给「接管检查」按钮
-          actions.push('<button class="btn btn-sm btn-outline-warning" onclick="takeoverCheck(' + c.id + ')" title="应急接管就绪检查：直连/表数量/行数抽样">' +
+          actions.push('<button class="stx-btn stx-btn--sm stx-btn--outline" onclick="takeoverCheck(' + c.id + ')" title="应急接管就绪检查：直连/表数量/行数抽样">' +
             '<i class="bi bi-lightning-charge"></i> 接管检查</button>');
         }
         if (['ready', 'creating', 'failed', 'expired'].indexOf(c.status) >= 0) {
-          actions.push('<button class="btn btn-sm btn-outline-danger" onclick="destroyClone(' + c.id + ')">' +
+          actions.push('<button class="stx-btn stx-btn--sm stx-btn--danger-outline" onclick="destroyClone(' + c.id + ')">' +
             '<i class="bi bi-trash"></i> 销毁</button>');
         }
         // 失败原因/备注透出到状态徽章 tooltip
@@ -10161,9 +11078,15 @@
           : '<span class="text-muted" title="' + window.T("尚未完成") + '">' + window.T("进行中") + '</span>';
         return '<tr>' +
           '<td>' + (pg.startNo + cii) + '</td>' +
-          '<td>' + (c.task_name ? esc(c.task_name) + ' <span class="text-muted">(记录 ' + c.source_record_id + ')</span>' : (c.source_record_id != null ? c.source_record_id : '-')) + '</td>' +
-          '<td>' + (c.source_db_type ? '<span class="badge bg-info">' + esc(c.source_db_type) + '</span>' : '-') + '</td>' +
-          '<td>' + esc(c.target_env || '') + (c.purpose === 'emergency' ? ' <span class="badge bg-danger" title="应急接管">应急</span>' : '') + '</td>' +
+          '<td>' + (c.source_record_id
+            ? (c.task_name ? esc(c.task_name) + ' <span class="text-muted">(记录 ' + c.source_record_id + ')</span>'
+                           : String(c.source_record_id))
+            : (c.source_task_id
+                ? esc(c.source_task_name || ('任务 ' + c.source_task_id)) +
+                  ' <span class="stx-badge stx-badge--neutral" style="font-size:.68em" title="直连克隆：对数据库任务即时快照后拉起">直连</span>'
+                : '-')) + '</td>' +
+          '<td>' + (c.source_db_type ? '<span class="stx-badge stx-badge--info">' + esc(c.source_db_type) + '</span>' : '-') + '</td>' +
+          '<td>' + esc(c.target_env || '') + (c.purpose === 'emergency' ? ' <span class="stx-badge stx-badge--danger" title="应急接管">应急</span>' : '') + '</td>' +
           '<td>' + esc(c.target_host || '127.0.0.1') + '</td>' +
           '<td>' + badge + verifyHtml + '</td>' +
           '<td>' + esc(c.requested_by || '-') + '</td>' +
@@ -10183,6 +11106,54 @@
           if (document.getElementById("cloneTable")) loadClones();
         }, 3000);
       }
+    };
+
+    // 克隆失败诊断弹窗：失败原因 + 平台日志 + 处置建议（一次看全，不用去翻日志页）
+    window.openCloneDiagnose = async function (id) {
+      let d = {};
+      try {
+        d = await api("GET", "/api/clone/" + id + "/diagnose");
+      } catch (e) {
+        window.BKP.toast("读取失败诊断: " + (e.message || e), "danger");
+        return;
+      }
+      const logs = (d.logs || []).map(function (l) {
+        const cls = (l.level === "ERROR") ? "text-danger"
+          : (l.level === "WARNING" ? "text-warning" : "text-muted");
+        return '<div class="' + cls + '" style="font-size:.78rem;white-space:pre-wrap">' +
+          esc((l.ts || "").replace("T", " ").slice(5, 19)) + "  [" + esc(l.source || "-") + "] " +
+          esc(l.message || "") + "</div>";
+      }).join("") || '<div class="text-muted small">暂无该请求的平台日志（可能失败在审批前）</div>';
+      const hints = (d.hints || []).map(function (h) {
+        return '<div class="mb-1"><i class="bi bi-lightbulb text-warning"></i> ' + esc(h) + "</div>";
+      }).join("");
+      const html =
+        '<div class="stx-modal-head"><h3 class="stx-modal-title">克隆失败诊断 · 请求 ' + esc(String(d.id || id)) + '</h3>' +
+        '<button type="button" class="stx-modal-x" data-close aria-label="关闭"><i class="bi bi-x-lg"></i></button></div>' +
+        '<div class="stx-modal-body">' +
+        '<div class="mb-2"><b>失败原因</b><div class="text-danger" style="white-space:pre-wrap">' +
+        esc(d.reason || "-") + "</div></div>" +
+        '<div class="mb-2 small text-muted">源记录 ' + esc(String(d.source_record_id || "-")) +
+        " · 库型 " + esc(d.source_db_type || "-") + " · 目标 " +
+        esc((d.target_host || "") + " " + (d.target_env || "")) + "</div>" +
+        '<div class="mb-2"><b>处置建议</b>' + hints + "</div>" +
+        '<div class="mb-1"><b>平台日志（最近 60 条）</b></div>' +
+        '<div class="border rounded p-2" style="max-height:300px;overflow:auto;background:#fafafa">' +
+        logs + "</div>" +
+        '<div class="mt-2 small text-muted">完整日志：<a href="/logs" target="_blank">系统日志</a></div>' +
+        "</div>" +
+        '<footer class="stx-modal-foot"><button type="button" class="stx-btn stx-btn--outline" data-close>关闭</button>' +
+        '<button type="button" class="stx-btn" onclick="retryClone(' + id +
+        ')"><i class="bi bi-arrow-clockwise"></i> 重试拉起</button></footer>';
+      // 弹窗升级为 <dialog> 后 .modal-content 不再存在，统一「先销毁再重建」避免二次打开失效
+      const stale = document.getElementById("cloneDiagnoseModal");
+      if (stale) stale.remove();
+      const m = document.createElement("dialog");
+      m.id = "cloneDiagnoseModal";
+      m.className = "stx-modal stx-modal--lg";
+      m.innerHTML = html;
+      document.body.appendChild(m);
+      STX.modal(m).show();
     };
 
     window.verifyClone = async function (id) {
@@ -10207,24 +11178,23 @@
                     : '<span class="text-danger fw-bold">✗</span>') +
             '<span class="small">' + esc(c.message || '') + '</span></div>';
         }).join('') || '<div class="text-muted small">后端未返回检查项</div>';
-        const m = document.createElement("div");
-        m.className = "modal fade";
+        const m = document.createElement("dialog");
+        m.className = "stx-modal";
         m.innerHTML =
-          '<div class="modal-dialog modal-dialog-centered"><div class="modal-content">' +
-          '<div class="modal-header py-2"><h6 class="modal-title">' +
-          '<i class="bi bi-lightning-charge me-1"></i>应急接管检查（克隆 ' + id + '）</h6>' +
-          '<button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>' +
-          '<div class="modal-body">' +
-          '<div class="alert ' + (res.ok ? 'alert-success' : 'alert-warning') +
-          ' py-2 small mb-3">' + esc(res.summary || (res.ok ? '具备接管条件' : '尚未具备接管条件')) +
-          '</div>' + rowsHtml +
-          '<div class="form-text mt-2">通过 = 克隆库可承载业务「读」流量；写流量切换需应用侧改连接串/域名。</div>' +
-          '</div><div class="modal-footer py-1">' +
-          '<button class="btn btn-sm btn-secondary" data-bs-dismiss="modal">关闭</button>' +
-          '</div></div></div>';
+          '<div class="stx-modal-head"><h3 class="stx-modal-title">' +
+          '<i class="bi bi-lightning-charge"></i>应急接管检查（克隆 ' + id + '）</h3>' +
+          '<button type="button" class="stx-modal-x" data-close aria-label="关闭"><i class="bi bi-x-lg"></i></button></div>' +
+          '<div class="stx-modal-body">' +
+          '<div class="stx-alert ' + (res.ok ? 'stx-alert--success' : 'stx-alert--warning') +
+          ' py-2 small mb-3"><div class="stx-alert-body">' + esc(res.summary || (res.ok ? '具备接管条件' : '尚未具备接管条件')) +
+          '</div></div>' + rowsHtml +
+          '<div class="stx-hint mt-2">通过 = 克隆库可承载业务「读」流量；写流量切换需应用侧改连接串/域名。</div>' +
+          '</div><footer class="stx-modal-foot">' +
+          '<button type="button" class="stx-btn stx-btn--sm stx-btn--outline" data-close>关闭</button>' +
+          '</footer>';
         document.body.appendChild(m);
-        bootstrap.Modal.getOrCreateInstance(m).show();
-        m.addEventListener('hidden.bs.modal', function () { m.remove(); });
+        STX.modal(m).show();
+        m.addEventListener('stx:closed', function () { m.remove(); });
       } catch (e) { toast(e.message, "danger"); }
       await loadClones();
     };
@@ -10245,49 +11215,48 @@
           return '<option value="' + esc(h.id) + '">' + esc(h.host_key ||
             (h.username + "@" + (h.hostname || h.host))) + "</option>";
         })).join("");
-      const m = document.createElement("div");
-      m.className = "modal fade";
+      const m = document.createElement("dialog");
+      m.className = "stx-modal stx-modal--lg";
       m.innerHTML =
-        '<div class="modal-dialog modal-dialog-centered modal-lg"><div class="modal-content">' +
-        '<div class="modal-header py-2"><h6 class="modal-title">' +
-        '<i class="bi bi-box-arrow-in-right me-1"></i>恢复到目标主机（克隆 ' + id + '）</h6>' +
-        '<button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>' +
-        '<div class="modal-body">' +
-        '<div class="alert alert-info py-2 small">克隆是隔离副本（用于验证/查询）；本操作把它对应的' +
+        '<div class="stx-modal-head"><h3 class="stx-modal-title">' +
+        '<i class="bi bi-box-arrow-in-right"></i>恢复到目标主机（克隆 ' + id + '）</h3>' +
+        '<button type="button" class="stx-modal-x" data-close aria-label="关闭"><i class="bi bi-x-lg"></i></button></div>' +
+        '<div class="stx-modal-body">' +
+        '<div class="stx-alert stx-alert--info py-2 small">克隆是隔离副本（用于验证/查询）；本操作把它对应的' +
         '备份数据<b>正式恢复到目标库</b>，可落到其它主机。恢复在后台执行，结果见「恢复记录」。</div>' +
         '<div class="row g-2">' +
-        '<div class="col-md-6"><label class="form-label">纳管主机</label>' +
-        '<select class="form-select" id="crHostId">' + hostOpts + '</select></div>' +
-        '<div class="col-md-3"><label class="form-label">异机地址</label>' +
-        '<input class="form-control" id="crHost" placeholder="192.168.220.171"></div>' +
-        '<div class="col-md-3"><label class="form-label">端口</label>' +
-        '<input class="form-control" id="crPort" type="number" placeholder="默认"></div>' +
-        '<div class="col-md-4"><label class="form-label">目标库 <span class="text-danger">*</span></label>' +
-        '<input class="form-control" id="crDb" value="' + esc(defaultDb) + '"></div>' +
-        '<div class="col-md-4"><label class="form-label">主机用户名</label>' +
-        '<input class="form-control" id="crUser" placeholder="root"></div>' +
-        '<div class="col-md-4"><label class="form-label">主机密码</label>' +
-        '<input class="form-control" id="crPass" type="password" autocomplete="off"></div>' +
-        '<div class="col-md-6"><label class="form-label">覆盖策略</label>' +
-        '<select class="form-select" id="crOverwrite">' +
+        '<div class="col-md-6"><label class="stx-label">纳管主机</label>' +
+        '<select class="stx-select" id="crHostId">' + hostOpts + '</select></div>' +
+        '<div class="col-md-3"><label class="stx-label">异机地址</label>' +
+        '<input class="stx-input" id="crHost" placeholder="192.168.220.171"></div>' +
+        '<div class="col-md-3"><label class="stx-label">端口</label>' +
+        '<input class="stx-input" id="crPort" type="number" placeholder="默认"></div>' +
+        '<div class="col-md-4"><label class="stx-label">目标库 <span class="text-danger">*</span></label>' +
+        '<input class="stx-input" id="crDb" value="' + esc(defaultDb) + '"></div>' +
+        '<div class="col-md-4"><label class="stx-label">主机用户名</label>' +
+        '<input class="stx-input" id="crUser" placeholder="root"></div>' +
+        '<div class="col-md-4"><label class="stx-label">主机密码</label>' +
+        '<input class="stx-input" id="crPass" type="password" autocomplete="off"></div>' +
+        '<div class="col-md-6"><label class="stx-label">覆盖策略</label>' +
+        '<select class="stx-select" id="crOverwrite">' +
         '<option value="always">覆盖（always）</option>' +
         '<option value="if_newer">较新才覆盖（if_newer）</option>' +
         '<option value="never">已存在则跳过（never）</option></select></div>' +
-        '<div class="col-md-6"><label class="form-label">仅部分表（可选，逗号分隔）</label>' +
-        '<input class="form-control" id="crTables" placeholder="t1,t2"></div>' +
+        '<div class="col-md-6"><label class="stx-label">仅部分表（可选，逗号分隔）</label>' +
+        '<input class="stx-input" id="crTables" placeholder="t1,t2"></div>' +
         '</div>' +
-        '<div class="form-check mt-3"><input class="form-check-input" type="checkbox" id="crSameDb">' +
-        '<label class="form-check-label small" for="crSameDb">目标库留空＝原位覆盖源库（危险，需勾选）</label></div>' +
+        '<label class="stx-check small mt-3"><input type="checkbox" id="crSameDb">' +
+        '目标库留空＝原位覆盖源库（危险，需勾选）</label>' +
         '<div id="crMsg" class="small mt-2"></div>' +
         '</div>' +
-        '<div class="modal-footer py-1">' +
-        '<button class="btn btn-sm btn-secondary" data-bs-dismiss="modal">取消</button>' +
-        '<button class="btn btn-sm btn-primary" id="crSubmit">' +
+        '<footer class="stx-modal-foot">' +
+        '<button type="button" class="stx-btn stx-btn--sm stx-btn--outline" data-close>取消</button>' +
+        '<button type="button" class="stx-btn stx-btn--sm" id="crSubmit">' +
         '<i class="bi bi-play-fill"></i> 开始恢复</button>' +
-        '</div></div></div>';
+        '</footer>';
       document.body.appendChild(m);
-      bootstrap.Modal.getOrCreateInstance(m).show();
-      m.addEventListener("hidden.bs.modal", function () { m.remove(); });
+      STX.modal(m).show();
+      m.addEventListener("stx:closed", function () { m.remove(); });
       const btn = m.querySelector("#crSubmit");
       btn.addEventListener("click", async function () {
         const hostId = m.querySelector("#crHostId").value;
@@ -10350,7 +11319,7 @@
       snapCloneId = id;
       $("snapCloneLabel").textContent = "克隆 " + id;
       const _n = $("snapName"); if (_n) _n.value = "";
-      if (!snapModalInst) snapModalInst = new bootstrap.Modal($("snapModal"));
+      if (!snapModalInst) snapModalInst = STX.modal($("snapModal"));
       snapModalInst.show();
       await loadSnapshots(id);
     };
@@ -10361,14 +11330,14 @@
       $("snapTable").innerHTML = (rows || []).length ? rows.map(function (s, si) {
         const acts = [];
         if (s.status === "ready") {
-          acts.push('<button class="btn btn-sm btn-outline-warning" onclick="rollbackVdbSnap(' + id + ',' + s.id + ')" title="恢复：把 VDB 数据回滚到该快照点（需操作验证）"><i class="bi bi-arrow-counterclockwise"></i> 恢复</button>');
-          acts.push('<button class="btn btn-sm btn-outline-info" onclick="recloneVdbSnap(' + id + ',' + s.id + ')" title="从该快照再克隆一个新 VDB"><i class="bi bi-layers"></i> 再克隆</button>');
+          acts.push('<button class="stx-btn stx-btn--sm stx-btn--outline" onclick="rollbackVdbSnap(' + id + ',' + s.id + ')" title="恢复：把 VDB 数据回滚到该快照点（需操作验证）"><i class="bi bi-arrow-counterclockwise"></i> 恢复</button>');
+          acts.push('<button class="stx-btn stx-btn--sm stx-btn--outline" onclick="recloneVdbSnap(' + id + ',' + s.id + ')" title="从该快照再克隆一个新 VDB"><i class="bi bi-layers"></i> 再克隆</button>');
         }
-        acts.push('<button class="btn btn-sm btn-outline-danger" onclick="deleteVdbSnap(' + id + ',' + s.id + ')" title="删除快照点（产物文件保留审计）"><i class="bi bi-trash"></i></button>');
+        acts.push('<button class="stx-btn stx-btn--sm stx-btn--danger-outline" onclick="deleteVdbSnap(' + id + ',' + s.id + ')" title="删除快照点（产物文件保留审计）"><i class="bi bi-trash"></i></button>');
         const kindLabel = s.snap_kind === "native" ? "标准备份产物" : "数据级";
         const kindBadge = s.snap_kind === "native"
-          ? '<span class="badge badge-ok">标准备份产物</span>'
-          : '<span class="badge bg-secondary">数据级</span>';
+          ? '<span class="stx-badge badge-ok">标准备份产物</span>'
+          : '<span class="stx-badge stx-badge--neutral">数据级</span>';
         const noteLine = s.note ? '<div class="small text-muted">' + esc(s.note) + '</div>' : '';
         return '<tr>' +
           '<td>' + (si + 1) + '</td>' +
@@ -10376,7 +11345,7 @@
           '<td class="small text-muted">' + esc(s.created_at || '-') + '</td>' +
           '<td class="small">' + (s.table_count == null ? '-' : s.table_count) + ' 表 / ' + (s.row_count == null ? '-' : s.row_count) + ' 行</td>' +
           '<td class="small">' + _snapHsz(s.size_bytes) + '</td>' +
-          '<td>' + (s.status === "ready" ? '<span class="badge bg-success">就绪</span>' : '<span class="badge bg-secondary">' + esc(s.status || '-') + '</span>') + '</td>' +
+          '<td>' + (s.status === "ready" ? '<span class="stx-badge stx-badge--success">就绪</span>' : '<span class="stx-badge stx-badge--neutral">' + esc(s.status || '-') + '</span>') + '</td>' +
           '<td class="text-end">' + acts.join(' ') + '</td>' +
         '</tr>';
       }).join("") : '<tr><td colspan="7" class="text-muted text-center">暂无快照 —— 点击上方「创建快照」为该 VDB 做一次备份</td></tr>';
@@ -10419,12 +11388,18 @@
     };
 
     window.openCloneModal = async function (prefillId) {
-      await Promise.all([loadRecordsInto(), loadHostOptions()]);
+      await Promise.all([loadRecordsInto(), loadHostOptions(), loadCloneTasksInto()]);
       $("c_target_env").value = "clone";
-      $("c_target_host").value = "127.0.0.1";
+      // 不再默认 127.0.0.1：平台本机没有对应实例时克隆必然失败（现场截图即此因），
+      // 必须让用户明确选择目标主机（纳管主机或对方机器 IP）。
+      $("c_target_host").value = "";
       $("c_target_password").value = "";
+      CLONE_PREFLIGHT = null;
       $("c_requested_by").value = "";
       $("c_note").value = "";
+      const _rb = $("c_sk_record");
+      if (_rb) _rb.checked = true;
+      cloneSourceKindChanged();
       updateCloneHint("");
       // 深链预填：/clone?record=N（备份记录页「克隆」入口直达）
       if (prefillId) {
@@ -10442,33 +11417,108 @@
       if (cloneModalInst) cloneModalInst.show();
     };
     window.saveClone = async function () {
-      const source_record_id = Number($("c_source_record_id").value);
-      if (!source_record_id) { toast("请选择源备份记录", "warning"); return; }
+      const kind = (document.querySelector('input[name="c_source_kind"]:checked') || {}).value || "record";
       const payload = {
-        source_record_id: source_record_id,
         target_env: $("c_target_env").value.trim(),
-        target_host: $("c_target_host").value.trim() || "127.0.0.1",
+        target_host: $("c_target_host").value.trim(),
         target_password: $("c_target_password").value,
         requested_by: $("c_requested_by").value.trim(),
         note: $("c_note").value,
         purpose: $("c_purpose") ? $("c_purpose").value : "test",
       };
+      if (kind === "task") {
+        // 直连克隆：源=数据库任务（不要求先有备份）
+        const tid = Number($("c_source_task").value);
+        if (!tid) { toast("请选择源数据库任务", "warning"); return; }
+        payload.task_id = tid;
+      } else {
+        const rid = Number($("c_source_record_id").value);
+        if (!rid) { toast("请选择源备份记录", "warning"); return; }
+        payload.source_record_id = rid;
+      }
       // 整实例备份：可按库白名单克隆（留空=归档内全部库）
       const _dbs = ($("c_databases") ? $("c_databases").value : "").split(/[,，\s]+/)
         .map(s => s.trim()).filter(Boolean);
       if (_dbs.length) payload.databases = _dbs;
       if (!payload.target_env) { toast("请填写目标环境", "warning"); return; }
+      if (!payload.target_host) {
+        toast("请填写目标主机（克隆库拉起位置）；本机请填 127.0.0.1，"
+          + "并确保本机有对应实例", "warning");
+        return;
+      }
+      // 命中纳管主机 → 带上主机 id：后端直接用平台保存的主机名与密码
+      const _hitHost = (CLONE_HOSTS || []).find(function (h) {
+        return (h.hostname || "") === payload.target_host;
+      });
+      if (_hitHost) { payload.target_host_id = _hitHost.id; payload.target_password = ""; }
+      // 刚做过预检 → 带票据跳过复检（最多 10 分钟内有效）
+      if (CLONE_PREFLIGHT && CLONE_PREFLIGHT.token
+          && (!payload.source_record_id || Number(CLONE_PREFLIGHT.rid) === Number(payload.source_record_id))) {
+        payload.preflight_token = CLONE_PREFLIGHT.token;
+      }
+      const _btn = $("cloneSaveBtn");
+      const _oldTxt = _btn ? _btn.innerHTML : "";
+      if (_btn) { _btn.disabled = true; _btn.innerHTML = '<span class="spinner-border spinner-border-sm me-1"></span>提交中…'; }
       try {
         await api("POST", "/api/clone", payload);
-        toast("克隆已提交，正在后台拉起（列表自动刷新）", "success");
-        if (cloneModalInst) cloneModalInst.hide();
+        toast("克隆已提交，正在后台拉起；点列表「日志」可看逐步执行过程", "success");
+        if (cloneModalInst) cloneModalInst.close();
         await loadClones();
       } catch (e) { toast(e.message, "danger"); }
+      finally {
+        if (_btn) { _btn.disabled = false; _btn.innerHTML = _oldTxt; }
+      }
+    };
+
+    // ---- 克隆执行日志（落盘持久化，任何状态可查）----
+    window.openCloneLog = async function (id) {
+      if (!id) return;
+      window.__cloneLogId = id;
+      const txt = $("cloneLogText");
+      const meta = $("cloneLogMeta");
+      const pathEl = $("cloneLogPath");
+      if (txt) txt.textContent = "加载中…";
+      if (meta) meta.textContent = "";
+      const el = $("cloneLogModal");
+      if (el) STX.modal(el).show();
+      try {
+        const d = await api("GET", "/api/clone/" + id + "/log");
+        if (meta) {
+          meta.textContent = "· 请求 " + id + " · " + (d.status || "-") +
+            " · 目标 " + (d.target_host || "-") + " · 来源 " +
+            (d.source === "file" ? "执行日志文件" : "请求备注（无日志文件）");
+        }
+        if (pathEl) pathEl.textContent = d.log_path ? ("日志文件：" + d.log_path) : "";
+        if (txt) {
+          const lines = d.lines || [];
+          txt.textContent = lines.length ? lines.join("\n")
+            : "（暂无日志：该请求可能在日志功能上线前创建，可看「失败诊断」）";
+          txt.scrollTop = txt.scrollHeight;
+        }
+      } catch (e) {
+        if (txt) txt.textContent = "读取日志失败：" + e.message;
+      }
+    };
+
+    window.copyCloneLog = function () {
+      const txt = $("cloneLogText");
+      if (!txt) return;
+      if (window.copyText) { window.copyText(txt.textContent); return; }
+      try { navigator.clipboard.writeText(txt.textContent); toast("已复制"); }
+      catch (e) { toast("复制失败，请手动选择文本", "warning"); }
     };
 
     window.preflightClone = async function () {
-      const rid = Number($("c_source_record_id").value);
       const box = $("c_preflight");
+      const kind = (document.querySelector('input[name="c_source_kind"]:checked') || {}).value || "record";
+      if (kind === "task") {
+        if (box) {
+          box.innerHTML = '<span class="text-muted">直连克隆：当前还没有产物，平台会在提交后先抓即时快照，'
+            + '再按目标通道做校验（过程见「日志」）。</span>';
+        }
+        return;
+      }
+      const rid = Number($("c_source_record_id").value);
       if (!rid) { toast("请先选择源备份记录", "warning"); return; }
       box.innerHTML = '<span class="text-primary">正在做只读预检…</span>';
       const payload = {
@@ -10479,14 +11529,16 @@
       };
       try {
         const r = await api("POST", "/api/clone/preflight", payload);
+        // 票据：提交克隆时带上，后端跳过一次重复预检（否则点「立即克隆」要干等）
+        CLONE_PREFLIGHT = { token: r.preflight_token || "", rid: rid };
         const LV = { pass: "success", warn: "warning", fail: "danger" };
         box.innerHTML = '<div class="mb-2"><b>预检结论：</b>' +
-          (r.ok ? '<span class="badge bg-success">通过，可提交克隆</span>'
-                : '<span class="badge bg-danger">未通过，请先处理下列失败项</span>') +
+          (r.ok ? '<span class="stx-badge stx-badge--success">通过，可提交克隆</span>'
+                : '<span class="stx-badge stx-badge--danger">未通过，请先处理下列失败项</span>') +
           '</div><ul class="list-unstyled mb-0 small">' +
-          (r.checks || []).map(c => `<li class="mb-1"><span class="badge bg-${LV[c.level] || "secondary"}">${esc(c.level)}</span> <b>${esc(c.item)}</b>：${esc(c.message)}</li>`).join("") +
+          (r.checks || []).map(c => `<li class="mb-1"><span class="stx-badge bg-${LV[c.level] ||"secondary"}">${esc(c.level)}</span> <b>${esc(c.item)}</b>：${esc(c.message)}</li>`).join("") +
           '</ul>' + ((r.warnings || []).length
-            ? `<div class="alert alert-warning small mt-2 mb-0">提示：${(r.warnings || []).map(esc).join("<br>")}</div>` : "") +
+            ? `<div class="stx-alert stx-alert--warning small mt-2 mb-0">提示：${(r.warnings || []).map(esc).join("<br>")}</div>` : "") +
           cloneEstimateHtml(r.estimate);
       } catch (e) {
         box.innerHTML = '<span class="text-danger">预检失败：' + esc(e.message) + "</span>";
@@ -10588,10 +11640,10 @@
   /** 源任务状态徽章：failed 标红但仍可选（设计裁决⑥）。 */
   function linkSrcStatusBadge(status) {
     const s = String(status || "").toLowerCase();
-    if (s === "failed" || s === "red") return '<span class="badge badge-fail">' + esc(status) + '</span>';
-    if (s === "running" || s === "success" || s === "green") return '<span class="badge badge-ok">' + esc(status) + '</span>';
-    if (s === "yellow" || s === "warn") return '<span class="badge badge-sim">' + esc(status) + '</span>';
-    return '<span class="badge bg-secondary">' + esc(status || "-") + '</span>';
+    if (s === "failed" || s === "red") return '<span class="stx-badge badge-fail">' + esc(status) + '</span>';
+    if (s === "running" || s === "success" || s === "green") return '<span class="stx-badge badge-ok">' + esc(status) + '</span>';
+    if (s === "yellow" || s === "warn") return '<span class="stx-badge badge-sim">' + esc(status) + '</span>';
+    return '<span class="stx-badge stx-badge--neutral">' + esc(status || "-") + '</span>';
   }
 
   /** 根据源生成默认路由策略（单条，端点取源目标地址）。 */
@@ -10643,7 +11695,7 @@
         return '<label class="src-option' + sel + '" data-src-key="' + esc(key) + '" ' +
           'onclick="pickLinkSource(\'' + esc(s.kind) + '\', ' + Number(s.id) + ')">' +
           '<div class="d-flex align-items-center gap-2">' +
-            '<input class="form-check-input mt-0" type="radio" name="l_src_radio" ' +
+            '<input class="stx-checkbox mt-0" type="radio" name="l_src_radio" ' +
               (sel ? "checked" : "") + ' value="' + esc(key) + '">' +
             '<span class="src-name">' + esc(s.name) + '</span>' +
             linkSrcStatusBadge(s.status) +
@@ -10683,16 +11735,16 @@
     const box = $("linkSrcSummary");
     const kind = $("l_source_kind").value;
     if (!LINK_SELECTED_SRC || kind === "manual") {
-      box.innerHTML = '<div class="alert alert-secondary py-2 mb-0" style="font-size:var(--font-size-xs)">' +
+      box.innerHTML = '<div class="stx-alert py-2 mb-0" style="font-size:var(--font-size-xs)">' +
         '<i class="bi bi-pencil-square"></i> 手工模式：本链路不关联任何数据源，所有字段需手工填写。</div>';
       return;
     }
     const s = LINK_SELECTED_SRC;
     const kindLabel = s.kind === "sync_task" ? "数据同步任务" : "实时保护任务";
-    box.innerHTML = '<div class="alert alert-info py-2 mb-0" style="font-size:var(--font-size-xs)">' +
+    box.innerHTML = '<div class="stx-alert stx-alert--info py-2 mb-0" style="font-size:var(--font-size-xs)">' +
       '<i class="bi bi-link-45deg"></i> 数据源：<strong>' + esc(s.name) + '</strong>' +
       '（' + esc(kindLabel) + ' ' + s.id + '）' + linkSrcStatusBadge(s.status) +
-      '<button type="button" class="btn btn-link btn-sm p-0 ms-2" onclick="pickLinkSource(\'' +
+      '<button type="button" class="stx-btn stx-btn--link stx-btn--sm p-0 ms-2" onclick="pickLinkSource(\'' +
         esc(s.kind) + '\', ' + Number(s.id) + ')">↻ 重新回填站点与路由</button>' +
       '</div>';
   }
@@ -10732,7 +11784,7 @@
       broken: ["badge-fail", "broken 中断"],
     };
     const pair = m[status] || ["bg-secondary", status || "-"];
-    return '<span class="badge ' + pair[0] + '">' + pair[1] + '</span>';
+    return '<span class="stx-badge ' + pair[0] + '">' + pair[1] + '</span>';
   }
 
   /**
@@ -10791,10 +11843,10 @@
   function drAutoBadge(l, states) {
     const st = states[String(l.id)];
     if (!st) return '';
-    if (st.alerted) return ' <span class="badge bg-danger" title="主库连续探测失败，已告警待人工确认"><i class="bi bi-exclamation-triangle"></i> 告警中</span>';
-    if (st.auto_running) return ' <span class="badge badge-run" title="正在自动执行容灾切换">自动切换中</span>';
-    if (st.auto_failover_error) return ' <span class="badge badge-fail" title="自动切换失败: ' + esc(st.auto_failover_error) + '">自动失败</span>';
-    return ' <span class="badge badge-ok" title="自动探测开启 · ' + esc(st.last_check_at || '') + '"><i class="bi bi-activity"></i> 自动</span>';
+    if (st.alerted) return ' <span class="stx-badge stx-badge--danger" title="主库连续探测失败，已告警待人工确认"><i class="bi bi-exclamation-triangle"></i> 告警中</span>';
+    if (st.auto_running) return ' <span class="stx-badge badge-run" title="正在自动执行容灾切换">自动切换中</span>';
+    if (st.auto_failover_error) return ' <span class="stx-badge badge-fail" title="自动切换失败: ' + esc(st.auto_failover_error) + '">自动失败</span>';
+    return ' <span class="stx-badge badge-ok" title="自动探测开启 · ' + esc(st.last_check_at || '') + '"><i class="bi bi-activity"></i> 自动</span>';
   }
 
   // 切换引擎配置：主备连接 / 复制账号 / DNS（密码加密存储，回显掩码）
@@ -10841,7 +11893,7 @@
     try {
       await api("PUT", `/api/disaster-links/${id}/failover-config`, body);
       toast("切换引擎配置已保存", "success");
-      if (drFailCfgModalInst) drFailCfgModalInst.hide();
+      if (drFailCfgModalInst) drFailCfgModalInst.close();
       await loadLinks();
     } catch (e) { toast("保存失败: " + e.message, "danger"); }
   };
@@ -10871,7 +11923,7 @@
     try {
       await api("PUT", `/api/disaster-links/${id}/auto-policy`, body);
       toast("自动切换策略已保存", "success");
-      if (drAutoModalInst) drAutoModalInst.hide();
+      if (drAutoModalInst) drAutoModalInst.close();
       await loadLinks();
     } catch (e) { toast("保存失败: " + e.message, "danger"); }
   };
@@ -10907,7 +11959,7 @@
       const d = await api("GET", `/api/disaster-links/${id}/health`);
       DRW_SNAPSHOT = d.snapshot || {};
     } catch (e) {
-      $("drwStep1").innerHTML = '<div class="alert alert-danger small">预检失败: ' + esc(e.message) + '</div>';
+      $("drwStep1").innerHTML = '<div class="stx-alert stx-alert--danger small">预检失败: ' + esc(e.message) + '</div>';
       return;
     }
     const s = DRW_SNAPSHOT;
@@ -10916,11 +11968,11 @@
     const dns = s.dns || {};
     const row = (name, ok, text) =>
       '<tr><td>' + name + '</td><td>' +
-      (ok === null ? '<span class="badge bg-secondary">未知</span>' :
-        (ok ? '<span class="badge badge-ok">正常</span>' : '<span class="badge badge-fail">异常</span>')) +
+      (ok === null ? '<span class="stx-badge stx-badge--neutral">未知</span>' :
+        (ok ? '<span class="stx-badge badge-ok">正常</span>' : '<span class="stx-badge badge-fail">异常</span>')) +
       '</td><td class="small">' + esc(text || '') + '</td></tr>';
     const behind = sb.behind === null || sb.behind === undefined ? '-' : sb.behind + 's';
-    $("drwStep1").innerHTML = '<table class="table table-sm align-middle mb-0"><thead><tr><th>检测项</th><th>状态</th><th>详情</th></tr></thead><tbody>' +
+    $("drwStep1").innerHTML = '<table class="stx-table stx-table--compact align-middle mb-0"><thead><tr><th>检测项</th><th>状态</th><th>详情</th></tr></thead><tbody>' +
       row('主库连通 ' + esc((p.host || '-') + ':' + (p.port || '-')), p.reachable, p.error || '') +
       (sb.host ? row('备库复制 IO/SQL', sb.io === 'Yes' && sb.sql === 'Yes', 'IO=' + esc(sb.io) + ' SQL=' + esc(sb.sql) + ' 延迟=' + esc(behind) + (sb.error ? ' · ' + esc(sb.error) : '')) : row('备库', null, '未配置 standby_conn，跳过')) +
       (dns.domain ? row('DNS 解析一致性', dns.in_sync, esc(dns.domain) + ' → ' + esc(dns.resolved_ip || '(无解析)') + '，主库 IP=' + esc(dns.expected_ip || '-')) : '') +
@@ -10948,18 +12000,18 @@
       const stepsHtml = (r.steps || []).map((s) => {
         const ok = String(s.result || '').indexOf('ok') === 0 || s.ok === true;
         const ms = s.ms != null ? ' <span class="text-muted">(' + s.ms + 'ms)</span>' : '';
-        return '<li><b>' + esc(s.name || '') + '</b>' + ms + (ok ? '' : ' <span class="badge badge-fail">异常</span>') +
+        return '<li><b>' + esc(s.name || '') + '</b>' + ms + (ok ? '' : ' <span class="stx-badge badge-fail">异常</span>') +
           (s.detail ? '<div class="text-muted small">' + esc(String(s.detail).slice(0, 200)) + '</div>' : '') + '</li>';
       }).join('');
       $("drwReport").innerHTML =
-        '<div class="alert ' + (r.success ? 'alert-success' : 'alert-danger') + ' small">切换' +
+        '<div class="stx-alert ' + (r.success ? 'stx-alert--success' : 'stx-alert--danger') + ' small">切换' +
         (r.success ? '成功' : '失败') + ' · RTO <b>' + esc(String(r.rto_sec != null ? r.rto_sec : '-')) + 's</b> · 切换到 ' + esc(r.to || '-') + '</div>' +
         (stepsHtml ? '<ol class="small">' + stepsHtml + '</ol>' : '<div class="text-muted small">' + esc(r.error || '') + '</div>');
       drwGoto(3);
       $("drwGoBtn").classList.add("d-none");
       await loadLinks();
     } catch (e) {
-      $("drwReport").innerHTML = '<div class="alert alert-danger small">切换失败: ' + esc(e.message) + '</div>';
+      $("drwReport").innerHTML = '<div class="stx-alert stx-alert--danger small">切换失败: ' + esc(e.message) + '</div>';
       drwGoto(3);
       $("drwGoBtn").classList.add("d-none");
     } finally {
@@ -11013,15 +12065,15 @@
       }
       tb.innerHTML = res.records.map(function (r) {
         const st = r.in_sync === true
-          ? '<span class="badge bg-success">解析一致</span>'
+          ? '<span class="stx-badge stx-badge--success">解析一致</span>'
           : r.in_sync === false
-            ? '<span class="badge bg-danger">解析不一致</span>'
-            : '<span class="badge bg-secondary">无法解析</span>';
+            ? '<span class="stx-badge stx-badge--danger">解析不一致</span>'
+            : '<span class="stx-badge stx-badge--neutral">无法解析</span>';
         return '<tr><td><code>' + esc(r.domain) + '</code></td>' +
           '<td><code>' + esc(r.ip) + '</code></td>' +
           '<td><code class="small">' + esc(r.resolved_ip || "-") + '</code></td>' +
           '<td>' + st + '</td>' +
-          '<td class="text-end"><button class="btn btn-sm btn-outline-danger" onclick="dnsDel(\'' + esc(r.domain) + '\')">删除</button></td></tr>';
+          '<td class="text-end"><button class="stx-btn stx-btn--sm stx-btn--danger-outline" onclick="dnsDel(\'' + esc(r.domain) + '\')">删除</button></td></tr>';
       }).join("");
     } catch (e) {
       tb.innerHTML = '<tr><td colspan="5" class="text-center text-danger py-3">加载失败: ' + esc(e.message) + '</td></tr>';
@@ -11078,11 +12130,11 @@
             '<td>' + esc(r.provider || '-') + '</td>' +
             '<td><code class="small">' + esc(r.endpoint || '-') + '</code></td>' +
             '<td>' + (r.priority != null ? r.priority : '-') + '</td>' +
-            '<td>' + (r.enabled ? '<span class="badge badge-ok">启用</span>' : '<span class="badge bg-secondary">停用</span>') + '</td>' +
+            '<td>' + (r.enabled ? '<span class="stx-badge badge-ok">启用</span>' : '<span class="stx-badge stx-badge--neutral">停用</span>') + '</td>' +
             '</tr>';
         }).join("") || '<tr><td colspan="4" class="text-muted text-center">未配置专线</td></tr>';
         const consistency = l.consistency_result
-          ? '<span class="badge ' +
+          ? '<span class="stx-badge ' +
             (l.consistency_result === 'pass' ? 'badge-ok' : l.consistency_result === 'warn' ? 'badge-sim' : 'badge-fail') +
             '">' + l.consistency_result + '</span>'
           : '<span class="text-muted">未校验</span>';
@@ -11100,23 +12152,23 @@
             '<div class="link-meta">一致性: ' + consistency +
               ' · 最近校验: ' + esc(l.last_consistency_check || '-') + '</div>' +
             '<div class="table-responsive mt-2">' +
-              '<table class="table route-table align-middle">' +
+              '<table class="stx-table route-table align-middle">' +
                 '<thead><tr><th>专线</th><th>端点</th><th>优先级</th><th>状态</th></tr></thead>' +
                 '<tbody>' + routeRows + '</tbody>' +
               '</table>' +
             '</div>' +
             '<div class="link-actions">' +
-              '<button class="btn btn-sm btn-outline-info" onclick="openDrTopo(' + l.id + ')" title="拓扑图与健康详情：主备拓扑可视化 / 实时探测 / 切换历史"><i class="bi bi-diagram-3 me-1"></i>拓扑</button>' +
-              '<button class="btn btn-sm btn-outline-warning" onclick="openFailoverWizard(' + l.id + ')" title="切换向导：预检→确认→执行→RTO 报告"><i class="bi bi-arrow-left-right me-1"></i>切换</button>' +
-              '<button class="btn btn-sm btn-outline-secondary" onclick="openDrAuto(' + l.id + ')" title="自动切换策略：连续 N 次探测失败告警/自动切换"><i class="bi bi-activity me-1"></i>策略</button>' +
-              '<button class="btn btn-sm btn-outline-secondary" onclick="openFailCfg(' + l.id + ')" title="切换引擎配置：主备连接 / 复制账号 / DNS"><i class="bi bi-diagram-3 me-1"></i>配置</button>' +
-              '<button class="btn btn-sm btn-outline-primary" onclick="openDrCandidates(' + l.id + ')" title="站点与候选备机池：按优先级多级接管 / RTO·RPO 目标"><i class="bi bi-diagram-2 me-1"></i>候选池</button>' +
-              '<button class="btn btn-sm btn-outline-success" onclick="runFailback(' + l.id + ')" title="一键回切：旧主追平→提升→现主转从→DNS 切回"><i class="bi bi-arrow-counterclockwise me-1"></i>回切</button>' +
-              '<button class="btn btn-sm btn-outline-primary" onclick="selectRoute(' + l.id + ')"><i class="bi bi-signpost-split me-1"></i>选路</button>' +
-              '<button class="btn btn-sm btn-outline-info" onclick="fillGap(' + l.id + ')"><i class="bi bi-arrow-down-up me-1"></i>填补</button>' +
-              '<button class="btn btn-sm btn-outline-secondary" onclick="checkConsistency(' + l.id + ')"><i class="bi bi-shield-check me-1"></i>校验</button>' +
-              '<button class="btn btn-sm btn-outline-secondary" onclick="editLink(' + l.id + ')"><i class="bi bi-pencil me-1"></i>编辑</button>' +
-              '<button class="btn btn-sm btn-outline-danger" onclick="deleteLink(' + l.id + ')"><i class="bi bi-trash me-1"></i>删除</button>' +
+              '<button class="stx-btn stx-btn--sm stx-btn--outline" onclick="openDrTopo(' + l.id + ')" title="拓扑图与健康详情：主备拓扑可视化 / 实时探测 / 切换历史"><i class="bi bi-diagram-3 me-1"></i>拓扑</button>' +
+              '<button class="stx-btn stx-btn--sm stx-btn--outline" onclick="openFailoverWizard(' + l.id + ')" title="切换向导：预检→确认→执行→RTO 报告"><i class="bi bi-arrow-left-right me-1"></i>切换</button>' +
+              '<button class="stx-btn stx-btn--sm stx-btn--outline" onclick="openDrAuto(' + l.id + ')" title="自动切换策略：连续 N 次探测失败告警/自动切换"><i class="bi bi-activity me-1"></i>策略</button>' +
+              '<button class="stx-btn stx-btn--sm stx-btn--outline" onclick="openFailCfg(' + l.id + ')" title="切换引擎配置：主备连接 / 复制账号 / DNS"><i class="bi bi-diagram-3 me-1"></i>配置</button>' +
+              '<button class="stx-btn stx-btn--sm stx-btn--outline" onclick="openDrCandidates(' + l.id + ')" title="站点与候选备机池：按优先级多级接管 / RTO·RPO 目标"><i class="bi bi-diagram-2 me-1"></i>候选池</button>' +
+              '<button class="stx-btn stx-btn--sm stx-btn--outline" onclick="runFailback(' + l.id + ')" title="一键回切：旧主追平→提升→现主转从→DNS 切回"><i class="bi bi-arrow-counterclockwise me-1"></i>回切</button>' +
+              '<button class="stx-btn stx-btn--sm stx-btn--outline" onclick="selectRoute(' + l.id + ')"><i class="bi bi-signpost-split me-1"></i>选路</button>' +
+              '<button class="stx-btn stx-btn--sm stx-btn--outline" onclick="fillGap(' + l.id + ')"><i class="bi bi-arrow-down-up me-1"></i>填补</button>' +
+              '<button class="stx-btn stx-btn--sm stx-btn--outline" onclick="checkConsistency(' + l.id + ')"><i class="bi bi-shield-check me-1"></i>校验</button>' +
+              '<button class="stx-btn stx-btn--sm stx-btn--outline" onclick="editLink(' + l.id + ')"><i class="bi bi-pencil me-1"></i>编辑</button>' +
+              '<button class="stx-btn stx-btn--sm stx-btn--danger-outline" onclick="deleteLink(' + l.id + ')"><i class="bi bi-trash me-1"></i>删除</button>' +
             '</div>' +
           '</div>' +
         '</div>';
@@ -11138,19 +12190,16 @@
   window.openDrCandidates = async function (id) {
     let box = document.getElementById("drCandModal");
     if (!box) {
-      box = document.createElement("div");
-      box.className = "modal fade";
+      box = document.createElement("dialog");
+      box.className = "stx-modal stx-modal--xl";
       box.id = "drCandModal";
-      box.tabIndex = -1;
-      box.innerHTML = '<div class="modal-dialog modal-xl modal-dialog-scrollable"><div class="modal-content">' +
-        '<div class="modal-header"><h5 class="modal-title">站点与候选备机池 · 多级接管</h5>' +
-        '<button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>' +
-        '<div class="modal-body" id="drCandBody"></div>' +
-        '<div class="modal-footer"><button class="btn btn-secondary btn-sm" data-bs-dismiss="modal">关闭</button></div>' +
-        '</div></div>';
+      box.innerHTML = '<div class="stx-modal-head"><h3 class="stx-modal-title">站点与候选备机池 · 多级接管</h3>' +
+        '<button type="button" class="stx-modal-x" data-close aria-label="关闭"><i class="bi bi-x-lg"></i></button></div>' +
+        '<div class="stx-modal-body" id="drCandBody"></div>' +
+        '<footer class="stx-modal-foot"><button type="button" class="stx-btn stx-btn--outline stx-btn--sm" data-close>关闭</button></footer>';
       document.body.appendChild(box);
     }
-    new bootstrap.Modal(box).show();
+    STX.modal(box).show();
     await window.renderDrCandidates(id);
   };
 
@@ -11166,44 +12215,44 @@
       ]);
       const ci = (cands && cands.candidates) || [];
       const si = (sites && sites.sites) || [];
-      let h = '<div class="alert alert-info py-2 small">' +
+      let h = '<div class="stx-alert stx-alert--info py-2 small">' +
         '候选池按优先级（数字小者优先）尝试接管：第一台不具备条件时由下一台接管（英方池化思路）。' +
         '探测只判健康不执行切换；站点为配置实体，不代表生产可切换承诺。</div>';
-      h += '<div class="card mb-3"><div class="card-header py-2 small"><b>RTO / RPO 目标</b></div><div class="card-body py-2">' +
-        '<div class="row g-2"><div class="col-md-4"><label class="form-label small mb-0">RTO 目标（秒）</label>' +
-        '<input class="form-control form-control-sm" id="drCandRto" type="number" min="1" value="' + esc(String(targets.rto_target_sec || 300)) + '"></div>' +
-        '<div class="col-md-4"><label class="form-label small mb-0">RPO 目标（分钟）</label>' +
-        '<input class="form-control form-control-sm" id="drCandRpo" type="number" min="0" value="' + esc(String(targets.rpo_target_min == null ? 15 : targets.rpo_target_min)) + '"></div>' +
-        '<div class="col-md-4 d-flex align-items-end"><button class="btn btn-sm btn-primary" onclick="saveDrTargets(' + id + ')">保存目标</button></div></div>' +
+      h += '<div class="stx-card mb-3"><div class="stx-card-head py-2 small"><b>RTO / RPO 目标</b></div><div class="stx-card-body py-2">' +
+        '<div class="row g-2"><div class="col-md-4"><label class="stx-label small mb-0">RTO 目标（秒）</label>' +
+        '<input class="stx-input stx-input--sm" id="drCandRto" type="number" min="1" value="' + esc(String(targets.rto_target_sec || 300)) + '"></div>' +
+        '<div class="col-md-4"><label class="stx-label small mb-0">RPO 目标（分钟）</label>' +
+        '<input class="stx-input stx-input--sm" id="drCandRpo" type="number" min="0" value="' + esc(String(targets.rpo_target_min == null ? 15 : targets.rpo_target_min)) + '"></div>' +
+        '<div class="col-md-4 d-flex align-items-end"><button class="stx-btn stx-btn--sm" onclick="saveDrTargets(' + id + ')">保存目标</button></div></div>' +
         '<div class="small text-muted mt-1">来源：' + esc(targets.source === "link_column" ? "链路目标字段" : "配置默认值") + '</div></div></div>';
-      h += '<div class="card mb-3"><div class="card-header py-2 d-flex justify-content-between align-items-center"><b class="small">候选备机（' + ci.length + '）</b>' +
-        '<button class="btn btn-sm btn-outline-primary" onclick="showDrCandAdd(' + id + ')">新增候选</button></div><div class="card-body py-2">';
-      h += ci.length ? '<table class="table table-sm table-hover mb-0"><thead><tr><th>优先级</th><th>名称</th><th>主机</th><th>站点</th><th>账号</th><th>操作</th></tr></thead><tbody>' :
+      h += '<div class="stx-card mb-3"><div class="stx-card-head py-2 d-flex justify-content-between align-items-center"><b class="small">候选备机（' + ci.length + '）</b>' +
+        '<button class="stx-btn stx-btn--sm stx-btn--outline" onclick="showDrCandAdd(' + id + ')">新增候选</button></div><div class="stx-card-body py-2">';
+      h += ci.length ? '<table class="stx-table stx-table--compact mb-0"><thead><tr><th>优先级</th><th>名称</th><th>主机</th><th>站点</th><th>账号</th><th>操作</th></tr></thead><tbody>' :
         '<div class="text-muted small">暂无候选——新增后可在预检中看到多级接管备选</div>';
       ci.forEach(function (c) {
         const site = si.find((s) => s.id === c.site_id);
         h += '<tr><td>' + esc(String(c.priority)) + '</td><td>' + esc(c.name || "-") + '</td><td>' +
           esc(c.host) + ':' + esc(String(c.port)) + '</td><td>' + esc(site ? site.name : "-") + '</td><td>' +
           esc(c.username || "-") + (c.has_password ? ' <i class="bi bi-key" title="已配置密码"></i>' : '') +
-          '</td><td><button class="btn btn-sm btn-outline-info" onclick="probeDrCand(' + c.id + ')">探测</button> ' +
-          '<button class="btn btn-sm btn-outline-danger" onclick="delDrCand(' + c.id + ',' + id + ')">删除</button></td></tr>' +
+          '</td><td><button class="stx-btn stx-btn--sm stx-btn--outline" onclick="probeDrCand(' + c.id + ')">探测</button> ' +
+          '<button class="stx-btn stx-btn--sm stx-btn--danger-outline" onclick="delDrCand(' + c.id + ',' + id + ')">删除</button></td></tr>' +
           '<tr id="drCandProbe' + c.id + '"><td colspan="6" class="small text-muted p-1"></td></tr>';
       });
       h += ci.length ? '</tbody></table>' : '';
       h += '</div></div>';
-      h += '<div class="card"><div class="card-header py-2 small"><b>站点台账（' + si.length + '）</b></div><div class="card-body py-2">' +
-        (si.length ? '<table class="table table-sm mb-0"><thead><tr><th>名称</th><th>角色</th><th>类型</th><th>城市</th><th>主机</th></tr></thead><tbody>' +
+      h += '<div class="stx-card"><div class="stx-card-head py-2 small"><b>站点台账（' + si.length + '）</b></div><div class="stx-card-body py-2">' +
+        (si.length ? '<table class="stx-table stx-table--compact mb-0"><thead><tr><th>名称</th><th>角色</th><th>类型</th><th>城市</th><th>主机</th></tr></thead><tbody>' +
           si.map((s) => '<tr><td>' + esc(s.name) + '</td><td>' + esc(s.site_role) + '</td><td>' + esc(s.site_type) +
             '</td><td>' + esc(s.city || "-") + '</td><td>' + esc(s.host || "-") + '</td></tr>').join("") + '</tbody></table>' :
           '<div class="text-muted small">暂无站点。可在下方新增主/备站点。</div>') +
-        '<div class="row g-2 mt-2"><div class="col-md-3"><input class="form-control form-control-sm" id="drSiteName" placeholder="站点名称"></div>' +
-        '<div class="col-md-2"><select class="form-select form-select-sm" id="drSiteRole"><option value="primary">主</option><option value="standby" selected>备</option><option value="tertiary">三级</option></select></div>' +
-        '<div class="col-md-2"><input class="form-control form-control-sm" id="drSiteCity" placeholder="城市"></div>' +
-        '<div class="col-md-3"><input class="form-control form-control-sm" id="drSiteHost" placeholder="主机 IP"></div>' +
-        '<div class="col-md-2"><button class="btn btn-sm btn-outline-primary" onclick="addDrSite()">新增站点</button></div></div></div></div>';
+        '<div class="row g-2 mt-2"><div class="col-md-3"><input class="stx-input stx-input--sm" id="drSiteName" placeholder="站点名称"></div>' +
+        '<div class="col-md-2"><select class="stx-select stx-select--sm" id="drSiteRole"><option value="primary">主</option><option value="standby" selected>备</option><option value="tertiary">三级</option></select></div>' +
+        '<div class="col-md-2"><input class="stx-input stx-input--sm" id="drSiteCity" placeholder="城市"></div>' +
+        '<div class="col-md-3"><input class="stx-input stx-input--sm" id="drSiteHost" placeholder="主机 IP"></div>' +
+        '<div class="col-md-2"><button class="stx-btn stx-btn--sm stx-btn--outline" onclick="addDrSite()">新增站点</button></div></div></div></div>';
       body.innerHTML = h;
     } catch (e) {
-      body.innerHTML = '<div class="alert alert-danger">加载失败：' + esc(e.message || String(e)) + '</div>';
+      body.innerHTML = '<div class="stx-alert stx-alert--danger">加载失败：' + esc(e.message || String(e)) + '</div>';
     }
   };
 
@@ -11234,22 +12283,22 @@
     const sites = await api("GET", "/api/dr/sites");
     const si = (sites && sites.sites) || [];
     const opts = si.map((s) => '<option value="' + s.id + '">' + esc(s.name) + '</option>').join("");
-    const html = '<div class="modal fade" id="drCandAddModal" tabindex="-1"><div class="modal-dialog"><div class="modal-content">' +
-      '<div class="modal-header"><h6 class="modal-title">新增候选备机</h6><button type="button" class="btn-close" data-bs-dismiss="modal"></button></div>' +
-      '<div class="modal-body">' +
-      '<div class="mb-2"><label class="form-label small">名称</label><input class="form-control form-control-sm" id="dcaName" placeholder="如 上海备机"></div>' +
-      '<div class="mb-2"><label class="form-label small">站点</label><select class="form-select form-select-sm" id="dcaSite"><option value="">不关联</option>' + opts + '</select></div>' +
-      '<div class="row g-2 mb-2"><div class="col-8"><label class="form-label small">主机 IP</label><input class="form-control form-control-sm" id="dcaHost"></div>' +
-      '<div class="col-4"><label class="form-label small">端口</label><input class="form-control form-control-sm" id="dcaPort" type="number" value="3306"></div></div>' +
-      '<div class="row g-2 mb-2"><div class="col-6"><label class="form-label small">用户</label><input class="form-control form-control-sm" id="dcaUser" value="root"></div>' +
-      '<div class="col-6"><label class="form-label small">密码</label><input class="form-control form-control-sm" id="dcaPass" type="password"></div></div>' +
-      '<div class="mb-2"><label class="form-label small">优先级（小者优先）</label><input class="form-control form-control-sm" id="dcaPrio" type="number" value="100"></div>' +
-      '</div><div class="modal-footer"><button class="btn btn-secondary btn-sm" data-bs-dismiss="modal">取消</button>' +
-      '<button class="btn btn-primary btn-sm" onclick="saveDrCand(' + id + ')">保存</button></div></div></div></div>';
+    const html = '<dialog class="stx-modal" id="drCandAddModal">' +
+      '<div class="stx-modal-head"><h6 class="stx-modal-title">新增候选备机</h6><button type="button" class="stx-modal-x" data-close aria-label="关闭"><i class="bi bi-x-lg"></i></button></div>' +
+      '<div class="stx-modal-body">' +
+      '<div class="mb-2"><label class="stx-label small">名称</label><input class="stx-input stx-input--sm" id="dcaName" placeholder="如 上海备机"></div>' +
+      '<div class="mb-2"><label class="stx-label small">站点</label><select class="stx-select stx-select--sm" id="dcaSite"><option value="">不关联</option>' + opts + '</select></div>' +
+      '<div class="row g-2 mb-2"><div class="col-8"><label class="stx-label small">主机 IP</label><input class="stx-input stx-input--sm" id="dcaHost"></div>' +
+      '<div class="col-4"><label class="stx-label small">端口</label><input class="stx-input stx-input--sm" id="dcaPort" type="number" value="3306"></div></div>' +
+      '<div class="row g-2 mb-2"><div class="col-6"><label class="stx-label small">用户</label><input class="stx-input stx-input--sm" id="dcaUser" value="root"></div>' +
+      '<div class="col-6"><label class="stx-label small">密码</label><input class="stx-input stx-input--sm" id="dcaPass" type="password"></div></div>' +
+      '<div class="mb-2"><label class="stx-label small">优先级（小者优先）</label><input class="stx-input stx-input--sm" id="dcaPrio" type="number" value="100"></div>' +
+      '</div><footer class="stx-modal-foot"><button class="stx-btn stx-btn--outline stx-btn--sm" data-close>取消</button>' +
+      '<button class="stx-btn stx-btn--sm" onclick="saveDrCand(' + id + ')">保存</button></footer></dialog>';
     let m = document.getElementById("drCandAddModal");
     if (m) m.remove();
     document.body.insertAdjacentHTML("beforeend", html);
-    new bootstrap.Modal(document.getElementById("drCandAddModal")).show();
+    STX.modal(document.getElementById("drCandAddModal")).show();
   };
 
   window.saveDrCand = async function (id) {
@@ -11265,8 +12314,8 @@
     if (!payload.host) { toast("请填写主机 IP", "warning"); return; }
     try {
       await api("POST", "/api/dr/links/" + id + "/candidates", payload);
-      const bm = bootstrap.Modal.getInstance(document.getElementById("drCandAddModal"));
-      if (bm) bm.hide();
+      const bm = STX.modal(document.getElementById("drCandAddModal"));
+      if (bm) bm.close();
       toast("候选已新增", "success");
       await window.renderDrCandidates(id);
     } catch (e) { toast("新增失败：" + (e.message || ""), "error"); }
@@ -11296,7 +12345,7 @@
     DR_TOPO_LINK_ID = id;
     const link = (DR_LINKS || []).find((l) => l.id === id);
     if (!link) { toast("链路数据未加载，请刷新后重试", "warning"); return; }
-    if (!drTopoModalInst) drTopoModalInst = new bootstrap.Modal($("drTopoModal"));
+    if (!drTopoModalInst) drTopoModalInst = STX.modal($("drTopoModal"));
     $("drTopoName").textContent = "· " + (link.name || ("链路 " + id));
     drTopoModalInst.show();
     $("drTopoBody").innerHTML = '<div class="text-muted small py-4 text-center">' +
@@ -11305,7 +12354,7 @@
     // 实时探测定时器（默认关，勾选后 10s 刷新健康状态）
     clearInterval(drTopoTimer);
     drTopoTimer = setInterval(function () {
-      const open = $("drTopoModal").classList.contains("show");
+      const open = !!$("drTopoModal").open;
       if (!open) { clearInterval(drTopoTimer); return; }
       if ($("drTopoLive") && $("drTopoLive").checked) window.renderDrTopo();
     }, 10000);
@@ -11390,25 +12439,25 @@
     // 健康快照明细
     html += '<div class="card-section-title"><i class="bi bi-heart-pulse"></i> 健康快照</div>';
     if (snapErr && !snap) {
-      html += '<div class="alert alert-warning py-2 small mb-2">探测失败：' + esc(snapErr) +
+      html += '<div class="stx-alert stx-alert--warning py-2 small mb-2">探测失败：' + esc(snapErr) +
         "（请在「配置」中完善主备连接后重试）</div>";
     }
-    html += '<table class="table table-sm table-bordered mb-3"><tbody>' +
+    html += '<table class="stx-table stx-table--compact mb-3"><tbody>' +
       "<tr><th style='width:110px'>主库</th><td>" +
-      (p ? (pOk ? '<span class="badge badge-ok">可达</span>' : '<span class="badge badge-fail">不可达</span>') +
+      (p ? (pOk ? '<span class="stx-badge badge-ok">可达</span>' : '<span class="stx-badge badge-fail">不可达</span>') +
         ' <span class="small text-muted">' + esc(p.host) + ":" + esc(p.port) + "</span>" : "未配置") + "</td></tr>" +
       "<tr><th>备库复制</th><td>" +
       (s ? (sRep
-        ? '<span class="badge badge-ok">复制中</span> IO=' + esc(s.io) + " SQL=" + esc(s.sql) +
+        ? '<span class="stx-badge badge-ok">复制中</span> IO=' + esc(s.io) + " SQL=" + esc(s.sql) +
           (s.behind != null ? " · 延迟 " + esc(s.behind) + "s" : "")
-        : '<span class="badge badge-fail">未在复制</span>' + (s.error ? ' <span class="small text-muted">' + esc(String(s.error)).slice(0, 60) + "</span>" : ""))
+        : '<span class="stx-badge badge-fail">未在复制</span>' + (s.error ? ' <span class="small text-muted">' + esc(String(s.error)).slice(0, 60) + "</span>" : ""))
         : "未配置") + "</td></tr>" +
       "<tr><th>DNS 一致性</th><td>" +
-      (d ? (d.in_sync ? '<span class="badge badge-ok">一致</span> ' : '<span class="badge badge-fail">不一致</span> ') +
+      (d ? (d.in_sync ? '<span class="stx-badge badge-ok">一致</span> ' : '<span class="stx-badge badge-fail">不一致</span> ') +
         '<span class="small">' + esc(d.domain) + " → " + esc(d.resolved_ip || "?") + "</span>" : "未配置") + "</td></tr>" +
       "<tr><th>自动监控</th><td>" +
       (monState && monState.enabled
-        ? '<span class="badge badge-run">运行中</span> 连续失败 ' + esc(monState.consecutive_failures || 0) + " 次"
+        ? '<span class="stx-badge badge-run">运行中</span> 连续失败 ' + esc(monState.consecutive_failures || 0) + " 次"
         : '<span class="text-muted">未开启</span>（可在「策略」中开启自动切换）') + "</td></tr>" +
       "</tbody></table>";
     html += "</div></div>";
@@ -11424,7 +12473,7 @@
           '<div class="flex-grow-1">' +
           '<div><strong>' + esc(h.direction === "failover" ? "故障切换" : h.direction === "failback" ? "回切" : (h.direction || "-")) +
           '</strong> → ' + esc(h.to || "-") +
-          ' <span class="badge ' + (ok ? "badge-ok" : "badge-fail") + ' ms-2">RTO ' + (h.rto_sec != null ? h.rto_sec + "s" : "-") + "</span></div>" +
+          ' <span class="stx-badge ' + (ok ?"badge-ok" : "badge-fail") + ' ms-2">RTO ' + (h.rto_sec != null ? h.rto_sec + "s" : "-") + "</span></div>" +
           '<div class="small text-muted">' + esc((h.at || "").replace("T", " ")) + " · 步骤: " +
           (h.steps || []).map((st) => (st.ok ? "✓" : "✗") + st.name).join(" → ") + "</div>" +
           "</div></div>";
@@ -11439,13 +12488,13 @@
   async function initDrLink() {
     await window.dnsLoad();
     const el = document.getElementById("linkModal");
-    if (el) linkModalInst = new bootstrap.Modal(el);
+    if (el) linkModalInst = STX.modal(el);
     const draEl = document.getElementById("drAutoModal");
-    if (draEl) drAutoModalInst = new bootstrap.Modal(draEl);
+    if (draEl) drAutoModalInst = STX.modal(draEl);
     const dfcEl = document.getElementById("drFailCfgModal");
-    if (dfcEl) drFailCfgModalInst = new bootstrap.Modal(dfcEl);
+    if (dfcEl) drFailCfgModalInst = STX.modal(dfcEl);
     const drwEl = document.getElementById("drWizardModal");
-    if (drwEl) drWizardModalInst = new bootstrap.Modal(drwEl);
+    if (drwEl) drWizardModalInst = STX.modal(drwEl);
 
     // 手工模式勾选联动：勾上后无源也可进入第二步
     $("l_manual_mode").addEventListener("change", function () {
@@ -11545,7 +12594,7 @@
       try {
         if (id) { await api("PUT", "/api/disaster-links/" + id, payload); toast("链路已更新", "success"); }
         else { await api("POST", "/api/disaster-links", payload); toast("链路已创建", "success"); }
-        if (linkModalInst) linkModalInst.hide();
+        if (linkModalInst) linkModalInst.close();
         await loadLinks();
       } catch (e) { errEl.textContent = e.message; errEl.classList.remove("d-none"); }
       finally { btn.disabled = false; btn.innerHTML = old; }
@@ -11639,7 +12688,7 @@
 
   function levelBadgeEl(level) {
     const lvl = level || "low";
-    return '<span class="badge level-badge level-' + lvl + '">' + lvl + '</span>';
+    return '<span class="stx-badge level-badge level-' + lvl + '">' + lvl + '</span>';
   }
 
   // ---------- T05 任务级明细 ----------
@@ -11664,7 +12713,7 @@
   function taskScoreBadge(score) {
     const s = Number(score || 0);
     const lvl = s >= 85 ? "critical" : s >= 65 ? "high" : s >= 40 ? "medium" : "low";
-    return '<span class="badge level-badge level-' + lvl + '">' + Math.round(s) + '</span>';
+    return '<span class="stx-badge level-badge level-' + lvl + '">' + Math.round(s) + '</span>';
   }
 
   /** 渲染任务级明细子表（backup_fail 与 verify_fail 同构，共用此渲染器）。 */
@@ -11677,7 +12726,7 @@
         : (t.detail ? String(t.detail) : "");   // 巡检指标的任务明细用 detail 字段
       return '<tr>' +
         '<td><strong>' + esc(t.task_name || ("任务 " + numOrDash(t.task_id))) + '</strong></td>' +
-        '<td><span class="badge bg-secondary">' + esc(t.db_type_display || (window.__dbTypeNames || {})[t.db_type] || t.db_type || "-") + '</span></td>' +
+        '<td><span class="stx-badge stx-badge--neutral">' + esc(t.db_type_display || (window.__dbTypeNames || {})[t.db_type] || t.db_type || "-") + '</span></td>' +
         '<td>' + numOrDash(t.fail_7d) + '</td>' +
         '<td>' + numOrDash(t.fail_30d) + '</td>' +
         '<td>' + (t.last_fail_at ? fmtTime(t.last_fail_at) : "-") + '</td>' +
@@ -11706,7 +12755,7 @@
         '<div class="pred-detail-title"><i class="bi bi-diagram-2 me-1"></i>任务级明细（Top ' +
           details.length + '）</div>' +
         '<div class="table-responsive">' +
-          '<table class="table table-sm pred-subtable">' +
+          '<table class="stx-table stx-table--compact pred-subtable">' +
             '<thead><tr><th>任务</th><th>类型</th><th>近7天失败</th><th>近30天失败</th>' +
             '<th>最近失败</th><th>原因摘要</th><th>风险分</th><th>建议动作</th></tr></thead>' +
             '<tbody>' + taskDetailRowsHtml(details) + '</tbody>' +
@@ -11744,7 +12793,7 @@
     const icon = failed > 0 ? "bi-x-octagon" : "bi-check2-circle";
     return '<span class="verify-layer"><i class="bi ' + icon + '"></i>' +
       esc(label) + ' 抽检 <strong>' + checked + '</strong> 条 · ' +
-      '<span class="badge ' + cls + '">' + (failed > 0 ? ("失败 " + failed) : "全部通过") + '</span></span>';
+      '<span class="stx-badge ' + cls + '">' + (failed > 0 ? ("失败 " + failed) : "全部通过") + '</span></span>';
   }
 
   /** 渲染「备份数据验证」卡片区。pred 为最近一条 verify_fail 预测，null 时显示空态。 */
@@ -11809,14 +12858,14 @@
       const info = latest[m];
       const bl = $("bl_" + m), pb = $("pb_" + m), sc = $("sc_" + m);
       if (!info) {
-        if (bl) bl.outerHTML = '<span class="badge level-badge level-low" id="bl_' + m + '">low</span>';
+        if (bl) bl.outerHTML = '<span class="stx-badge level-badge level-low" id="bl_' + m + '">low</span>';
         if (pb) { pb.style.width = "0%"; pb.className = "progress-bar pb-low"; }
         if (sc) sc.textContent = "风险评分 —";
         return;
       }
       const level = info.risk_level || "low";
       const score = Math.round(Number(info.risk_score || 0));
-      if (bl) bl.outerHTML = '<span class="badge level-badge level-' + level + '" id="bl_' + m + '">' + level + '</span>';
+      if (bl) bl.outerHTML = '<span class="stx-badge level-badge level-' + level + '" id="bl_' + m + '">' + level + '</span>';
       if (pb) { pb.style.width = score + "%"; pb.className = "progress-bar pb-" + level; }
       if (sc) sc.textContent = "风险评分 " + score + " / 100";
     });
@@ -11835,7 +12884,7 @@
           : '-';
         const modelSource = p.model_source || (p.details && p.details.model_source) || "规则引擎";
         const modelBadgeClass = modelSource === "规则引擎" ? "bg-secondary"
-          : modelSource.includes("降级") ? "bg-warning text-dark"
+          : modelSource.includes("降级") ? "stx-badge--warning"
           : modelSource.includes("本地") ? "bg-info"
           : "bg-primary";
 
@@ -11858,7 +12907,7 @@
         const mainRow = '<tr>' +
           toggleCell +
           '<td>' + fmtTime(p.predicted_at) + '</td>' +
-          '<td><span class="badge bg-info">' + esc(METRIC_META[p.metric] || p.metric) + '</span></td>' +
+          '<td><span class="stx-badge stx-badge--info">' + esc(METRIC_META[p.metric] || p.metric) + '</span></td>' +
           taskCell +
           '<td class="small">' + esc(pc || '-') + '</td>' +
           '<td>' + levelBadgeEl(p.risk_level) + '</td>' +
@@ -11869,7 +12918,7 @@
                 '<a href="#" class="text-primary" onclick="showBasis(' + idx + '); return false;">查看全部</a>'
               : '<span class="text-muted">' + basisPreview + '</span>') +
           '</td>' +
-          '<td><span class="badge ' + modelBadgeClass + '">' + esc(modelSource) + '</span></td>' +
+          '<td><span class="stx-badge ' + modelBadgeClass + '">' + esc(modelSource) + '</span></td>' +
         '</tr>';
         return hasDetail ? (mainRow + predDetailRowHtml(p, idx, COLSPAN)) : mainRow;
       }).join("");
@@ -11910,7 +12959,7 @@
       (basis.length > 0
         ? '<ul class="mb-0">' + basis.map(function (b) { return '<li>' + esc(b) + '</li>'; }).join("") + '</ul>'
         : '<p class="text-muted">无依据记录</p>');
-    var modal = new bootstrap.Modal(document.getElementById("basisModal"));
+    var modal = STX.modal(document.getElementById("basisModal"));
     modal.show();
   };
 
@@ -11973,30 +13022,30 @@
           '把模型权重、向量索引、关系元数据等资产编入同一恢复单元——点击「新建保护计划」</div>';
         return;
       }
-      box.innerHTML = '<table class="table table-sm align-middle mb-0"><thead><tr>' +
+      box.innerHTML = '<table class="stx-table stx-table--compact align-middle mb-0"><thead><tr>' +
         '<th>#</th><th>计划</th><th>成员（层）</th><th>偏差阈值</th><th>上次组恢复点</th><th class="text-end">操作</th>' +
         '</tr></thead><tbody>' + plans.map((p, i) => {
           const lr = p.last_result;
           const lastCell = lr
             ? `<div>${esc(lr.run_at || "")}</div>` +
-              `<span class="badge ${lr.ok && lr.drift_ok ? "badge-ok" : "badge-fail"}">${esc(lr.consistency || "")}</span>` +
+              `<span class="stx-badge ${lr.ok && lr.drift_ok ?"badge-ok" : "badge-fail"}">${esc(lr.consistency || "")}</span>` +
               `<div class="small text-muted">epoch ${esc(lr.epoch || "-")} · 偏差 ${lr.drift_sec}s/${lr.max_drift_sec}s</div>`
             : '<span class="text-muted">未运行</span>';
           const members = (p.members || []).map((m) =>
-            `<span class="badge bg-light text-dark border me-1" title="${esc(m.layer_cn || m.layer)}">${esc(m.task_name)}<span class="text-muted small"> · ${esc(m.layer_cn || m.layer)}</span></span>`).join(" ");
+            `<span class="stx-badge stx-badge--outline me-1" title="${esc(m.layer_cn || m.layer)}">${esc(m.task_name)}<span class="text-muted small"> · ${esc(m.layer_cn || m.layer)}</span></span>`).join(" ");
           return `<tr>
             <td>${i + 1}</td>
-            <td><strong>${esc(p.name)}</strong>${p.enabled ? "" : ' <span class="badge bg-secondary">停用</span>'}
-              ${p.running ? ' <span class="badge bg-info text-dark">运行中</span>' : ""}
+            <td><strong>${esc(p.name)}</strong>${p.enabled ? "" : ' <span class="stx-badge stx-badge--neutral">停用</span>'}
+              ${p.running ? ' <span class="stx-badge stx-badge--info">运行中</span>' : ""}
               ${p.cron ? `<div class="small text-muted">cron ${esc(p.cron)}</div>` : ""}</td>
             <td class="small">${members || "-"}</td>
             <td class="small">${p.max_drift_sec}s</td>
             <td class="small">${lastCell}</td>
             <td class="text-end text-nowrap">
-              <button class="btn btn-sm btn-outline-primary" onclick="runAiPlan(${p.id})"${p.running ? " disabled" : ""}>${p.running ? "运行中…" : "运行"}</button>
-              ${lr ? `<button class="btn btn-sm btn-outline-info" onclick='showAiReport(${JSON.stringify(lr).replace(/'/g, "&#39;")})'>报告</button>` : ""}
-              <button class="btn btn-sm btn-outline-secondary" onclick="openAiPlanModal(${p.id})">编辑</button>
-              <button class="btn btn-sm btn-outline-danger" onclick="delAiPlan(${p.id})">删除</button>
+              <button class="stx-btn stx-btn--sm stx-btn--outline" onclick="runAiPlan(${p.id})"${p.running ? " disabled" : ""}>${p.running ? "运行中…" : "运行"}</button>
+              ${lr ? `<button class="stx-btn stx-btn--sm stx-btn--outline" onclick='showAiReport(${JSON.stringify(lr).replace(/'/g, "&#39;")})'>报告</button>` : ""}
+              <button class="stx-btn stx-btn--sm stx-btn--outline" onclick="openAiPlanModal(${p.id})">编辑</button>
+              <button class="stx-btn stx-btn--sm stx-btn--danger-outline" onclick="delAiPlan(${p.id})">删除</button>
             </td></tr>`;
         }).join("") + "</tbody></table>";
     } catch (e) { toast(e.message, "danger"); }
@@ -12041,13 +13090,13 @@
     const tasks = AI_TASKS || [];
     const tr = document.createElement("tr");
     tr.innerHTML =
-      '<td><select class="form-select form-select-sm ai-m-task">' +
+      '<td><select class="stx-select stx-select--sm ai-m-task">' +
       '<option value="">' + (tasks.length ? "请选择备份任务…" : "暂无备份任务，请先新建") + "</option>" +
       aiTaskOptions() + "</select></td>" +
-      '<td><select class="form-select form-select-sm ai-m-layer">' +
+      '<td><select class="stx-select stx-select--sm ai-m-layer">' +
       AI_LAYERS.map(([k, v]) => `<option value="${k}" ${layer === k ? "selected" : ""}>${v}</option>`).join("") +
       '</select></td>' +
-      '<td><button class="btn btn-sm btn-outline-danger" onclick="this.closest(\'tr\').remove()">删</button></td>';
+      '<td><button class="stx-btn stx-btn--sm stx-btn--danger-outline" onclick="this.closest(\'tr\').remove()">删</button></td>';
     tb.appendChild(tr);
     const sel = tr.querySelector(".ai-m-task");
     if (taskId) sel.value = String(taskId);
@@ -12119,7 +13168,7 @@
     // 平台还没有任何备份任务时，明确给出"先建资产任务"的入口
     const tip = $("aiNoTaskTip");
     if (tip) tip.classList.toggle("d-none", (AI_TASKS || []).length > 0);
-    bootstrap.Modal.getOrCreateInstance($("aiPlanModal")).show();
+    STX.modal($("aiPlanModal")).show();
   };
 
   window.saveAiPlan = async function () {
@@ -12157,7 +13206,7 @@
         await api("POST", "/api/ai-plans", payload);
       }
       toast(dup ? "保护计划已保存（已忽略重复成员）" : "保护计划已保存", "success");
-      bootstrap.Modal.getOrCreateInstance($("aiPlanModal")).hide();
+      STX.modal($("aiPlanModal")).close();
       AI_EDITING_ID = null;
       await loadAiPlans();
     } catch (e) { msg.textContent = e.message; }
@@ -12193,22 +13242,22 @@
   window.showAiReport = function (r) {
     if (!r) return;
     const okBadge = r.ok && r.drift_ok
-      ? '<span class="badge badge-ok">跨层一致</span>'
-      : '<span class="badge badge-fail">' + esc(r.consistency || "存在偏差") + '</span>';
+      ? '<span class="stx-badge badge-ok">跨层一致</span>'
+      : '<span class="stx-badge badge-fail">' + esc(r.consistency || "存在偏差") + '</span>';
     const rows = (r.members || []).map((m) =>
       `<tr><td>${esc(m.task_name)}</td><td>${esc(m.layer_cn || m.layer || "")}</td>` +
-      `<td>${m.status === "success" ? '<span class="badge badge-ok">成功</span>' : '<span class="badge badge-fail">' + esc(m.status) + '</span>'}</td>` +
+      `<td>${m.status === "success" ? '<span class="stx-badge badge-ok">成功</span>' : '<span class="stx-badge badge-fail">' + esc(m.status) + '</span>'}</td>` +
       `<td class="small">${esc(m.at || "-")}（记录 ${m.record_id || "-"}）</td>` +
       `<td class="small text-muted">${esc((m.message || "").slice(0, 80))}</td></tr>`).join("");
     $("aiReportBody").innerHTML =
       `<div class="mb-2">${okBadge} ` +
       `<span class="text-muted small">运行于 ${esc(r.run_at || "")} · 耗时 ${r.duration_sec}s</span></div>` +
-      `<div class="alert ${r.drift_ok ? "alert-success" : "alert-warning"} py-2 small">` +
+      `<div class="stx-alert ${r.drift_ok ? "stx-alert--success" : "stx-alert--warning"} py-2 small">` +
       `组恢复点 epoch：<b>${esc(r.epoch || "无成功成员")}</b> · 层间偏差 <b>${r.drift_sec}s</b> / 阈值 ${r.max_drift_sec}s` +
       (r.ok && r.drift_ok ? "" : "——偏差超过阈值时，各层单独可恢复但合在一起可能状态不一致，请检查未对齐的成员或收紧备份窗口") +
       `</div>` +
-      `<table class="table table-sm"><thead><tr><th>任务</th><th>层</th><th>状态</th><th>恢复点</th><th>说明</th></tr></thead><tbody>${rows}</tbody></table>`;
-    bootstrap.Modal.getOrCreateInstance($("aiReportModal")).show();
+      `<table class="stx-table stx-table--compact"><thead><tr><th>任务</th><th>层</th><th>状态</th><th>恢复点</th><th>说明</th></tr></thead><tbody>${rows}</tbody></table>`;
+    STX.modal($("aiReportModal")).show();
   };
 
   window.delAiPlan = async function (id) {
@@ -12230,12 +13279,21 @@
           '锁定 embedding 模型版本/维度/分块规则，固化检索质量基线后再恢复</div>';
         return;
       }
-      box.innerHTML = '<table class="table table-sm align-middle mb-0"><thead><tr>' +
-        '<th>#</th><th>知识库</th><th>向量任务 / 文档任务</th><th>Embedding 配置</th>' +
+      box.innerHTML = '<table class="stx-table stx-table--compact align-middle mb-0"><thead><tr>' +
+        '<th>#</th><th>知识库</th><th>向量任务 / 文档任务</th><th>向量库 / 异机目标</th>' +
+        '<th>Embedding 配置</th>' +
         '<th>配置指纹</th><th>基线 / 复核</th><th class="text-end">操作</th></tr></thead><tbody>' +
         kbs.map((k, i) => {
-          const vTask = k.vector_task_id || "-";
+          const vt = k.vector_task || {};
+          const vTask = (vt.name || "").trim() || (k.vector_task_id || "-");
           const dTask = k.doc_task_id || "-";
+          const eng = k.engine || {};
+          const engCell = `<span class="stx-badge badge-run">${esc(eng.label || eng.db_type || "未知库型")}</span>` +
+            `<div class="small text-muted">${eng.meta ? "可直读索引元数据" : "快照级 / 库内核对"}</div>` +
+            (k.target_host
+              ? `<div class="small">异机 <b>${esc(k.target_host)}${k.target_port ? ":" + esc(k.target_port) : ""}</b></div>` +
+                (k.target_path ? `<div class="small text-muted">${esc(k.target_path)}</div>` : "")
+              : `<div class="small text-muted">恢复到源主机</div>`);
           const cfg = k.config || {};
           const cfgText = [cfg.embed_model, cfg.embed_version,
             cfg.embed_dim ? cfg.embed_dim + "维" : "",
@@ -12245,41 +13303,111 @@
           const base = k.baseline;
           const baseCell = base
             ? `<div class="small">基线 ${esc((base.built_at || "").slice(0, 16))}</div>` +
-              `<span class="badge badge-ok">fp ${esc((base.fingerprint || "").slice(0, 10))}</span>`
-            : '<span class="badge badge-run">未固化基线</span>';
+              `<span class="stx-badge badge-ok">fp ${esc((base.fingerprint || "").slice(0, 10))}</span>`
+            : '<span class="stx-badge badge-run">未固化基线</span>';
           return `<tr><td>${i + 1}</td><td><b>${esc(k.name)}</b>` +
             (k.strict_version ? '<div class="small text-muted">严格版本校验</div>' : "") + '</td>' +
             `<td class="small">向量任务 ${esc(vTask)}<br>文档任务 ${esc(dTask)}</td>` +
+            `<td class="small">${engCell}</td>` +
             `<td class="small">${cfgText || '<span class="text-muted">未配置</span>'}</td>` +
             `<td class="small"><code>${esc((k.fingerprint || "").slice(0, 14))}</code></td>` +
             `<td>${baseCell}</td>` +
             `<td class="text-end"><div class="btn-row">` +
-            `<button class="btn btn-sm btn-outline-primary" onclick="ragProbe(${k.id})" title="探测当前 collection 元数据">探测</button>` +
-            `<button class="btn btn-sm btn-outline-success" onclick="ragBaseline(${k.id})">固化基线</button>` +
-            `<button class="btn btn-sm btn-outline-warning" onclick="ragPrecheck(${k.id})" title="恢复前配置漂移校验">恢复校验</button>` +
-            `<button class="btn btn-sm btn-outline-secondary" onclick="ragVerify(${k.id})">质量复核</button>` +
-            `<button class="btn btn-sm btn-outline-secondary" onclick="openRagKbModal(${k.id})">编辑</button>` +
-            `<button class="btn btn-sm btn-outline-danger" onclick="delRagKb(${k.id})">删除</button>` +
+            `<button class="stx-btn stx-btn--sm stx-btn--outline" onclick="ragProbe(${k.id})" title="探测当前 collection 元数据">探测</button>` +
+            `<button class="stx-btn stx-btn--sm stx-btn--outline" onclick="ragTargetProbe(${k.id})" title="探测异机目标（纳管 SSH 通道优先）">目标探测</button>` +
+            `<button class="stx-btn stx-btn--sm stx-btn--outline" onclick="ragBaseline(${k.id})">固化基线</button>` +
+            `<button class="stx-btn stx-btn--sm stx-btn--outline" onclick="ragPrecheck(${k.id})" title="恢复前配置漂移校验">恢复校验</button>` +
+            `<button class="stx-btn stx-btn--sm stx-btn--outline" onclick="ragVerify(${k.id})">质量复核</button>` +
+            `<button class="stx-btn stx-btn--sm stx-btn--outline" onclick="openRagKbModal(${k.id})">编辑</button>` +
+            `<button class="stx-btn stx-btn--sm stx-btn--danger-outline" onclick="delRagKb(${k.id})">删除</button>` +
             `</div></td></tr>`;
         }).join("") + '</tbody></table>';
     } catch (e) { toast(e.message, "danger"); }
   };
 
+  const RAG_ENGINES = { list: [], byType: {} };
+  let RAG_TASKS = [];
+
+  window.ragLoadEngines = async function () {
+    if (RAG_ENGINES.list.length) return RAG_ENGINES;
+    try {
+      const d = await api("GET", "/api/rag-kb/engines");
+      RAG_ENGINES.list = d.engines || [];
+    } catch (e) {
+      // 接口不可用时不阻塞页面：退化为内置清单（与后端注册表同源）
+      RAG_ENGINES.list = [
+        { db_type: "qdrant", label: "Qdrant", meta: true, default_port: 6333, doc: "REST 读取 collection 元数据" },
+        { db_type: "milvus", label: "Milvus", meta: true, default_port: 19530, doc: "REST v2 collections/list" },
+        { db_type: "weaviate", label: "Weaviate", meta: true, default_port: 8080, doc: "REST /v1/schema" },
+        { db_type: "elasticsearch", label: "Elasticsearch", meta: true, default_port: 9200, doc: "索引清单" },
+        { db_type: "chroma", label: "Chroma", meta: false, default_port: 8000, path_based: true, doc: "目录级快照" },
+        { db_type: "pgvector", label: "PostgreSQL + pgvector", meta: false, default_port: 5432, doc: "库内扩展，需 SQL 核对" },
+      ];
+    }
+    RAG_ENGINES.byType = {};
+    RAG_ENGINES.list.forEach(e => { RAG_ENGINES.byType[e.db_type] = e; });
+    return RAG_ENGINES;
+  };
+
+  window.ragOnVectorTaskChange = function () {
+    const hint = $("rag_engine_hint");
+    const sel = $("rag_vector_task");
+    if (!hint || !sel) return;
+    const t = RAG_TASKS.find(x => String(x.id) === String(sel.value));
+    if (!t) {
+      hint.textContent = "选择任务后显示库型能力（能否读取索引元数据）";
+      return;
+    }
+    const e = RAG_ENGINES.byType[t.db_type];
+    if (!e) {
+      hint.textContent = `库型「${t.db_type}」未纳入向量库清单：仅记录配置，不做元数据探测`;
+      return;
+    }
+    hint.textContent = `${e.label}：${e.meta ? "可直读索引元数据" : "无元数据 API（按快照 / 库内核对）"} · ${e.doc || ""}`;
+    const p = $("rag_target_port");
+    if (p && !p.value) p.placeholder = String(e.default_port || "");
+  };
+
+  window.ragPickTargetHost = function () {
+    const sel = $("rag_target_host_sel");
+    const inp = $("rag_target_host");
+    if (sel && inp && sel.value) inp.value = sel.value;
+  };
+
   window.openRagKbModal = async function (id) {
     const msg = $("rag_kb_msg"); if (msg) msg.textContent = "";
-    let tasks = [];
+    await ragLoadEngines();
+    let tasks = [], hosts = [];
     try {
       const d = await api("GET", "/api/tasks?limit=500");
       tasks = (Array.isArray(d) ? d : (d.items || d.data || []));
     } catch (e) { /* 任务列表失败仍允许手工输入 ID */ }
+    RAG_TASKS = tasks;
+    try { hosts = (await api("GET", "/api/hosts")) || []; } catch (e) { hosts = []; }
     const fill = (elId, filter, selected) => {
       const el = $(elId); if (!el) return;
       const opts = tasks.filter(filter).map(t =>
         `<option value="${t.id}" ${String(t.id) === String(selected) ? "selected" : ""}>${t.id} · ${esc(t.name || "")} [${esc(t.db_type || "")}]</option>`).join("");
       el.innerHTML = '<option value="">— 无 —</option>' + opts;
     };
-    fill("rag_vector_task", t => ["qdrant", "chroma"].includes(t.db_type), 0);
+    const supported = RAG_ENGINES.list.map(e => e.db_type);
+    fill("rag_vector_task", t => supported.indexOf(t.db_type) >= 0, 0);
     fill("rag_doc_task", t => ["file", "object_storage"].includes(t.db_type), 0);
+    if (!tasks.some(t => supported.indexOf(t.db_type) >= 0)) {
+      const h0 = $("rag_engine_hint");
+      if (h0) h0.textContent = "暂无向量库备份任务：请先在「备份任务」新建一条 " +
+        RAG_ENGINES.list.map(e => e.label).join(" / ") + " 任务";
+    }
+    const hsel = $("rag_target_host_sel");
+    if (hsel) {
+      hsel.innerHTML = '<option value="">— 留空：恢复到源主机 —</option>' +
+        hosts.map(h => {
+          const val = h.host_key || h.hostname || "";
+          return `<option value="${esc(val)}">${esc(h.name || "")} · ${esc(h.hostname || "")}` +
+            `${h.os_type ? " [" + esc(h.os_type) + "]" : ""}</option>`;
+        }).join("");
+      hsel.value = "";
+    }
     if (id) {
       const k = await api("GET", `/api/rag-kb/${id}`);
       $("rag_name").value = k.name || "";
@@ -12294,15 +13422,25 @@
       $("rag_chunk_strategy").value = k.chunk_strategy || "";
       $("rag_top_k").value = k.top_k || "";
       $("rag_strict").checked = !!k.strict_version;
+      if ($("rag_target_host")) $("rag_target_host").value = k.target_host || "";
+      if ($("rag_target_port")) $("rag_target_port").value = k.target_port || "";
+      if ($("rag_target_path")) $("rag_target_path").value = k.target_path || "";
+      // 目标主机若是已纳管主机，回填为下拉选中，避免用户重复手工填
+      if (hsel && k.target_host) {
+        const hit = hosts.find(h => [h.host_key, h.hostname].indexOf(k.target_host) >= 0);
+        if (hit) { hsel.value = hit.host_key || hit.hostname || ""; $("rag_target_host").value = ""; }
+      }
     } else {
       ["rag_name", "rag_embed_model", "rag_embed_version", "rag_embed_dim",
        "rag_distance", "rag_chunk_size", "rag_chunk_overlap",
-       "rag_chunk_strategy", "rag_top_k"].forEach(x => { const el = $(x); if (el) el.value = ""; });
+       "rag_chunk_strategy", "rag_top_k", "rag_target_host",
+       "rag_target_port", "rag_target_path"].forEach(x => { const el = $(x); if (el) el.value = ""; });
       $("rag_strict").checked = true;
     }
-    $("ragKbTitle").textContent = id ? "编辑 RAG 知识库" : "新建 RAG 知识库";
+    ragOnVectorTaskChange();
+    $("ragKbTitle").textContent = id ? "编辑知识库" : "新建知识库";
     $("ragKbModal").dataset.kbId = id || "";
-    bootstrap.Modal.getOrCreateInstance($("ragKbModal")).show();
+    STX.modal($("ragKbModal")).show();
   };
 
   window.saveRagKb = async function () {
@@ -12320,11 +13458,23 @@
       chunk_strategy: $("rag_chunk_strategy").value.trim(),
       top_k: $("rag_top_k").value,
       strict_version: $("rag_strict").checked,
+      // 异机恢复目标（留空 = 恢复到源主机）：纳管主机下拉优先，其次自定义地址
+      target_host: (($("rag_target_host_sel") && $("rag_target_host_sel").value) ||
+                    ($("rag_target_host") ? $("rag_target_host").value.trim() : "")),
+      target_port: $("rag_target_port") ? $("rag_target_port").value : "",
+      target_path: $("rag_target_path") ? $("rag_target_path").value.trim() : "",
     };
+    const _vt = RAG_TASKS.find(x => String(x.id) === String($("rag_vector_task").value));
+    const _eng = _vt ? RAG_ENGINES.byType[_vt.db_type] : null;
+    if (_eng && _eng.path_based && payload.target_host && !payload.target_path) {
+      const m0 = $("rag_kb_msg");
+      if (m0) m0.textContent = "目录型向量库（" + _eng.label + "）的异机恢复需要填写目标目录";
+      return;
+    }
     try {
       if (id) await api("PUT", `/api/rag-kb/${id}`, payload);
       else await api("POST", "/api/rag-kb", payload);
-      bootstrap.Modal.getInstance($("ragKbModal")).hide();
+      STX.modal($("ragKbModal")).close();
       toast("已保存"); await loadRagKbs();
     } catch (e) { const m = $("rag_kb_msg"); if (m) m.textContent = e.message; }
   };
@@ -12337,7 +13487,23 @@
 
   window.ragProbe = async function (id) {
     try { const d = await api("POST", `/api/rag-kb/${id}/probe`);
-      toast(`探测到 ${(d.collections || []).length} 个 collection${d.note ? " · " + d.note.slice(0, 60) : ""}`);
+      const label = (d.engine && d.engine.label) || d.db_type || "";
+      toast(`${label} 探测到 ${(d.collections || []).length} 个条目${d.note ? " · " + d.note.slice(0, 80) : ""}`);
+    } catch (e) { toast(e.message, "danger"); }
+  };
+
+  window.ragTargetProbe = async function (id) {
+    try {
+      const d = await api("POST", `/api/rag-kb/${id}/target-probe`);
+      const via = d.channel === "ssh" ? "SSH 本机通道" : (d.channel === "direct" ? "平台直连" : "未建通道");
+      if (d.reachable === true) {
+        toast(`目标可达（${via}）：${(d.note || "").slice(0, 120)}`, "success");
+      } else if (d.reachable === false) {
+        toast(`目标不可达（${via}）：${(d.note || "").slice(0, 140)}`, "danger");
+      } else {
+        toast(d.note || "未配置异机目标（按恢复到源主机处理）", "primary");
+      }
+      if (d.hint) setTimeout(() => toast(d.hint, "secondary"), 300);
     } catch (e) { toast(e.message, "danger"); }
   };
 
@@ -12383,15 +13549,15 @@
         box.id = "pwdGate";
         box.style.cssText = "position:fixed;inset:0;z-index:1080;background:rgba(15,23,42,.55);display:flex;align-items:center;justify-content:center;padding:16px";
         box.innerHTML =
-          '<div class="card shadow" style="max-width:440px;width:100%"><div class="card-body">' +
+          '<div class="stx-card shadow" style="max-width:440px;width:100%"><div class="stx-card-body">' +
           `<h5 class="mb-2"><i class="bi bi-shield-lock"></i> ${required ? "首次登录请先修改默认口令" : "安全提示：仍在使用出厂默认口令"}</h5>` +
           `<p class="small text-muted mb-3">${required ? "当前账号使用出厂口令，修改完成后即可正常使用平台（此时其它操作会被暂时拦截）。" : "内置超管仍在使用 admin/admin123，建议立即修改；此提示不会影响当前操作。"}</p>` +
-          '<div class="mb-2"><label class="form-label small">原密码</label><input type="password" class="form-control form-control-sm" id="pgOld" autocomplete="current-password"></div>' +
-          '<div class="mb-3"><label class="form-label small">新密码（至少 6 位）</label><input type="password" class="form-control form-control-sm" id="pgNew" autocomplete="new-password"></div>' +
+          '<div class="mb-2"><label class="stx-label small">原密码</label><input type="password" class="stx-input stx-input--sm" id="pgOld" autocomplete="current-password"></div>' +
+          '<div class="mb-3"><label class="stx-label small">新密码（至少 6 位）</label><input type="password" class="stx-input stx-input--sm" id="pgNew" autocomplete="new-password"></div>' +
           '<div id="pgErr" class="small text-danger mb-2"></div>' +
           '<div class="d-flex gap-2 justify-content-end">' +
-          (required ? "" : '<button type="button" class="btn btn-outline-secondary btn-sm" id="pgSkip">稍后再说</button>') +
-          '<button type="button" class="btn btn-primary btn-sm" id="pgSave">修改密码</button>' +
+          (required ? "" : '<button type="button" class="stx-btn stx-btn--outline stx-btn--sm" id="pgSkip">稍后再说</button>') +
+          '<button type="button" class="stx-btn stx-btn--sm" id="pgSave">修改密码</button>' +
           '</div></div></div>';
         document.body.appendChild(box);
         const close = () => box.remove();
@@ -12475,7 +13641,7 @@
       if (!enabled && !manual) return;
       if (document.hidden) return;
       // 弹窗打开时不刷新：避免覆盖用户正在填写的表单/丢失勾选
-      if (document.querySelector(".modal.show")) return;
+      if (document.querySelector("dialog.stx-modal[open]")) return;
       try {
         const r = refresh();
         if (r && typeof r.catch === "function") r.catch(() => {});

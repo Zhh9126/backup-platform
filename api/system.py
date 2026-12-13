@@ -736,16 +736,39 @@ def _insights(tasks, records, total_size):
                 att.append({"kind": "rpo", "severity": "high", "task_id": it["task_id"],
                             "title": it["name"], "host_ip": _ip, "biz_system": _biz,
                             "detail": f"已 {hrs}h 未成功备份，超出 RPO 目标 {it['target_min']} 分钟"})
-        for r in records[:200]:
-            if r.get("status") == "failed" and len(att) < 12:
-                tname = next((t.get("name") for t in tasks if t.get("id") == r.get("task_id")),
-                             f"task_{r.get('task_id')}")
-                _ip, _biz = _tmeta(r.get("task_id"))
-                att.append({"kind": "failed", "severity": "medium", "task_id": r.get("task_id"),
-                            "title": tname, "host_ip": _ip, "biz_system": _biz,
-                            "detail": f"备份失败于 {str(r.get('started_at') or '')[:16]}"})
-                if len([a for a in att if a["kind"] == "failed"]) >= 4:
-                    break
+        # 「备份失败」只保留**该任务最近一次执行仍失败**的：下次跑成功即视为已恢复，
+        # 不应继续挂在关注列表/大屏上（用户口径 2026-12-01）。
+        # 注意入参 records 只是最近 500 条的样本，同一任务可能有多条历史失败记录，
+        # 直接遍历会把「早已恢复」的任务一直报警。
+        latest_rec = {}
+        for r in records:
+            tid = r.get("task_id")
+            if tid is None:
+                continue
+            cur = latest_rec.get(tid)
+            if cur is None:
+                latest_rec[tid] = r
+                continue
+            try:
+                a = _parse_dt(r.get("started_at"))
+                b = _parse_dt(cur.get("started_at"))
+                if a and b and a > b:
+                    latest_rec[tid] = r
+            except Exception:
+                pass
+        failed_n = 0
+        for tid, r in latest_rec.items():
+            if r.get("status") != "failed":
+                continue
+            if len(att) >= 12 or failed_n >= 4:
+                break
+            tname = next((t.get("name") for t in tasks if t.get("id") == tid),
+                         f"task_{tid}")
+            _ip, _biz = _tmeta(tid)
+            att.append({"kind": "failed", "severity": "medium", "task_id": tid,
+                        "title": tname, "host_ip": _ip, "biz_system": _biz,
+                        "detail": f"最近一次备份失败于 {str(r.get('started_at') or '')[:16]}"})
+            failed_n += 1
         no_sched = [t for t in tasks if t.get("enabled")
                     and t.get("schedule_type") in (None, "none", "")]
         if no_sched:

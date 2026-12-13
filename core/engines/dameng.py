@@ -1651,8 +1651,27 @@ class DamengEngine(BackupEngine):
         try:
             client = remote_dump._connect(ssh_host)
             from core.engines.file import _ssh_exec_pipe as _sep
+            # 暂存目录必须落在**数据库 OS 用户可写**的位置：dimp 以该用户执行，
+            # 而默认 /var/tmp/aidbm_stage 由 root 建、权限 700，低权用户连进入都
+            # 不行 —— 实测报 "mkdir: 无法创建目录 /var/tmp/aidbm_stage: 权限不够"
+            # 且要等到恢复阶段才炸。优先用该用户家目录下的 aidbm_stage。
+            import shlex as _shlex_home
+            _home_stage = ""
+            try:
+                _oh, _eh, _rch = _sep(
+                    client, remote_dump._wrap_login(
+                        "su - {0} -c 'mkdir -p $HOME/aidbm_stage && echo $HOME/aidbm_stage'"
+                        .format(_shlex_home.quote(self._resolve_check_user(ssh_host)))),
+                    timeout=30)
+                _hl = (_oh.decode("utf-8", "replace") if isinstance(_oh, bytes)
+                       else (_oh or "")).strip().splitlines()
+                if _rch == 0 and _hl:
+                    _home_stage = _hl[-1]
+            except Exception:  # noqa: BLE001 - 探测失败沿用默认暂存目录
+                _home_stage = ""
             _stage_base, _stage_warn = remote_dump.prepare_stage(
-                client, self.task, "dameng_restore", label="达梦 dmp 恢复")
+                client, self.task, "dameng_restore", label="达梦 dmp 恢复",
+                dir_path=_home_stage or "")
             if _stage_warn:
                 self.logger.warning("[%s] 恢复暂存目录: %s",
                                     self.task_name, _stage_warn)

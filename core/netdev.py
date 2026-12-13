@@ -99,6 +99,8 @@ def _clean_ansi(text: str) -> str:
         return ""
     ansi_regex = re.compile(r"\x1B(?:[@-Z\\-_]|\[[0-?]*[ -/]*[@-~])")
     cleaned = ansi_regex.sub("", text)
+    # 退格/空字符：交互式终端回显常带 "x\b" 覆盖写法，留着会让产物内容错乱
+    cleaned = cleaned.replace("\x00", "").replace("\x08", "")
     cleaned = cleaned.replace("\r\r\n", "\n").replace("\r\n", "\n").replace("\r", "\n")
     return cleaned
 
@@ -482,6 +484,24 @@ def test_ssh_connection(device_or_id) -> Dict[str, Any]:
             return {"ok": False, "message": "设备不存在", "status": "disconnected"}
     else:
         device = dict(device_or_id)
+        # 编辑态测试：表单里「密码 / 私钥 / Enable 密码」留空表示“不修改”，
+        # 必须回退到库里已保存的凭据，否则会用空密码去认证，误报“认证失败”。
+        _dev_id = device.get("id") or device.get("device_id")
+        if _dev_id:
+            try:
+                _saved = get_device(int(_dev_id), include_secret=True) or {}
+            except Exception:                       # noqa: BLE001
+                _saved = {}
+            if _saved:
+                device["id"] = int(_dev_id)
+                for _k in ("password", "private_key", "enable_password"):
+                    if not device.get(_k) and _saved.get(_k):
+                        device[_k] = _saved[_k]
+                        device["_used_saved_" + _k] = True
+                if not device.get("username") and _saved.get("username"):
+                    device["username"] = _saved["username"]
+                if not device.get("token_id") and _saved.get("token_id"):
+                    device["token_id"] = _saved["token_id"]
         # 如果是传入的未保存对象但有 token_id
         if device.get("token_id") and not device.get("password"):
             tok = get_token(int(device["token_id"]), include_secret=True)
@@ -490,6 +510,8 @@ def test_ssh_connection(device_or_id) -> Dict[str, Any]:
                 device["username"] = device.get("username") or tok.get("username") or ""
                 device["auth_mode"] = tok.get("auth_mode") or device.get("auth_mode") or "password"
                 device["private_key"] = device.get("private_key") or tok.get("private_key") or ""
+            if device.get("password"):
+                device["_used_saved_password"] = True
 
     host = device.get("host") or ""
     port = int(device.get("port") or 22)
@@ -515,6 +537,8 @@ def test_ssh_connection(device_or_id) -> Dict[str, Any]:
         msg = f"SSH 远程连接成功（耗时 {cost_ms} ms）"
         if banner:
             msg += f" - {banner.strip()[:100]}"
+        if device.get("_used_saved_password") or device.get("_used_saved_private_key"):
+            msg += "（表单未填密码，已使用该设备保存的凭据）"
         res = {
             "ok": True,
             "status": "connected",
@@ -604,39 +628,90 @@ def _ensure_ftp_dir(ftp: ftplib.FTP, path: str):
 # 执行配置备份与批量执行
 # =========================================================================
 
+# 主流网络设备的分页提示：华为/H3C `---- More ----`、Cisco `--More--`、
+# Juniper `---(more 23%)---`、部分设备 `More:`。分页不关会把配置截在第一屏，
+# 且设备停在提示处等待按键（表现为“输出突然结束”，落盘产物也被截断）。
+_MORE_PROMPT_RE = re.compile(
+    r"(?:-{2,}\s*More\s*-{2,}|<\s*-{2,}\s*More\s*-{2,}\s*>|--\s*More\s*--|"
+    r"-{3,}\(more[^)]*\)-{3,}|More:)\s*",
+    re.IGNORECASE)
+
+# 半截分页提示（分块读取把 15 字节的提示切开了）
+_MORE_PARTIAL_RE = re.compile(r"(?:-{2,}|<\s*-{1,})\s*(?:M|Mo|Mor|More)?\s*$", re.IGNORECASE)
+
+# 单个命令的最长等待（大配置 + 多次翻页），以及连续无数据多少轮判定结束
+_CMD_MAX_WAIT_SEC = 300
+_IDLE_TICKS_TO_END = 12
+_MAX_PAGE_TURNS = 5000
+
+
+def _has_more_prompt(text: str) -> bool:
+    """输出尾部是否停在分页提示上。"""
+    if not text:
+        return False
+    return bool(_MORE_PROMPT_RE.search(text[-64:]))
+
+
+def _strip_paging(text: str) -> str:
+    """剔除分页提示残留（产物里不能留下 `---- More ----`）。"""
+    return _MORE_PROMPT_RE.sub("", text or "")
+
+
+def _strip_command_echo(text: str, cmd: str) -> str:
+    """去掉设备回显的命令行本身。"""
+    if not text:
+        return ""
+    lines = text.splitlines()
+    target = (cmd or "").strip()
+    while lines and not lines[0].strip():
+        lines.pop(0)
+    if lines and target and lines[0].strip() == target:
+        lines.pop(0)
+    return "\n".join(lines)
+
+
 def _collect_device_config(client, init_commands: str, backup_commands: str,
-                           enable_password: str = "") -> str:
-    """通过交互式 Shell 发送指令并采集网络设备配置输出。"""
+                           enable_password: str = "", vendor: str = "") -> str:
+    """通过交互式 Shell 发送指令并采集网络设备配置输出。
+
+    关键的健壮性处理（现场问题驱动）：
+    1. 分页未关（`---- More ----`）时自动翻页，绝不把第一屏当完整配置；
+    2. 设备未配 init_commands 时按厂商预设兜底关闭分页；
+    3. 采集到等待上限时在产物里明确标注“可能不完整”，不静默截断。
+    """
     chan = client.invoke_shell(term="vt100", width=300, height=1000)
     chan.settimeout(30.0)
 
-    time.sleep(1.0)
-    buffer = ""
-    while chan.recv_ready():
-        buffer += chan.recv(4096).decode("utf-8", errors="replace")
+    def _drain(wait: float = 0.25):
+        time.sleep(wait)
+        buf = ""
+        while chan.recv_ready():
+            buf += chan.recv(65536).decode("utf-8", errors="replace")
+        return buf
+
+    _drain(1.0)
 
     if enable_password:
         chan.send("enable\n")
-        time.sleep(0.5)
-        out = ""
-        while chan.recv_ready():
-            out += chan.recv(4096).decode("utf-8", errors="replace")
+        out = _drain(0.5)
         if "Password" in out or "password" in out:
             chan.send(enable_password + "\n")
-            time.sleep(0.8)
-            while chan.recv_ready():
-                chan.recv(4096)
+            _drain(0.8)
 
-    if init_commands:
-        for line in init_commands.strip().splitlines():
+    # 未配置关闭分页命令时按厂商预设兜底（否则必然只能拿到第一屏）
+    effective_init = (init_commands or "").strip()
+    if not effective_init:
+        preset = VENDOR_PRESETS.get((vendor or "").lower()) or {}
+        effective_init = (preset.get("init_commands") or "").strip()
+    if effective_init:
+        for line in effective_init.splitlines():
             cmd = line.strip()
             if cmd:
                 chan.send(cmd + "\n")
-                time.sleep(0.5)
-                while chan.recv_ready():
-                    chan.recv(4096)
+                _drain(0.5)
 
     collected_output = []
+    truncated = []
     commands = [c.strip() for c in (backup_commands or "").splitlines() if c.strip()]
     if not commands:
         commands = ["display current-configuration"]
@@ -645,24 +720,51 @@ def _collect_device_config(client, init_commands: str, backup_commands: str,
         chan.send(cmd + "\n")
         cmd_output = ""
         idle_count = 0
-        max_wait_seconds = 60
+        idle_grace = 0
+        page_turns = 0
         start_wait = time.time()
 
         while True:
+            got_data = False
             if chan.recv_ready():
-                chunk = chan.recv(8192).decode("utf-8", errors="replace")
+                try:
+                    chunk = chan.recv(65536).decode("utf-8", errors="replace")
+                except Exception:                       # noqa: BLE001
+                    break
                 cmd_output += chunk
+                got_data = True
                 idle_count = 0
-            else:
-                time.sleep(0.3)
-                idle_count += 1
 
-            if idle_count >= 7 and len(cmd_output) > 0:
+            # 分页提示：立刻送空格继续输出（不能等到 idle 判定，否则就截断了）
+            if _has_more_prompt(cmd_output):
+                chan.send(" ")
+                cmd_output = _strip_paging(cmd_output)
+                page_turns += 1
+                if page_turns > _MAX_PAGE_TURNS:
+                    truncated.append(cmd)
+                    break
+                continue
+
+            if got_data:
+                continue
+
+            time.sleep(0.3)
+            idle_count += 1
+
+            # 尾部像是被切开的 More 提示：多等几轮，别急着收尾
+            if idle_grace < 5 and _MORE_PARTIAL_RE.search(cmd_output[-24:] or ""):
+                idle_grace += 1
+                idle_count = 0
+                continue
+
+            if idle_count >= _IDLE_TICKS_TO_END and cmd_output:
                 break
-            if time.time() - start_wait > max_wait_seconds:
+            if time.time() - start_wait > _CMD_MAX_WAIT_SEC:
+                truncated.append(cmd)
                 break
 
-        collected_output.append(f"# ===== Command: {cmd} =====\n" + cmd_output.strip())
+        body = _strip_paging(_strip_command_echo(cmd_output, cmd)).rstrip()
+        collected_output.append(f"# ===== Command: {cmd} =====\n" + body)
 
     try:
         chan.close()
@@ -670,6 +772,9 @@ def _collect_device_config(client, init_commands: str, backup_commands: str,
         pass
 
     full_output = "\n\n".join(collected_output)
+    if truncated:
+        full_output += ("\n\n# [警告] 以下命令采集达到等待/翻页上限，输出可能不完整，"
+                        "请检查设备的关闭分页命令: " + ", ".join(truncated))
     return _clean_ansi(full_output)
 
 
@@ -736,7 +841,8 @@ def execute_backup(device_id: int, operator: str = "system") -> Dict[str, Any]:
             client=client,
             init_commands=device.get("init_commands") or "",
             backup_commands=device.get("backup_commands") or "",
-            enable_password=device.get("enable_password") or ""
+            enable_password=device.get("enable_password") or "",
+            vendor=vendor,
         )
 
         if not config_text or len(config_text.strip()) < 10:

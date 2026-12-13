@@ -376,6 +376,7 @@ def export_anonymized():
             columns=data.get("columns"),
             mask_rules=data.get("mask_rules"),
             row_count=int(data.get("row_count") or 50),
+            table=data.get("table") or "",
         )
         return jsonify(result), 201
     except ValueError as e:

@@ -63,6 +63,9 @@ _STATUS_MAP_TO_DB = {
     "success_with_warn": "success_with_warn",
     "failed":            "failed",
     "manual":            "manual",
+    # 数据库服务端自带工具（rman/dmrman/sys_basebackup）：无需安装，
+    # 也不存在"安装完成"——单列一个终态，避免被前端渲染成未安装/失败。
+    "server_provided":   "server_provided",
 }
 
 
@@ -228,6 +231,20 @@ def _select_strategy_for_os(manifest: dict, os_name: str,
     """
     pkg = manifest.get("packages") or {}
     os_pkg = pkg.get(os_name) or {}
+
+    # 数据库服务端自带工具（rman / dmrman / sys_basebackup）：随数据库软件
+    # 装在被管服务器上，平台既不安装也无需安装——备份时经 SSH 直接调用
+    # 服务器上的绝对路径（零客户端安装原则）。此前这类清单没有包管理器、
+    # 没有下载地址、也没有 note，策略解析返回 None，被当成"安装失败：
+    # 当前系统暂不支持此插件的自动安装"，属误导性报错。这里优先返回
+    # 「无需安装」策略，任何 OS 都成立。
+    if manifest.get("server_provided"):
+        return {
+            "method": "server_provided",
+            "note": (manifest.get("server_provided_note")
+                     or "随数据库软件安装在被管服务器上，平台经 SSH 直接调用，"
+                        "无需在平台或服务器额外安装"),
+        }
 
     # 离线下载优先：先检查 fallback URL（支持离线包场景）
     fallback = os_pkg.get("fallback")
@@ -539,6 +556,21 @@ def _install_thread_local(pid: str, manifest: dict) -> None:
     }, host_key=host_key)
 
     method = strategy["method"]
+    if method == "server_provided":
+        # 服务器自带工具：不需要（也不应该）在平台/服务器上安装任何东西，
+        # 记成免安装终态而不是失败，前端据此渲染「服务器自带」徽章。
+        note = strategy.get("note", "")
+        _write_state(pid, {
+            "id": pid, "plugin_id": pid, "name": name,
+            "status": "server_provided",
+            "method": method,
+            "message": note,
+            "progress": 100,
+        }, host_key=host_key)
+        _persist_db(host_key, pid, "server_provided", method=method,
+                     message=note)
+        return
+
     if method == "manual_only":
         _write_state(pid, {
             "id": pid, "plugin_id": pid, "name": name,
@@ -566,16 +598,22 @@ def _install_thread_local(pid: str, manifest: dict) -> None:
             return
         result = _run_command(cmd, pid, host_key=host_key, timeout=1800)
         if result["returncode"] != 0:
+            # 离线部署最常见就是"没有可用的 yum/apt 源"——只报"失败"用户无法处置
+            _fail_msg = ("包管理器安装失败（离线部署常见原因：无法访问 yum/apt 软件源）。"
+                         "处置：① 配置内网软件源后重试；"
+                         "② 由运维在服务器上手工安装该工具，刷新本页即可识别")
+            _append_log(pid, "包管理器安装失败: rc=%s; cmd=%s"
+                        % (result.get("returncode"), cmd), host_key=host_key)
             _write_state(pid, {
                 "id": pid, "name": name,
                 "status": "failed",
                 "method": method,
-                "message": "包管理器安装失败，请查看日志",
+                "message": _fail_msg,
                 "stderr_tail": (result.get("stderr") or "")[-800:],
                 "progress": 60,
             }, host_key=host_key)
             _persist_db(host_key, pid, "failed", method=method,
-                         message="包管理器安装失败")
+                         message=_fail_msg)
             return
         _write_state(pid, {
             "id": pid, "name": name,
@@ -711,7 +749,23 @@ def _install_thread_remote(pid: str, manifest: dict, ssh_host: dict) -> None:
         "progress": 20,
     }, host_key=host_key)
 
-    # 3a. 手动指引
+    # 3a. 服务器自带工具（无需安装，也不需要在远端做任何操作）
+    if method == "server_provided":
+        note = strategy.get("note", "")
+        _write_state(pid, {
+            "id": pid, "plugin_id": pid, "name": name,
+            "status": "server_provided",
+            "method": method,
+            "message": note,
+            "progress": 100,
+            "host_key": host_key,
+            "host_id": host_id,
+        }, host_key=host_key)
+        _persist_db(host_key, pid, "server_provided", host_id=host_id,
+                     method=method, message=note)
+        return
+
+    # 3b. 手动指引
     if method == "manual_only":
         _write_state(pid, {
             "id": pid, "plugin_id": pid, "name": name,
@@ -836,15 +890,19 @@ def _install_thread_remote(pid: str, manifest: dict, ssh_host: dict) -> None:
         if result.get("returncode", -1) != 0:
             err = (result.get("stderr") or result.get("stdout") or "")[-800:]
             _append_log(pid, f"包管理器安装失败: {err}", host_key=host_key)
+            # 远端离线部署最常见就是目标机没有可用软件源，给出可执行处置
+            _msg = ("远端包管理器安装失败（离线部署常见原因：目标机无法访问 "
+                    "yum/apt 软件源）。处置：配置内网软件源后重试，或由运维手工"
+                    "安装后刷新本页识别。错误：%s" % err[-300:])
             _write_state(pid, {
                 "id": pid, "name": name,
                 "status": "failed",
                 "method": method,
-                "message": f"远端包管理器安装失败: {err}",
+                "message": _msg,
                 "progress": 60,
             }, host_key=host_key)
             _persist_db(host_key, pid, "failed", host_id=host_id, method=method,
-                         message=f"远端包管理器安装失败: {err}")
+                         message=_msg)
             return
         _append_log(pid, "包管理器安装成功", host_key=host_key)
 
@@ -964,6 +1022,36 @@ def install(pid: str, host_id: Optional[int] = None) -> dict:
     manifest = catalog.load_all().get(pid)
     if not manifest:
         return {"ok": False, "message": f"插件不存在: {pid}"}
+
+    # 服务器自带工具（rman / dmrman / sys_basebackup）：不需要安装，
+    # 也不该报错。直接返回成功终态，并顺手把状态文件与落库纠正为
+    # server_provided——否则此前点击留下的 failed 记录会一直挂在卡片上
+    # （现场 2026-12-01：dmrman 点一键安装永久停在「失败」）。
+    if manifest.get("server_provided"):
+        note = (manifest.get("server_provided_note")
+                or "随数据库软件安装在被管服务器上，平台经 SSH 直接调用，"
+                   "无需在平台或服务器额外安装")
+        host_key = "local"
+        if host_id not in (None, 0):
+            try:
+                from core import ssh_hosts
+                _h = ssh_hosts.get_host(int(host_id), include_secret=True) or {}
+                host_key = _h.get("host_key") or host_key
+            except (TypeError, ValueError):
+                pass
+        _write_state(pid, {
+            "id": pid, "plugin_id": pid,
+            "name": manifest.get("name", pid),
+            "status": "server_provided",
+            "method": "server_provided",
+            "message": note,
+            "progress": 100,
+        }, host_key=host_key)
+        _persist_db(host_key, pid, "server_provided",
+                    host_id=0 if host_id in (None, 0) else host_id,
+                    method="server_provided", message=note)
+        return {"ok": True, "installed": False, "server_provided": True,
+                "message": note, "state": get_state(pid, host_key=host_key)}
 
     # 幂等检查：已安装则无需重复
     if host_id is not None and host_id != 0:

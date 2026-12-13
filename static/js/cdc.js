@@ -23,12 +23,12 @@
     var label = { running: '运行中', stopped: '已停止', error: '异常' }[s] || s || '-';
     if (s === 'running' && alive === false) { label = '已停止(进程丢失)'; }
     var cls = map[s] || 'bg-secondary';
-    return '<span class="badge ' + cls + '">' + label + '</span>';
+    return '<span class="stx-badge ' + cls + '">' + label + '</span>';
   }
 
   function opBadge(op) {
     var m = { INSERT: 'badge-ok', UPDATE: 'badge-run', DELETE: 'badge-fail', DDL: 'badge-sim' };
-    return '<span class="badge ' + (m[op] || 'bg-secondary') + '">' + op + '</span>';
+    return '<span class="stx-badge ' + (m[op] || 'bg-secondary') + '">' + op + '</span>';
   }
 
   function jsonCell(obj) {
@@ -58,10 +58,10 @@
           '<td class="small text-muted">' + BKP.esc(JSON.stringify(r.position || {})) + '</td>' +
           '<td class="text-nowrap">' +
           (r.status === 'running'
-            ? '<button class="btn btn-sm btn-outline-warning btn-stop" data-id="' + r.id + '">停止</button> '
-            : '<button class="btn btn-sm btn-outline-success btn-start" data-id="' + r.id + '">启动</button> ') +
-          '<button class="btn btn-sm btn-outline-primary btn-evt" data-id="' + r.id + '" data-name="' + BKP.esc(r.name) + '">事件</button> ' +
-          '<button class="btn btn-sm btn-outline-danger btn-del" data-id="' + r.id + '"><i class="bi bi-trash"></i></button>' +
+            ? '<button class="stx-btn stx-btn--sm stx-btn--outline btn-stop" data-id="' + r.id + '">停止</button> '
+            : '<button class="stx-btn stx-btn--sm stx-btn--outline btn-start" data-id="' + r.id + '">启动</button> ') +
+          '<button class="stx-btn stx-btn--sm stx-btn--outline btn-evt" data-id="' + r.id + '" data-name="' + BKP.esc(r.name) + '">事件</button> ' +
+          '<button class="stx-btn stx-btn--sm stx-btn--danger-outline btn-del" data-id="' + r.id + '"><i class="bi bi-trash"></i></button>' +
           '</td></tr>';
       }).join('') || '<tr><td colspan="9" class="text-center text-muted py-3">暂无捕获流</td></tr>';
       Pager.attach('cdcStreams', $('streamBody'), pg.page, pg.pages, pg.total, loadStreams);
@@ -106,7 +106,7 @@
           '<td>' + opBadge(e.op) + '</td>' +
           '<td class="small">' + BKP.esc(e.table_name || '') + '</td>' +
           '<td>' + jsonCell(e.pk) + '</td>' +
-          '<td>' + jsonCell(e.before) + (e.before_partial ? '<span class="badge bg-warning text-dark ms-1" title="前镜像不完整：PG 需 ALTER TABLE ... REPLICA IDENTITY FULL">部分</span>' : '') + '</td>' +
+          '<td>' + jsonCell(e.before) + (e.before_partial ? '<span class="stx-badge stx-badge--warning ms-1" title="前镜像不完整：PG 需 ALTER TABLE ... REPLICA IDENTITY FULL">部分</span>' : '') + '</td>' +
           '<td>' + jsonCell(e.after) + '</td>' +
           '<td class="small text-muted">' + BKP.esc(e.position || '') + '</td></tr>';
       }).join('') || '<tr><td colspan="7" class="text-center text-muted py-3">暂无事件（确认流已启动且在源库执行了写操作）</td></tr>';
@@ -173,7 +173,7 @@
       return api('POST', '/cdc/streams/' + r.id + '/start');
     }).then(function (r) {
       BKP.toast(r.ok ? '已启动' : ('启动失败: ' + r.message), r.ok ? 'dark' : 'danger', 5000);
-      bootstrap.Modal.getInstance($('newModal')).hide();
+      STX.modal($('newModal')).close();
       loadStreams();
     }).catch(function (e) { BKP.toast('创建失败: ' + e.message, 'danger'); });
   }
@@ -207,7 +207,7 @@
         ' · pg_recvlogical ' + (r.pg_recvlogical ? '<span class="text-success">可用</span>' : '<span class="text-danger">缺失</span>') +
         ' · 支持类型：' + (r.supported || []).join('/');
     }).catch(function (e) { $('capBox').innerHTML = '<i class="bi bi-exclamation-triangle"></i> 能力检测失败: ' + BKP.esc(e.message); });
-    $('btnNew').onclick = function () { bootstrap.Modal.getOrCreateInstance($('newModal')).show(); };
+    $('btnNew').onclick = function () { STX.modal($('newModal')).show(); };
     $('btnCreate').onclick = create;
     $('btnProbe').onclick = probe;
 

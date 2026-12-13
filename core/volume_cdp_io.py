@@ -152,7 +152,31 @@ def probe_thin(host: str, path: str) -> dict:
                     % shlex.quote(real), 30)
         dm = (so or "").strip()
         if not dm:
-            out["reason"] = "该路径不是 device-mapper 设备（镜像文件/普通分区不支持 IO 级模式）"
+            # 分情况给可执行处置：裸块设备可以现场建 thin 池；镜像文件不行。
+            # （现场反馈："IO 级 CDP 不可用：该路径不是 device-mapper 设备"看不出下一步做什么）
+            _rc, _kind, _e = _remote_run(
+                client, "if test -b %s; then echo block; "
+                        "elif test -f %s; then echo file; else echo other; fi"
+                        % (shlex.quote(real), shlex.quote(real)), 30)
+            kind = (_kind or "").strip()
+            if kind == "block":
+                out["reason"] = (
+                    "%s 是裸块设备（没有 LVM/device-mapper 层），IO 级 CDP 需要 thin LV。"
+                    "处置（在受保护主机上执行，会新建卷、不动原盘）："
+                    "① pvcreate %s && vgcreate cdpvg %s；"
+                    "② lvcreate -L <池大小> -T cdpvg/cdppool && "
+                    "lvcreate -V <卷大小> -T cdpvg/cdppool -n cdplv；"
+                    "③ 改用 /dev/cdpvg/cdplv 重新登记；"
+                    "若不想改存储结构，请改用「快速方式（周期快照/快照差）」"
+                    % (real, real, real))
+            elif kind == "file":
+                out["reason"] = (
+                    "镜像文件 %s 不支持 IO 级模式（内核 device-mapper 无法对文件做块级跟踪）。"
+                    "处置：把镜像文件放到 LVM thin LV 上并按块设备登记，"
+                    "或改用「快速方式（周期快照/快照差）」" % real)
+            else:
+                out["reason"] = ("该路径不是 device-mapper 设备，且不是块设备/镜像文件：%s"
+                                 % real)
             return out
         # 不用 lvs 的 dm_name 字段（部分 lvm2 版本不支持该字段，整条命令会直接
         # 空输出）。改为取全部 LV 后，按 LVM 的命名规则 <vg>-<lv>（名字里的 "-"

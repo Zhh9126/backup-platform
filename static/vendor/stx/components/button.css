@@ -1,0 +1,169 @@
+/* ============================================================================
+ * stx · Button (components/button.css)
+ * ----------------------------------------------------------------------------
+ * 用法：
+ *   <button class="stx-btn">主要操作</button>
+ *   <button class="stx-btn stx-btn--outline">次要</button>
+ *   <button class="stx-btn stx-btn--ghost stx-btn--icon" title="刷新"><i class="bi bi-arrow-clockwise"></i></button>
+ *   <a class="stx-btn stx-btn--link" href="#">链接式</a>
+ *
+ * 变体（variant）：--primary(默认) --secondary --outline --ghost --danger --link
+ * 尺寸（size）  ：--sm --lg --icon
+ * 状态          ：[disabled] / .is-loading / .is-active
+ * 布局          ：--block（满宽）
+ * 规则：一个操作区只允许出现「一个」primary，其余用 outline/ghost。
+ * 源码在本项目内，可随意改写——这是 stx 的设计前提。
+ * ========================================================================== */
+
+.stx-btn {
+  /* 渐变不再插入 var(--stx-primary) 中段：品牌主色 teal-600 上白字仅 3.74:1，
+     会让按钮中段掉出 AA（实测）。只在两个都达标的端点之间过渡。 */
+  --_bg: linear-gradient(135deg, var(--stx-primary-grad-from), var(--stx-primary-grad-to));
+  --_bg-hover: linear-gradient(135deg, var(--stx-primary-grad-from-hover), var(--stx-primary-grad-to));
+  --_fg: var(--stx-primary-contrast);
+  --_border: transparent;
+  --_shadow: var(--stx-shadow-primary);
+  --_shadow-hover: var(--stx-shadow-primary-hover);
+  --_h: var(--stx-control-h);
+
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: var(--_h);
+  padding: 0 14px;
+  border: 1px solid var(--_border);
+  border-radius: var(--stx-radius);
+  background: var(--_bg);
+  color: var(--_fg);
+  font-family: inherit;
+  font-size: var(--stx-fs-base);
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  text-decoration: none;
+  cursor: pointer;
+  user-select: none;
+  box-shadow: var(--_shadow, none);
+  transition: background var(--stx-transition), color var(--stx-transition),
+              border-color var(--stx-transition), box-shadow var(--stx-transition),
+              transform var(--stx-transition);
+}
+
+.stx-btn:hover {
+  background: var(--_bg-hover);
+  color: var(--_fg);
+  text-decoration: none;
+  box-shadow: var(--_shadow-hover, var(--_shadow, none));
+}
+.stx-btn:active { transform: translateY(.5px); }
+
+/* 图标与文字对齐（bootstrap-icons 基线偏低） */
+.stx-btn > .bi { font-size: 1.02em; line-height: 1; position: relative; top: -.5px; }
+
+/* ---- 变体 ---- */
+.stx-btn--secondary {
+  --_bg: var(--stx-primary-subtle);
+  --_bg-hover: color-mix(in srgb, var(--stx-primary) 16%, transparent);
+  --_fg: var(--stx-primary-fg);
+  --_border: transparent;
+  --_shadow: none;
+}
+
+.stx-btn--outline {
+  --_bg: transparent;
+  --_bg-hover: var(--stx-bg-subtle);
+  --_fg: var(--stx-fg);
+  --_border: var(--stx-border-strong);
+  --_shadow: none;
+}
+
+.stx-btn--ghost {
+  --_bg: transparent;
+  --_bg-hover: var(--stx-bg-subtle);
+  --_fg: var(--stx-fg-muted);
+  --_border: transparent;
+  --_shadow: none;
+}
+.stx-btn--ghost:hover { color: var(--stx-fg); }
+
+.stx-btn--danger {
+  --_bg: var(--stx-danger);
+  --_bg-hover: var(--stx-danger-hover);
+  --_fg: #fff;
+  --_border: transparent;
+  --_shadow: 0 2px 8px rgb(220 38 38 / .28);
+  --_shadow-hover: 0 4px 14px rgb(220 38 38 / .38);
+}
+
+/* 警示态（琥珀）：用于"解除保护 / 停用"这类会降低防护的动作，
+   与 danger（破坏性）区分开，避免全站危险色被过度使用。 */
+.stx-btn--warning-outline {
+  --_bg: transparent;
+  --_bg-hover: var(--stx-warning-subtle);
+  --_fg: var(--stx-warning-fg);
+  --_border: var(--stx-border-strong);
+  --_shadow: none;
+}
+.stx-btn--warning-outline:hover { border-color: var(--stx-warning); }
+
+/* 危险操作用描边形态：视觉降级，悬停才显红 —— 防误点 */
+.stx-btn--danger-outline {
+  --_bg: transparent;
+  --_bg-hover: var(--stx-danger-subtle);
+  --_fg: var(--stx-danger-fg);
+  --_border: var(--stx-border-strong);
+  --_shadow: none;
+}
+.stx-btn--danger-outline:hover { border-color: var(--stx-danger); }
+
+.stx-btn--link {
+  --_bg: transparent;
+  --_bg-hover: transparent;
+  --_fg: var(--stx-primary);
+  --_border: transparent;
+  --_shadow: none;
+  height: auto;
+  padding: 0;
+  font-weight: 500;
+}
+.stx-btn--link:hover { color: var(--stx-primary-fg); text-decoration: underline; }
+
+/* ---- 尺寸 ---- */
+.stx-btn--sm { --_h: var(--stx-control-h-sm); padding: 0 10px; font-size: var(--stx-fs-sm); }
+.stx-btn--lg { --_h: var(--stx-control-h-lg); padding: 0 20px; font-size: var(--stx-fs-md); }
+.stx-btn--icon { width: var(--_h); padding: 0; flex: 0 0 auto; }
+.stx-btn--block { width: 100%; }
+
+/* ---- 状态 ---- */
+.stx-btn[disabled],
+.stx-btn.is-disabled,
+.stx-btn:disabled {
+  opacity: .55;
+  cursor: not-allowed;
+  pointer-events: none;
+  transform: none;
+}
+
+/* 加载态：保留按钮文字（用户能确认"我正在登录"而不是按钮忽然变空），
+   仅前置一个旋转指示器并拦截重复点击。 */
+.stx-btn.is-loading { pointer-events: none; }
+.stx-btn.is-loading::before {
+  content: "";
+  flex: 0 0 auto;
+  width: 14px; height: 14px;
+  margin-right: 2px;
+  border: 2px solid currentColor;
+  border-color: currentColor transparent currentColor transparent;
+  border-radius: 50%;
+  animation: stx-spin .7s linear infinite;
+  opacity: .85;
+}
+
+@keyframes stx-spin { to { transform: rotate(360deg); } }
+
+/* 分组：相邻按钮只保留单侧圆角，形成 segmented control */
+.stx-btn-group { display: inline-flex; }
+.stx-btn-group > .stx-btn { border-radius: 0; margin-left: -1px; }
+.stx-btn-group > .stx-btn:first-child { border-radius: var(--stx-radius) 0 0 var(--stx-radius); margin-left: 0; }
+.stx-btn-group > .stx-btn:last-child { border-radius: 0 var(--stx-radius) var(--stx-radius) 0; }

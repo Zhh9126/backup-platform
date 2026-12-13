@@ -5,8 +5,8 @@
     <div class="page-title">数据迁移</div>
     <div class="page-sub">一站式迁移链路：预检查 → 结构迁移 → 全量迁移 → 数据校验 → 迁移报告（增量/不停机由「数据同步」承接）</div>
   </div>
-  <button class="btn btn-primary" id="newDbMigrateBtn"><i class="bi bi-plus-lg"></i> 新建迁移计划</button>
-  <button class="btn btn-outline-secondary btn-sm" onclick="loadDbMigrations(); loadMigrations()" title="刷新"><i class="bi bi-arrow-clockwise"></i> 刷新</button>
+  <button class="stx-btn" id="newDbMigrateBtn"><i class="bi bi-plus-lg"></i> 新建迁移计划</button>
+  <button class="stx-btn stx-btn--outline stx-btn--sm" onclick="loadDbMigrations(); loadMigrations()" title="刷新"><i class="bi bi-arrow-clockwise"></i> 刷新</button>
 </div>
 
 <div class="page-card">
@@ -15,7 +15,7 @@
     <span class="fw-bold">迁移计划</span>
   </div>
   <div class="table-responsive" style="flex:1">
-    <table class="table table-hover align-middle mb-0">
+    <table class="stx-table align-middle mb-0">
       <thead><tr>
         <th>#</th><th>名称</th><th>链路</th><th>迁移内容</th>
         <th>状态</th><th>阶段</th><th>创建时间</th><th>完成时间</th><th>明细</th>
@@ -27,118 +27,104 @@
 </div>
 
 <!-- 新建迁移计划 模态框 -->
-<div class="modal fade" id="dbMigrateModal" tabindex="-1">
-  <div class="modal-dialog modal-lg">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h5 class="modal-title">新建迁移计划（预检查 → 结构 → 全量 → 校验）</h5>
-        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+<dialog class="stx-modal stx-modal--lg" id="dbMigrateModal">
+  
+    
+      <div class="stx-modal-head">
+        <h5 class="stx-modal-title">新建迁移计划（预检查 → 结构 → 全量 → 校验）</h5>
+        <button type="button" class="stx-modal-x" data-close aria-label="关闭"><i class="bi bi-x-lg"></i></button>
       </div>
-      <div class="modal-body">
+      <div class="stx-modal-body">
         <div class="mb-3">
-          <label class="form-label">计划名称 *</label>
-          <input class="form-control" id="dm_name" placeholder="如：OA 系统 MySQL 133 → 140 迁移">
+          <label class="stx-label">计划名称 *</label>
+          <input class="stx-input" id="dm_name" placeholder="如：OA 系统 MySQL 133 → 140 迁移">
         </div>
         <div class="row g-2">
           <div class="col-md-6 border-end">
             <div class="fw-bold mb-2 text-primary">源端（生产库）</div>
             <div class="mb-2">
-              <label class="form-label small">类型</label>
+              <label class="stx-label small">类型</label>
               <!-- 选项由 JS 按平台真实支持的类型动态填充（原先硬编码
                    mysql/postgresql 两项，MariaDB/金仓/达梦/Oracle/SQLServer
                    等已支持的类型用户根本选不到），见 app.js dmFillTypeSelects -->
-              <select class="form-select form-select-sm" id="dm_src_db_type"></select>
+              <select class="stx-select stx-select--sm" id="dm_src_db_type"></select>
             </div>
             <div class="row g-2">
-              <div class="col-7"><label class="form-label small">主机 *</label>
-                <input class="form-control form-control-sm" id="dm_src_host" placeholder="IP"></div>
-              <div class="col-5"><label class="form-label small">端口</label>
-                <input type="number" class="form-control form-control-sm" id="dm_src_port" placeholder="3306"></div>
+              <div class="col-7"><label class="stx-label small">主机 *</label>
+                <input class="stx-input stx-input--sm" id="dm_src_host" placeholder="IP"></div>
+              <div class="col-5"><label class="stx-label small">端口</label>
+                <input type="number" class="stx-input stx-input--sm" id="dm_src_port" placeholder="3306"></div>
             </div>
             <div class="row g-2 mt-1">
-              <div class="col-4"><label class="form-label small">用户名</label>
-                <input class="form-control form-control-sm" id="dm_src_username" value="root"></div>
-              <div class="col-8"><label class="form-label small">密码</label>
-                <input type="password" class="form-control form-control-sm" id="dm_src_password"></div>
+              <div class="col-4"><label class="stx-label small">用户名</label>
+                <input class="stx-input stx-input--sm" id="dm_src_username" value="root"></div>
+              <div class="col-8"><label class="stx-label small">密码</label>
+                <input type="password" class="stx-input stx-input--sm" id="dm_src_password"></div>
             </div>
-            <div class="mt-2"><label class="form-label small">数据库 *</label>
-              <input class="form-control form-control-sm" id="dm_src_db_name" placeholder="如 bpm1"></div>
+            <div class="mt-2"><label class="stx-label small">数据库 *</label>
+              <input class="stx-input stx-input--sm" id="dm_src_db_name" placeholder="如 bpm1"></div>
           </div>
           <div class="col-md-6">
             <div class="fw-bold mb-2 text-success">目标端（新库）</div>
             <div class="mb-2">
-              <label class="form-label small">类型</label>
-              <select class="form-select form-select-sm" id="dm_tgt_db_type"></select>
+              <label class="stx-label small">类型</label>
+              <select class="stx-select stx-select--sm" id="dm_tgt_db_type"></select>
             </div>
             <div class="row g-2">
-              <div class="col-7"><label class="form-label small">主机 *</label>
-                <input class="form-control form-control-sm" id="dm_tgt_host" placeholder="IP"></div>
-              <div class="col-5"><label class="form-label small">端口</label>
-                <input type="number" class="form-control form-control-sm" id="dm_tgt_port" placeholder="3306"></div>
+              <div class="col-7"><label class="stx-label small">主机 *</label>
+                <input class="stx-input stx-input--sm" id="dm_tgt_host" placeholder="IP"></div>
+              <div class="col-5"><label class="stx-label small">端口</label>
+                <input type="number" class="stx-input stx-input--sm" id="dm_tgt_port" placeholder="3306"></div>
             </div>
             <div class="row g-2 mt-1">
-              <div class="col-4"><label class="form-label small">用户名</label>
-                <input class="form-control form-control-sm" id="dm_tgt_username" value="root"></div>
-              <div class="col-8"><label class="form-label small">密码</label>
-                <input type="password" class="form-control form-control-sm" id="dm_tgt_password"></div>
+              <div class="col-4"><label class="stx-label small">用户名</label>
+                <input class="stx-input stx-input--sm" id="dm_tgt_username" value="root"></div>
+              <div class="col-8"><label class="stx-label small">密码</label>
+                <input type="password" class="stx-input stx-input--sm" id="dm_tgt_password"></div>
             </div>
-            <div class="mt-2"><label class="form-label small" id="dm_tgt_db_name_label">数据库 *（不存在将自动创建）</label>
-              <input class="form-control form-control-sm" id="dm_tgt_db_name" placeholder="如 bpm1_new"></div>
+            <div class="mt-2"><label class="stx-label small" id="dm_tgt_db_name_label">数据库 *（不存在将自动创建）</label>
+              <input class="stx-input stx-input--sm" id="dm_tgt_db_name" placeholder="如 bpm1_new"></div>
           </div>
         </div>
         <div class="mt-3">
-          <label class="form-label">迁移内容</label>
+          <label class="stx-label">迁移内容</label>
           <div class="d-flex gap-3">
-            <div class="form-check"><input class="form-check-input" type="checkbox" id="dm_t_structure" checked>
-              <label class="form-check-label" for="dm_t_structure">结构迁移（按源端 schema 重建表）</label></div>
-            <div class="form-check"><input class="form-check-input" type="checkbox" id="dm_t_full" checked>
-              <label class="form-check-label" for="dm_t_full">全量数据迁移</label></div>
-            <div class="form-check"><input class="form-check-input" type="checkbox" id="dm_t_verify" checked>
-              <label class="form-check-label" for="dm_t_verify">数据校验（逐表行数比对）</label></div>
-            <div class="form-check"><input class="form-check-input" type="checkbox" id="dm_t_incremental">
-              <label class="form-check-label" for="dm_t_incremental">增量追平（全量后自动追至最新）</label></div>
+            <label class="stx-check" for="dm_t_structure"><input  type="checkbox" id="dm_t_structure" checked>结构迁移（按源端 schema 重建表）</label>
+            <label class="stx-check" for="dm_t_full"><input  type="checkbox" id="dm_t_full" checked>全量数据迁移</label>
+            <label class="stx-check" for="dm_t_verify"><input  type="checkbox" id="dm_t_verify" checked>数据校验（逐表行数比对）</label>
+            <label class="stx-check" for="dm_t_incremental"><input  type="checkbox" id="dm_t_incremental">增量追平（全量后自动追至最新）</label>
           </div>
-          <div class="form-text">提交后立即执行：预检查 → 所选阶段顺序编排，进度与报告实时展示。勾选增量追平后，在全量开始前记录源端水位、全量完成后追平其间新增变更（DTS 不停机迁移语义）。</div>
+          <div class="stx-hint">提交后立即执行：预检查 → 所选阶段顺序编排，进度与报告实时展示。勾选增量追平后，在全量开始前记录源端水位、全量完成后追平其间新增变更（DTS 不停机迁移语义）。</div>
           <div class="mt-2" id="dmIncWrap" style="display:none">
-            <label class="form-label">增量列（时间戳列如 update_time 或自增列 id）</label>
-            <input type="text" class="form-control" id="dm_inc_column" placeholder="id" style="max-width:260px">
+            <label class="stx-label">增量列（时间戳列如 update_time 或自增列 id）</label>
+            <input type="text" class="stx-input" id="dm_inc_column" placeholder="id" style="max-width:260px">
           </div>
         </div>
         <div class="mt-3">
-          <label class="form-label">表级完整性对象（结构迁移补齐）</label>
+          <label class="stx-label">表级完整性对象（结构迁移补齐）</label>
           <div class="d-flex gap-3 flex-wrap">
-            <div class="form-check"><input class="form-check-input" type="checkbox" id="dm_s_indexes" checked>
-              <label class="form-check-label" for="dm_s_indexes">索引（含唯一索引）</label></div>
-            <div class="form-check"><input class="form-check-input" type="checkbox" id="dm_s_constraints" checked>
-              <label class="form-check-label" for="dm_s_constraints">唯一 / 外键 / CHECK 约束</label></div>
+            <label class="stx-check" for="dm_s_indexes"><input  type="checkbox" id="dm_s_indexes" checked>索引（含唯一索引）</label>
+            <label class="stx-check" for="dm_s_constraints"><input  type="checkbox" id="dm_s_constraints" checked>唯一 / 外键 / CHECK 约束</label>
           </div>
-          <div class="form-text">数据写入完成后建索引与约束；单个对象失败只提示不阻断迁移。Oracle/达梦仅抽取对象清单，需复核目标 DDL。</div>
+          <div class="stx-hint">数据写入完成后建索引与约束；单个对象失败只提示不阻断迁移。Oracle/达梦仅抽取对象清单，需复核目标 DDL。</div>
         </div>
         <div class="mt-3">
-          <label class="form-label">迁移对象（表之外，对标金仓 KDTS 对象覆盖）</label>
+          <label class="stx-label">迁移对象（表之外，对标金仓 KDTS 对象覆盖）</label>
           <div class="d-flex gap-3 flex-wrap">
-            <div class="form-check"><input class="form-check-input" type="checkbox" id="dm_o_views">
-              <label class="form-check-label" for="dm_o_views">视图</label></div>
-            <div class="form-check"><input class="form-check-input" type="checkbox" id="dm_o_sequences">
-              <label class="form-check-label" for="dm_o_sequences">序列</label></div>
-            <div class="form-check"><input class="form-check-input" type="checkbox" id="dm_o_comments">
-              <label class="form-check-label" for="dm_o_comments">表/列注释</label></div>
-            <div class="form-check"><input class="form-check-input" type="checkbox" id="dm_o_synonyms">
-              <label class="form-check-label" for="dm_o_synonyms">同义词</label></div>
-            <div class="form-check"><input class="form-check-input" type="checkbox" id="dm_o_packages">
-              <label class="form-check-label" for="dm_o_packages">程序包</label></div>
-            <div class="form-check"><input class="form-check-input" type="checkbox" id="dm_o_types">
-              <label class="form-check-label" for="dm_o_types">自定义类型</label></div>
-            <div class="form-check"><input class="form-check-input" type="checkbox" id="dm_o_routines">
-              <label class="form-check-label" for="dm_o_routines">函数/存储过程</label></div>
-            <div class="form-check"><input class="form-check-input" type="checkbox" id="dm_o_triggers">
-              <label class="form-check-label" for="dm_o_triggers">触发器</label></div>
+            <label class="stx-check" for="dm_o_views"><input  type="checkbox" id="dm_o_views">视图</label>
+            <label class="stx-check" for="dm_o_sequences"><input  type="checkbox" id="dm_o_sequences">序列</label>
+            <label class="stx-check" for="dm_o_comments"><input  type="checkbox" id="dm_o_comments">表/列注释</label>
+            <label class="stx-check" for="dm_o_synonyms"><input  type="checkbox" id="dm_o_synonyms">同义词</label>
+            <label class="stx-check" for="dm_o_packages"><input  type="checkbox" id="dm_o_packages">程序包</label>
+            <label class="stx-check" for="dm_o_types"><input  type="checkbox" id="dm_o_types">自定义类型</label>
+            <label class="stx-check" for="dm_o_routines"><input  type="checkbox" id="dm_o_routines">函数/存储过程</label>
+            <label class="stx-check" for="dm_o_triggers"><input  type="checkbox" id="dm_o_triggers">触发器</label>
           </div>
-          <div class="form-text">同构/同族目标直通重建（同义词/程序包/类型支持 Oracle↔达梦 同族互迁）；异构目标视图/序列/注释做方言适配，其余对象导出源码待人工适配（不伪装成功）。MySQL 目标无序列/同义词/程序包对象。</div>
+          <div class="stx-hint">同构/同族目标直通重建（同义词/程序包/类型支持 Oracle↔达梦 同族互迁）；异构目标视图/序列/注释做方言适配，其余对象导出源码待人工适配（不伪装成功）。MySQL 目标无序列/同义词/程序包对象。</div>
         </div>
         <div class="mt-2">
-          <label class="form-label">并行度（可选，多表并行迁移，对标 DTS 迁移并行度）</label>
-          <select class="form-select" id="dm_parallel" style="max-width:200px">
+          <label class="stx-label">并行度（可选，多表并行迁移，对标 DTS 迁移并行度）</label>
+          <select class="stx-select" id="dm_parallel" style="max-width:200px">
             <option value="1" selected>1（串行，默认）</option>
             <option value="2">2</option>
             <option value="4">4</option>
@@ -148,42 +134,42 @@
           <div class="small text-muted">每张表独立引擎实例并发迁移（连接互不共享）；并行度受目标端写入能力约束，小表集建议串行。</div>
         </div>
         <div class="mt-2">
-          <label class="form-label">排除表清单（可选，逗号分隔，对标 KDTS「排除指定表」）</label>
-          <input class="form-control font-monospace" id="dm_exclude_tables"
+          <label class="stx-label">排除表清单（可选，逗号分隔，对标 KDTS「排除指定表」）</label>
+          <input class="stx-input font-monospace" id="dm_exclude_tables"
                  placeholder="如 log_2023, tmp_bak, arc_2024">
         </div>
         <div class="mt-2">
-          <label class="form-label">自定义类型映射（可选，JSON——源类型→目标类型，对标 KDTS 类型映射自定义）</label>
-          <input class="form-control font-monospace" id="dm_type_mapping"
+          <label class="stx-label">自定义类型映射（可选，JSON——源类型→目标类型，对标 KDTS 类型映射自定义）</label>
+          <input class="stx-input font-monospace" id="dm_type_mapping"
                  placeholder='如 {"decimal":"NUMBER(10,2)", "varchar":"CLOB"}'>
           <div class="small text-muted">命中即覆盖默认类型矩阵；类型名大小写不敏感、匹配裸类型名（不含精度）。</div>
         </div>
-        <div class="mt-2"><label class="form-label">备注</label>
-          <input class="form-control" id="dm_note" placeholder="迁移原因 / 时间窗口等"></div>
+        <div class="mt-2"><label class="stx-label">备注</label>
+          <input class="stx-input" id="dm_note" placeholder="迁移原因 / 时间窗口等"></div>
       </div>
-      <div class="modal-footer">
-        <button class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
-        <button class="btn btn-primary" id="dbMigrateSaveBtn"><i class="bi bi-play-fill"></i> 创建并执行</button>
-      </div>
-    </div>
-  </div>
-</div>
+      <footer class="stx-modal-foot">
+        <button class="stx-btn stx-btn--outline" data-close>取消</button>
+        <button class="stx-btn" id="dbMigrateSaveBtn"><i class="bi bi-play-fill"></i> 创建并执行</button>
+      </footer>
+    
+  
+</dialog>
 
 <!-- 迁移报告/详情 模态框 -->
-<div class="modal fade" id="dbMigrateDetailModal" tabindex="-1">
-  <div class="modal-dialog modal-lg">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h5 class="modal-title">迁移计划详情与报告</h5>
-        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+<dialog class="stx-modal stx-modal--lg" id="dbMigrateDetailModal">
+  
+    
+      <div class="stx-modal-head">
+        <h5 class="stx-modal-title">迁移计划详情与报告</h5>
+        <button type="button" class="stx-modal-x" data-close aria-label="关闭"><i class="bi bi-x-lg"></i></button>
       </div>
-      <div class="modal-body" id="dbMigrateDetailBody"></div>
-      <div class="modal-footer">
-        <button class="btn btn-secondary" data-bs-dismiss="modal">关闭</button>
-      </div>
-    </div>
-  </div>
-</div>
+      <div class="stx-modal-body" id="dbMigrateDetailBody"></div>
+      <footer class="stx-modal-foot">
+        <button class="stx-btn stx-btn--outline" data-close>关闭</button>
+      </footer>
+    
+  
+</dialog>
 
 <hr class="mt-4">
 <div class="toolbar">
@@ -191,12 +177,12 @@
     <div class="page-title">迁移全流程保护（迁移期间备份接管）</div>
     <div class="page-sub">黄金回退点 + 恢复验证 / 高频增量 / 重心切换与旧库保留</div>
   </div>
-  <button class="btn btn-outline-primary btn-sm" id="newMigrationBtn"><i class="bi bi-plus-lg"></i> 新建迁移保护计划</button>
+  <button class="stx-btn stx-btn--outline stx-btn--sm" id="newMigrationBtn"><i class="bi bi-plus-lg"></i> 新建迁移保护计划</button>
 </div>
 
 <div class="page-card">
   <div class="table-responsive" style="flex:1">
-    <table class="table table-hover align-middle mb-0">
+    <table class="stx-table align-middle mb-0">
       <thead><tr>
         <th>#</th><th>任务</th><th>阶段</th><th>黄金点记录</th><th>校验</th>
         <th>旧库保留(天)</th><th>状态</th><th>备注</th>
@@ -208,44 +194,44 @@
 </div>
 
 <!-- 新建迁移保护计划 模态框 -->
-<div class="modal fade" id="migrationModal" tabindex="-1">
-  <div class="modal-dialog">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h5 class="modal-title">新建迁移保护计划</h5>
-        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+<dialog class="stx-modal" id="migrationModal">
+  
+    
+      <div class="stx-modal-head">
+        <h5 class="stx-modal-title">新建迁移保护计划</h5>
+        <button type="button" class="stx-modal-x" data-close aria-label="关闭"><i class="bi bi-x-lg"></i></button>
       </div>
-      <div class="modal-body">
+      <div class="stx-modal-body">
         <div class="mb-3">
-          <label class="form-label">关联备份任务（迁移源端生产库）*</label>
-          <select class="form-select" id="m_task_id"></select>
+          <label class="stx-label">关联备份任务（迁移源端生产库）*</label>
+          <select class="stx-select" id="m_task_id"></select>
         </div>
         <div class="mb-3">
-          <label class="form-label">触发阶段</label>
-          <select class="form-select" id="m_stage">
+          <label class="stx-label">触发阶段</label>
+          <select class="stx-select" id="m_stage">
             <option value="pre">pre · 黄金回退点（全量备份）</option>
             <option value="mid">mid · 高频增量保护</option>
             <option value="post">post · 重心切换 + 旧库保留</option>
           </select>
         </div>
         <div class="mb-3" id="m_old_retention_wrap">
-          <label class="form-label">旧系统备份保留天数（post 阶段生效）</label>
-          <input type="number" class="form-control" id="m_old_retention_days" value="30">
+          <label class="stx-label">旧系统备份保留天数（post 阶段生效）</label>
+          <input type="number" class="stx-input" id="m_old_retention_days" value="30">
         </div>
         <div class="mb-3">
-          <label class="form-label">备注</label>
-          <textarea class="form-control" id="m_note" rows="2" placeholder="可填写迁移说明"></textarea>
+          <label class="stx-label">备注</label>
+          <textarea class="stx-textarea" id="m_note" rows="2" placeholder="可填写迁移说明"></textarea>
         </div>
       </div>
-      <div class="modal-footer">
-        <button class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
-        <button class="btn btn-primary" id="migrationSaveBtn">保存并触发</button>
-      </div>
-    </div>
-  </div>
-</div>
+      <footer class="stx-modal-foot">
+        <button class="stx-btn stx-btn--outline" data-close>取消</button>
+        <button class="stx-btn" id="migrationSaveBtn">保存并触发</button>
+      </footer>
+    
+  
+</dialog>
 
-<div class="alert alert-info mt-3" role="alert">
+<div class="stx-alert stx-alert--info mt-3" role="alert">
   <i class="bi bi-info-circle"></i> <strong>迁移全流程保护</strong>：<code>pre</code> 对源端生产库做全量备份作为「黄金回退点」，并做恢复验证；<code>mid</code> 对两端库做高频增量/日志备份；<code>post</code> 稳定后将备份重心切到新体系，旧系统备份按设定天数保留后清理。
 </div>
 {% endblock %}

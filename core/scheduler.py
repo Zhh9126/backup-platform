@@ -3025,6 +3025,13 @@ def _start_lease_standby(interval: int = 30):
                 continue
             _logger.warning("本实例接管调度租约（%s），开始注册定时任务", r.get("reason"))
             try:
+                # 接管即成为唯一写者：僵尸 running 清道只能在这里做
+                # （此前只在首次抢到租约的分支跑，重启后若先进入 standby，
+                # 接管成功也不清道，OS 记录会永远停在"已处理 0 个文件"）。
+                _startup_cleanup()
+            except Exception:  # noqa: BLE001
+                _logger.exception("接管租约后启动清道失败（不影响调度）")
+            try:
                 reload_scheduler()
                 from core import lease as _lm
                 _start_lease_heartbeat(_scheduler, _lm.owner_id())
@@ -3034,6 +3041,39 @@ def _start_lease_standby(interval: int = 30):
 
     t = threading.Thread(target=_watch, name="sched-lease-standby", daemon=True)
     t.start()
+
+
+def _startup_cleanup():
+    """启动清道（**只在拿到单实例租约后调用**）。
+
+    服务被 kill/OOM/重启后，任务表与 OS 备份记录可能僵尸停在 running（执行
+    上下文已不存在）——前端会一直显示"执行中"，OS 记录还会停在"已处理 0 个文件"，
+    看起来就是卡死。必须由当前持租约的实例清，standby 实例不能动（另一个活着的
+    实例可能正在真跑备份）。
+    """
+    try:
+        _stale = db.query(
+            "SELECT id FROM backup_tasks WHERE last_status='running' "
+            "AND id NOT IN (SELECT DISTINCT task_id FROM backup_records "
+            "WHERE status='running')") or []
+        if _stale:
+            db.execute(
+                "UPDATE backup_tasks SET last_status='failed' "
+                "WHERE last_status='running' AND id NOT IN "
+                "(SELECT DISTINCT task_id FROM backup_records WHERE status='running')")
+            _logger.warning("启动清道：修正 %s 个任务的僵尸 running 状态（%s）",
+                            len(_stale), [r["id"] for r in _stale][:20])
+    except Exception as _exc:              # noqa: BLE001
+        _logger.warning("启动清道：备份任务僵尸状态修正失败（不影响调度）: %s", _exc)
+    try:
+        from core import os_backup as _osb
+        _swept = _osb.sweep_stale_running()
+        if _swept.get("records") or _swept.get("block_jobs"):
+            _logger.warning(
+                "启动清道：修正 %s 条 OS 备份记录 / %s 个块级作业的僵尸 running",
+                _swept.get("records"), _swept.get("block_jobs"))
+    except Exception as _exc:              # noqa: BLE001
+        _logger.warning("启动清道：OS 备份僵尸记录清理失败（不影响调度）: %s", _exc)
 
 
 def start_scheduler():
@@ -3047,6 +3087,7 @@ def start_scheduler():
                 _r = _lease_mod.acquire(owner=_lease_mod.owner_id())
                 if _r.get("acquired"):
                     _start_lease_heartbeat(_scheduler, _lease_mod.owner_id())
+                    _startup_cleanup()
                     _reload_scheduler_locked()
                     _logger.warning("调度器 standby → 已接管租约并启动"
                                     "（%s）", _r.get("reason"))
@@ -3078,20 +3119,7 @@ def start_scheduler():
         return _scheduler
     _logger.info("调度器已获取单实例租约（%s）", _lk.get("reason"))
     _start_lease_heartbeat(_scheduler, _lease_owner)
-    # 启动清道：服务中断（kill/OOM/重启）后任务表 last_status 可能僵尸停在
-    # running（执行上下文已不存在）——修正为 failed，避免前端误显示「停止」
-    # 按钮、点击又报「当前没有运行中的备份任务」。
-    _stale = db.query(
-        "SELECT id FROM backup_tasks WHERE last_status='running' "
-        "AND id NOT IN (SELECT DISTINCT task_id FROM backup_records "
-        "WHERE status='running')") or []
-    if _stale:
-        db.execute(
-            "UPDATE backup_tasks SET last_status='failed' "
-            "WHERE last_status='running' AND id NOT IN "
-            "(SELECT DISTINCT task_id FROM backup_records WHERE status='running')")
-        _logger.warning("启动清道：修正 %s 个任务的僵尸 running 状态（%s）",
-                        len(_stale), [r["id"] for r in _stale][:20])
+    _startup_cleanup()
     for task in models.list_tasks(enabled=True):
         _register(_scheduler, task)
     for st in models.list_sync_tasks(enabled=True):

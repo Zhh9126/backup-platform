@@ -102,7 +102,7 @@ def create_app() -> Flask:
                         'font-family:system-ui,sans-serif">'
                         '<h3>403 · 功能项不可用</h3>'
                         '<p>' + _tip + '（' + _p + '）</p>'
-                        '<p><a href="/">返回仪表盘</a> · '
+                        '<p><a href="/">返回仪表看板</a> · '
                         '<a href="/settings">系统设置</a></p></div>', 403)
         except Exception:
             pass
@@ -214,10 +214,10 @@ def create_app() -> Flask:
             _brand = _brand_mod.get_brand()
         except Exception as e:  # noqa: BLE001
             print(f"[startup] 品牌设置读取失败（回落默认）: {e}")
-            _brand = {"name": "AIDBM", "title": "仪表盘",
+            _brand = {"name": "AIDBM", "title": "仪表看板",
                       "login_logo": "", "sidebar_logo": "",
                       "has_login_logo": False, "has_sidebar_logo": False,
-                      "defaults": {"name": "AIDBM", "title": "仪表盘"},
+                      "defaults": {"name": "AIDBM", "title": "仪表看板"},
                       "max_bytes": 2 * 1024 * 1024, "max_text_len": 32}
         try:
             from api.system import build_meta
@@ -542,10 +542,28 @@ def create_app() -> Flask:
     def logs_page():
         return render_template("logs.html", page="logs")
 
+    @app.route("/hosts")
+    @login_required
+    def hosts_page():
+        """主机纳管（独立一级菜单）：SSH 凭据 / 已装 Agent 主机，供各类备份任务复用执行通道。"""
+        return render_template("hosts.html", page="hosts")
+
     @app.route("/file_backup")
     @login_required
     def file_backup_page():
         return render_template("file_backup.html", page="file_backup", test_record_category="storage")
+
+    @app.route("/file-sync")
+    @login_required
+    def file_sync_page():
+        """文件实时同步（原文件备份页内嵌卡片，独立成「实时备份」二级菜单）。"""
+        return render_template("file_sync.html", page="file_sync")
+
+    @app.route("/win-protect")
+    @login_required
+    def win_protect_page():
+        """Windows 客户端防护（Defender 受控文件夹访问 / NTFS 拒绝删除）。"""
+        return render_template("win_protect.html", page="win_protect")
 
     @app.route("/volume_cdp")
     @login_required
@@ -576,6 +594,12 @@ def create_app() -> Flask:
     def netdev_page():
         """网络设备配置备份（交换机 / 路由器 / 防火墙，自定义指令，SSH 探测与远程 FTP 存储）。"""
         return render_template("netdev.html", page="netdev")
+
+    @app.route("/file-migrate")
+    @login_required
+    def file_migrate_page():
+        """文件迁移（「数据迁移」二级菜单）：主机间目录对拷 + 一致性校验。"""
+        return render_template("file_migrate.html", page="file_migrate")
 
     @app.route("/sync")
     @login_required
@@ -751,6 +775,12 @@ def create_app() -> Flask:
     @login_required
     def ai_backup_page():
         return render_template("ai_backup.html", page="ai_backup")
+
+    @app.route("/rag_backup")
+    @login_required
+    def rag_backup_page():
+        """RAG备份（独立一级菜单）：多向量库快照 + 配置指纹 / 质量基线 / 异机恢复校验。"""
+        return render_template("rag_backup.html", page="rag_backup")
 
     @app.route("/realtime")
     @login_required

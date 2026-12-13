@@ -276,6 +276,31 @@ def estimate_reuse(path_a: str, path_b: str, block_size: int = 4 * 1024 * 1024,
     }
 
 
+def iter_fixed_chunks(stream, block_size: int = 1024 * 1024):
+    """流式**固定块**分块（整卷/整机大备份的快速通道）。
+
+    为什么需要：纯 Python 的 CDC 只有约 5MB/s，几十上百 GB 的整机备份要跑十几小时；
+    固定块切分只做 read + 哈希，吞吐能到几十 MB/s。代价是"内容平移"后块边界
+    不再对齐（去重率下降），因此默认仍用 CDC，由调用方按场景显式选择。
+
+    注意 ``stream.read(n)`` 可能短读（SSH 管道常见），必须填满再切，否则块大小
+    不均会让去重命中率崩掉。
+    """
+    bs = max(4096, int(block_size))
+    off = 0
+    while True:
+        buf = bytearray()
+        while len(buf) < bs:
+            piece = stream.read(bs - len(buf))
+            if not piece:
+                break
+            buf += piece
+        if not buf:
+            break
+        yield off, bytes(buf)
+        off += len(buf)
+
+
 def iter_file_chunks(stream, min_size=DEFAULT_MIN_SIZE, avg_size=DEFAULT_AVG_SIZE,
                      max_size=DEFAULT_MAX_SIZE):
     """有界窗口分块，与 cut_points 的整文件边界保持一致。"""

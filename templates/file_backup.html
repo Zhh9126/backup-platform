@@ -1,38 +1,25 @@
 {% extends "base.html" %}
 {% block content %}
-<!-- ============ 主机纳管 ============ -->
 <div class="toolbar" id="fileToolbar">
   <div>
     <div class="page-title">文件备份</div>
-    <div class="page-sub">无需安装 Agent，基于 SSH 直连实现文件 / 目录的实时备份与恢复</div>
+    <div class="page-sub">无需安装 Agent，基于 SSH / Agent 通道实现文件 / 目录的备份与恢复（主机凭据在「主机纳管」维护）</div>
   </div>
-  <button class="btn btn-primary" id="newHostBtn"><i class="bi bi-hdd-network"></i> 纳管主机</button>
-  <button class="btn btn-outline-secondary btn-sm" onclick="refreshFileBackup()" title="刷新"><i class="bi bi-arrow-clockwise"></i> 刷新</button>
-  <a class="btn btn-outline-info btn-sm" href="/api/tasks/template?type=file" title="下载CSV模板"><i class="bi bi-file-earmark-spreadsheet"></i> 模板</a>
-  <button class="btn btn-outline-success btn-sm" onclick="importFileTasksCsv()" title="批量导入CSV"><i class="bi bi-upload"></i> 导入</button>
-</div>
-
-<div class="page-card" id="fileHostsCard">
-  <div class="card-section-title"><i class="bi bi-server"></i> 已纳管主机</div>
-  <div class="table-responsive" style="flex:1">
-    <table class="table table-hover align-middle mb-0">
-      <thead><tr>
-        <th>#</th><th>名称</th><th>连接标识</th><th>地址</th><th>认证</th>
-        <th>状态</th><th class="text-end">操作</th>
-      </tr></thead>
-      <tbody id="hostTable"></tbody>
-    </table>
-  </div>
+  <a class="stx-btn stx-btn--outline stx-btn--sm" href="/hosts" title="主机纳管：维护 SSH / Agent 执行通道凭据"><i class="bi bi-hdd-network"></i> 主机纳管</a>
+  <a class="stx-btn stx-btn--outline stx-btn--sm" href="/file-sync" title="文件实时同步：按间隔只拉取变更文件，版本化保留"><i class="bi bi-broadcast-pin"></i> 实时同步</a>
+  <button class="stx-btn stx-btn--outline stx-btn--sm" onclick="refreshFileBackup()" title="刷新"><i class="bi bi-arrow-clockwise"></i> 刷新</button>
+  <a class="stx-btn stx-btn--outline stx-btn--sm" href="/api/tasks/template?type=file" title="下载导入模板（Excel：填写说明 / 备份任务清单 / 取值参考，含 Agent 通道与示例行）"><i class="bi bi-file-earmark-spreadsheet"></i> 模板</a>
+  <button class="stx-btn stx-btn--outline stx-btn--sm" onclick="importFileTasksCsv()" title="批量导入：支持 Excel(.xlsx) 与 CSV，中英表头均可"><i class="bi bi-upload"></i> 导入</button>
 </div>
 
 <!-- ============ 文件备份任务 ============ -->
-<div class="page-card mt-4" id="fileTasksCard">
+<div class="page-card" id="fileTasksCard">
   <div class="card-section-title d-flex justify-content-between align-items-center">
     <span><i class="bi bi-folder2-open"></i> 文件备份任务</span>
-    <button class="btn btn-sm btn-primary" id="newFileTaskBtn"><i class="bi bi-plus-lg"></i> 新建任务</button>
+    <button class="stx-btn stx-btn--sm" id="newFileTaskBtn"><i class="bi bi-plus-lg"></i> 新建任务</button>
   </div>
   <div class="table-responsive" style="flex:1">
-    <table class="table table-hover align-middle mb-0">
+    <table class="stx-table align-middle mb-0">
       <thead><tr>
         <th>#</th><th>业务系统</th><th>名称</th><th>源</th><th>目标</th><th>备份 IP</th><th>备份类型</th>
         <th>调度</th><th>状态</th><th class="text-end">操作</th>
@@ -43,62 +30,43 @@
 </div>
 
 <!-- ============ P1-4：文件推送式实时同步（零 Agent） ============ -->
-<div class="page-card mt-4" id="fileSyncCard">
-  <div class="card-section-title d-flex justify-content-between align-items-center">
-    <span><i class="bi bi-broadcast-pin"></i> 文件实时同步（指纹轮询 · 零 Agent）
-      <span class="text-muted small ms-2">源端零安装：平台周期只读指纹扫描，仅拉取变更文件，版本化保留</span></span>
-    <div class="d-flex gap-2">
-      <button class="btn btn-sm btn-outline-secondary" onclick="loadFileSync()"><i class="bi bi-arrow-clockwise"></i> 刷新</button>
-      <button class="btn btn-sm btn-primary" onclick="openFileSyncModal()"><i class="bi bi-plus-lg"></i> 新建同步任务</button>
-    </div>
-  </div>
-  <div class="table-responsive">
-    <table class="table table-hover align-middle mb-0">
-      <thead><tr>
-        <th>#</th><th>名称</th><th>源主机</th><th>源路径</th><th>间隔</th><th>版本保留</th><th>状态</th><th class="text-end">操作</th>
-      </tr></thead>
-      <tbody id="fsTaskTable"><tr><td colspan="8" class="text-center text-muted">加载中…</td></tr></tbody>
-    </table>
-  </div>
-</div>
-
 <!-- ============ 文件备份任务 整页向导（对标英方；点新建=整页展开） ============ -->
 <div class="task-page d-none" id="fileTaskModal">
   <div class="task-page-inner">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h5 class="modal-title" id="fileTaskModalTitle">新建文件备份任务</h5>
-        <button type="button" class="btn-close" onclick="closeFileTaskWizard()" title="关闭并返回列表"></button>
+    <div class="task-page-card">
+      <div class="task-page-card-head">
+        <h5 class="task-page-card-title" id="fileTaskModalTitle">新建文件备份任务</h5>
+        <button type="button" class="stx-btn stx-btn--icon stx-btn--ghost" onclick="closeFileTaskWizard()" title="关闭并返回列表" aria-label="关闭"><i class="bi bi-x-lg"></i></button>
       </div>
-      <div class="modal-body">
+      <div class="task-page-card-body">
         <form id="fileTaskForm">
           <input type="hidden" id="f_id">
           <!-- 向导步骤条 -->
           <div class="wiz-steps mb-3" id="fileWizSteps">
             <div class="wiz-step active" data-step="1"><span class="wiz-dot">1</span><span class="wiz-label">基本参数</span></div>
             <div class="wiz-arrow"></div>
-            <div class="wiz-step" data-step="2"><span class="wiz-dot">2</span><span class="wiz-label">源与目标</span></div>
+            <div class="wiz-step" data-step="2"><span class="wiz-dot">2</span><span class="wiz-label">备份源与存储</span></div>
             <div class="wiz-arrow"></div>
             <div class="wiz-step" data-step="3"><span class="wiz-dot">3</span><span class="wiz-label">备份选项</span></div>
             <div class="wiz-arrow"></div>
             <div class="wiz-step" data-step="4"><span class="wiz-dot"><i class="bi bi-check-lg"></i></span><span class="wiz-label">备份计划&确认</span></div>
           </div>
 
-          <!-- 步骤 1：基本参数 -->
+          <!-- 步骤 1：基本参数（三列铺满一行，不留空栅格） -->
           <div class="fwiz-pane" data-step="1">
           <div class="row g-3">
-            <div class="col-md-6">
-              <label class="form-label">业务系统 *</label>
-              <input class="form-control" id="f_biz_system" placeholder="如：OA 办公系统、核心交易库" required>
-              <div class="form-text">用于备份/恢复记录统一展示；任务名称仅用于任务管理</div>
+            <div class="col-md-4">
+              <label class="stx-label">业务系统 *</label>
+              <input class="stx-input" id="f_biz_system" placeholder="如：OA 办公系统、核心交易库" required>
+              <div class="stx-hint">用于备份/恢复记录统一展示；任务名称仅用于任务管理</div>
             </div>
-            <div class="col-md-6">
-              <label class="form-label">任务名称 *</label>
-              <input class="form-control" id="f_name" required>
+            <div class="col-md-4">
+              <label class="stx-label">任务名称 *</label>
+              <input class="stx-input" id="f_name" required>
             </div>
-            <div class="col-md-6">
-              <label class="form-label">备份类型</label>
-              <select class="form-select" id="f_backup_type">
+            <div class="col-md-4">
+              <label class="stx-label">备份类型</label>
+              <select class="stx-select" id="f_backup_type">
                 <option value="full">全量</option>
                 <option value="incremental">增量</option>
                 <option value="mixed">组合（全量+增量）</option>
@@ -110,47 +78,66 @@
           <!-- 步骤 2：源与目标 -->
           <div class="fwiz-pane d-none" data-step="2">
           <div class="row g-3">
-            <div class="col-md-6">
-              <label class="form-label">源类型</label>
-              <select class="form-select" id="f_source_type">
+            <div class="col-md-4">
+              <label class="stx-label">备份通道</label>
+              <select class="stx-select" id="f_backup_transport" onchange="refreshFileHostSelects()"
+                      title="Agent 代理：数据经源/目标机 Agent，被备份主机不用开 SSH；直连：平台经 SSH 直连；自动：有在线 Agent 时优先用 Agent">
+                <option value="auto">自动（有 Agent 优先）</option>
+                <option value="lanfree">Agent 代理（LAN-Free，免 SSH）</option>
+                <option value="lan">直连（SSH）</option>
+              </select>
+              <div class="stx-hint">Agent 代理免 SSH；直连走 SSH；自动优先用在线 Agent</div>
+            </div>
+            <div class="col-md-4">
+              <label class="stx-label">源类型</label>
+              <select class="stx-select" id="f_source_type">
                 <option value="local">本地目录</option>
-                <option value="remote">远程主机 (SSH 无 Agent)</option>
+                <option value="remote">远程主机</option>
               </select>
             </div>
-            <div class="col-md-6 f-remote-only d-none">
-              <label class="form-label">远程主机 *</label>
-              <select class="form-select" id="f_remote_host"></select>
+            <div class="col-md-4 f-remote-only">
+              <label class="stx-label">源远程主机</label>
+              <select class="stx-select" id="f_remote_host"></select>
+              <div class="stx-hint" id="f_remote_host_tip">源类型选「远程主机」时必选</div>
             </div>
-            <div class="col-12">
+            <div class="col-md-8">
               <div class="d-flex align-items-center justify-content-between">
-                <label class="form-label mb-1">源路径（每行一个）</label>
-                <button class="btn btn-outline-primary btn-sm" type="button" id="f_discover_shares_btn"
+                <label class="stx-label mb-1">源路径（每行一个）</label>
+                <button class="stx-btn stx-btn--outline stx-btn--sm" type="button" id="f_discover_shares_btn"
                         onclick="discoverShares()" title="SSH 只读枚举 NAS 全部共享目录（自动过滤 @ 系统目录），一键填入源路径——用于备份 NAS 全部数据">
                   <i class="bi bi-search"></i> 发现 NAS 共享目录
                 </button>
               </div>
-              <textarea class="form-control" id="f_source_paths" rows="4" placeholder="/data/app&#10;/etc/nginx/conf.d&#10;（群晖：点上方按钮自动枚举 /volume1/video、/volume1/photo 等）"></textarea>
-              <div class="form-text">备份 NAS 全部数据：源类型选「远程主机」，选好群晖主机后点「发现 NAS 共享目录」自动填入全部共享文件夹。</div>
+              <textarea class="stx-textarea" id="f_source_paths" rows="4" placeholder="/data/app&#10;/etc/nginx/conf.d&#10;（群晖：点上方按钮自动枚举 /volume1/video、/volume1/photo 等）"></textarea>
+              <div class="stx-hint">备份 NAS 全部数据：源类型选「远程主机」，选好群晖主机后点「发现 NAS 共享目录」自动填入全部共享文件夹。</div>
             </div>
 
-            <div class="col-md-6">
-              <label class="form-label">目标类型</label>
-              <select class="form-select" id="f_target_type">
+            <!-- 备份产物统一进平台存储：不再让用户选「目标主机/目标路径」。
+                 存量任务的自定义落点仍保存在隐藏字段里（不破坏既有产物位置），
+                 需要"主机之间对拷"请用「数据迁移 → 文件迁移」。 -->
+            <div class="d-none" id="f_legacy_target_box">
+              <select class="stx-select" id="f_target_type">
                 <option value="local">本地目录</option>
-                <option value="remote">远程主机 (SSH 无 Agent)</option>
+                <option value="remote">远程主机</option>
               </select>
+              <select class="stx-select" id="f_target_host"></select>
+              <input class="stx-input" id="f_target_path">
             </div>
-            <div class="col-md-6 f-target-remote d-none">
-              <label class="form-label">目标远程主机 *</label>
-              <select class="form-select" id="f_target_host"></select>
+            <div class="col-md-4">
+              <label class="stx-label">备份存储</label>
+              <div class="stx-alert border small mb-0 py-2">
+                <i class="bi bi-hdd-stack me-1"></i>
+                备份产物统一存放到 <b>平台备份存储</b>（可在「存储管理」配置落点 / 去重池 / 不可变锁定），
+                当前落点：<code id="f_store_now">平台默认目录</code>
+                <div class="text-muted mt-1">
+                  要把数据搬到另一台主机（如旧 NAS → 新 NAS、源端对拷）？请用
+                  <a href="/file-migrate">数据迁移 → 文件迁移</a>，它会做逐文件一致性校验。
+                </div>
+              </div>
             </div>
             <div class="col-12">
-              <label class="form-label">目标路径 *</label>
-              <input class="form-control" id="f_target_path" placeholder="/backup/file_tasks">
-            </div>
-            <div class="col-12">
-              <label class="form-label">排除规则（每行一个，支持通配符）</label>
-              <textarea class="form-control" id="f_exclude_patterns" rows="2" placeholder="*.tmp&#10;*.log&#10;__pycache__"></textarea>
+              <label class="stx-label">排除规则（每行一个，支持通配符）</label>
+              <textarea class="stx-textarea" id="f_exclude_patterns" rows="2" placeholder="*.tmp&#10;*.log&#10;__pycache__"></textarea>
             </div>
           </div>
           </div>
@@ -159,149 +146,125 @@
           <div class="fwiz-pane d-none" data-step="3">
           <div class="row g-3">
             <div class="col-12">
-              <div class="form-check">
-                <input class="form-check-input" type="checkbox" id="f_mirror_mode">
-                <label class="form-check-label" for="f_mirror_mode">
+              <label class="stx-check" for="f_mirror_mode"><input  type="checkbox" id="f_mirror_mode">
                   镜像备份模式（备份目录与源服务器完全一致，复制文件夹即可恢复；另维护 mirror_latest 最新视图可直接挂载使用）
                 </label>
-              </div>
             </div>
             <div class="col-12 f-src-remote-box">
-              <div class="form-check">
-                <input class="form-check-input" type="checkbox" id="f_source_dedup">
-                <label class="form-check-label" for="f_source_dedup">
+              <label class="stx-check" for="f_source_dedup"><input  type="checkbox" id="f_source_dedup">
                   源端传输去重（远程源生效：源端分块算指纹，重复块不走网络，仅传输新增数据；首轮建立块库，次轮起节省带宽）
                 </label>
-              </div>
             </div>
             <div class="col-12 f-src-remote-box">
-              <div class="form-check">
-                <input class="form-check-input" type="checkbox" id="f_stream_to_pool">
-                <label class="form-check-label" for="f_stream_to_pool">
+              <label class="stx-check" for="f_stream_to_pool"><input  type="checkbox" id="f_stream_to_pool">
                   流式直采入去重池（推荐）：传输过程中边收边切块写入去重仓库，被备份主机不落完整暂存文件、平台也不留中间大文件，备份完成即可在池内恢复
                 </label>
-              </div>
               <div class="mt-2" style="max-width:460px">
-                <label class="form-label small mb-1" for="f_pool_target_id">目标去重池</label>
-                <select class="form-select form-select-sm" id="f_pool_target_id">
+                <label class="stx-label small mb-1" for="f_pool_target_id">目标去重池</label>
+                <select class="stx-select stx-select--sm" id="f_pool_target_id">
                   <option value="">自动（第一个已启用的去重池）</option>
                 </select>
-                <div class="form-text">仅在目标为「内容寻址去重仓库」时生效；没有去重池时仍按普通方式落本地产物</div>
+                <div class="stx-hint">仅在目标为「内容寻址去重仓库」时生效；没有去重池时仍按普通方式落本地产物</div>
               </div>
             </div>
             <div class="col-12">
-              <div class="form-check">
-                <input class="form-check-input" type="checkbox" id="f_mirror_full_tree">
-                <label class="form-check-label" for="f_mirror_full_tree">
+              <label class="stx-check" for="f_mirror_full_tree"><input  type="checkbox" id="f_mirror_full_tree">
                   增量镜像也生成与源完全一致的完整目录（默认增量目录只含变化文件；开启后增量目录为完整树，稀疏变化集另存 mirror_inc_changes_*）
                 </label>
-              </div>
+            </div>
+            <div class="col-12 f-src-remote-box">
+              <label class="stx-check" for="f_win_hash_verify"><input  type="checkbox" id="f_win_hash_verify">
+                  Windows 精确内容指纹（PowerShell Get-FileHash SHA256；默认仅按大小 + LastWriteTimeUtc 判变化）
+                </label>
+                <div class="stx-hint">开启后可识别「时间戳被还原但内容已改写」，代价是每轮对每个文件读盘算哈希；仅对 Windows 远程源生效，DSM 侧零安装。</div>
             </div>
             <div class="col-md-6">
-              <label class="form-label">重复数据删除范围</label>
-              <select class="form-select form-select-sm" id="f_dedup_scope">
+              <label class="stx-label">重复数据删除范围</label>
+              <select class="stx-select stx-select--sm" id="f_dedup_scope">
                 <option value="global">全局共享（跨任务/跨周期，最高节省率）</option>
                 <option value="cycle">周期内局部重删 · 跨周期不重删（提升数据安全）</option>
               </select>
-              <div class="form-text">周期以最近一次成功全量备份为界；跨周期不复用旧字节可避免块库损坏扩散</div>
+              <div class="stx-hint">周期以最近一次成功全量备份为界；跨周期不复用旧字节可避免块库损坏扩散</div>
             </div>
 
-            <div class="col-12 f-src-remote-box">
-              <div class="form-check">
-                <input class="form-check-input" type="checkbox" id="f_win_hash_verify">
-                <label class="form-check-label" for="f_win_hash_verify">
-                  Windows 精确内容指纹（PowerShell Get-FileHash SHA256；默认仅按大小 + LastWriteTimeUtc 判变化）
-                </label>
-                <div class="form-text">开启后可识别「时间戳被还原但内容已改写」，代价是每轮对每个文件读盘算哈希；仅对 Windows 远程源生效，DSM 侧零安装。</div>
-              </div>
-            </div>
             <div class="col-md-6 f-src-remote-box">
-              <label class="form-label">Windows 指纹清单上限（文件数）</label>
-              <input class="form-control form-control-sm" id="f_win_max_files" type="number" min="1" value="50000">
-              <div class="form-text">超限会中止增量并诚实回退全量，避免不完整清单被误判成「文件全部被删」</div>
+              <label class="stx-label">Windows 指纹清单上限（文件数）</label>
+              <input class="stx-input stx-input--sm" id="f_win_max_files" type="number" min="1" value="50000">
+              <div class="stx-hint">超限会中止增量并诚实回退全量，避免不完整清单被误判成「文件全部被删」</div>
             </div>
 
             <div class="col-md-4">
-              <label class="form-label">保留天数</label>
-              <input class="form-control" id="f_retention_days" type="number" value="30">
+              <label class="stx-label">保留天数</label>
+              <input class="stx-input" id="f_retention_days" type="number" value="30">
             </div>
             <div class="col-md-4">
-              <label class="form-label">流量控制（限速）</label>
+              <label class="stx-label">流量控制（限速）</label>
               <div class="input-group input-group-sm">
-                <input type="number" class="form-control" id="f_bandwidth_limit" min="0" value="0">
+                <input type="number" class="stx-input" id="f_bandwidth_limit" min="0" value="0">
                 <span class="input-group-text">KB/s</span>
               </div>
-              <div class="form-text">0 = 不限速；Linux 部署机需安装 pv 才能生效</div>
+              <div class="stx-hint">0 = 不限速；Linux 部署机需安装 pv 才能生效</div>
             </div>
             <div class="col-md-4">
-              <label class="form-label">压缩级别</label>
+              <label class="stx-label">压缩级别</label>
               <div class="input-group input-group-sm">
-                <input type="number" class="form-control" id="f_compress_level" min="0" max="22" value="0">
+                <input type="number" class="stx-input" id="f_compress_level" min="0" max="22" value="0">
                 <span class="input-group-text">0=默认</span>
               </div>
-              <div class="form-text">0 跟随引擎默认（zstd 10）；1~22 自定义压缩级别</div>
+              <div class="stx-hint">0 跟随引擎默认（zstd 10）；1~22 自定义压缩级别</div>
             </div>
 
             <div class="col-12">
-              <div class="form-check form-check-inline">
-                <input class="form-check-input" type="checkbox" id="f_enabled" checked>
-                <label class="form-check-label">启用</label>
-              </div>
-              <div class="form-check form-check-inline">
-                <input class="form-check-input" type="checkbox" id="f_demo_only">
-                <label class="form-check-label">演示模式（生成仿真占位备份）</label>
-              </div>
-              <div class="form-check form-check-inline">
-                <input class="form-check-input" type="checkbox" id="f_encrypt_pool">
-                <label class="form-check-label">存储池加密（AES-256-GCM）</label>
-              </div>
-              <div class="form-text">需在服务端设置环境变量 BACKUP_POOL_KEY；否则备份时自动跳过加密</div>
+              <label class="stx-check"><input  type="checkbox" id="f_enabled" checked>启用</label>
+              <label class="stx-check"><input  type="checkbox" id="f_demo_only">演示模式（生成仿真占位备份）</label>
+              <label class="stx-check"><input  type="checkbox" id="f_encrypt_pool">存储池加密（AES-256-GCM）</label>
+              <div class="stx-hint">需在服务端设置环境变量 BACKUP_POOL_KEY；否则备份时自动跳过加密</div>
             </div>
           </div>
           </div>
 
           <!-- 步骤 4：备份计划 & 确认 -->
           <div class="fwiz-pane d-none" data-step="4">
-            <div class="alert alert-light py-2 small text-muted mb-3">
+            <div class="stx-alert py-2 small text-muted mb-3">
               <i class="bi bi-info-circle"></i> 设置调度计划并核对配置摘要，确认无误后点击「保存」。
             </div>
 
             <!-- 按天选择调度区 -->
             <div class="d-none" id="f_mixed_schedule_box">
-              <div class="alert alert-light py-2 mb-2 small text-muted" id="f_schedule_tip">
+              <div class="stx-alert py-2 mb-2 small text-muted" id="f_schedule_tip">
                 组合备份：分别设置「全量」与「增量」的运行星期与时间。不勾选任何星期 = 该子任务不自动调度（可手动触发）。
               </div>
               <div class="row g-3">
                 <div class="col-md-6 border-end" id="f_full_schedule_col">
-                  <label class="form-label text-primary">全量调度（按天）</label>
+                  <label class="stx-label text-primary">全量调度（按天）</label>
                   <div class="d-flex flex-wrap gap-1 mb-2" id="f_full_days">
-                    <div class="form-check form-check-inline"><input class="form-check-input" type="checkbox" value="0" id="f_full_d0"><label class="form-check-label small" for="f_full_d0">一</label></div>
-                    <div class="form-check form-check-inline"><input class="form-check-input" type="checkbox" value="1" id="f_full_d1"><label class="form-check-label small" for="f_full_d1">二</label></div>
-                    <div class="form-check form-check-inline"><input class="form-check-input" type="checkbox" value="2" id="f_full_d2"><label class="form-check-label small" for="f_full_d2">三</label></div>
-                    <div class="form-check form-check-inline"><input class="form-check-input" type="checkbox" value="3" id="f_full_d3"><label class="form-check-label small" for="f_full_d3">四</label></div>
-                    <div class="form-check form-check-inline"><input class="form-check-input" type="checkbox" value="4" id="f_full_d4"><label class="form-check-label small" for="f_full_d4">五</label></div>
-                    <div class="form-check form-check-inline"><input class="form-check-input" type="checkbox" value="5" id="f_full_d5"><label class="form-check-label small" for="f_full_d5">六</label></div>
-                    <div class="form-check form-check-inline"><input class="form-check-input" type="checkbox" value="6" id="f_full_d6"><label class="form-check-label small" for="f_full_d6">日</label></div>
+                    <label class="stx-check small" for="f_full_d0"><input  type="checkbox" value="0" id="f_full_d0">一</label>
+                    <label class="stx-check small" for="f_full_d1"><input  type="checkbox" value="1" id="f_full_d1">二</label>
+                    <label class="stx-check small" for="f_full_d2"><input  type="checkbox" value="2" id="f_full_d2">三</label>
+                    <label class="stx-check small" for="f_full_d3"><input  type="checkbox" value="3" id="f_full_d3">四</label>
+                    <label class="stx-check small" for="f_full_d4"><input  type="checkbox" value="4" id="f_full_d4">五</label>
+                    <label class="stx-check small" for="f_full_d5"><input  type="checkbox" value="5" id="f_full_d5">六</label>
+                    <label class="stx-check small" for="f_full_d6"><input  type="checkbox" value="6" id="f_full_d6">日</label>
                   </div>
                   <div class="input-group input-group-sm">
                     <span class="input-group-text">时间</span>
-                    <input type="time" class="form-control" id="f_full_time" value="02:00">
+                    <input type="time" class="stx-input" id="f_full_time" value="02:00">
                   </div>
                 </div>
                 <div class="col-md-6" id="f_incremental_schedule_col">
-                  <label class="form-label text-success">增量调度（按天）</label>
+                  <label class="stx-label text-success">增量调度（按天）</label>
                   <div class="d-flex flex-wrap gap-1 mb-2" id="f_incremental_days">
-                    <div class="form-check form-check-inline"><input class="form-check-input" type="checkbox" value="0" id="f_inc_d0"><label class="form-check-label small" for="f_inc_d0">一</label></div>
-                    <div class="form-check form-check-inline"><input class="form-check-input" type="checkbox" value="1" id="f_inc_d1"><label class="form-check-label small" for="f_inc_d1">二</label></div>
-                    <div class="form-check form-check-inline"><input class="form-check-input" type="checkbox" value="2" id="f_inc_d2"><label class="form-check-label small" for="f_inc_d2">三</label></div>
-                    <div class="form-check form-check-inline"><input class="form-check-input" type="checkbox" value="3" id="f_inc_d3"><label class="form-check-label small" for="f_inc_d3">四</label></div>
-                    <div class="form-check form-check-inline"><input class="form-check-input" type="checkbox" value="4" id="f_inc_d4"><label class="form-check-label small" for="f_inc_d4">五</label></div>
-                    <div class="form-check form-check-inline"><input class="form-check-input" type="checkbox" value="5" id="f_inc_d5"><label class="form-check-label small" for="f_inc_d5">六</label></div>
-                    <div class="form-check form-check-inline"><input class="form-check-input" type="checkbox" value="6" id="f_inc_d6"><label class="form-check-label small" for="f_inc_d6">日</label></div>
+                    <label class="stx-check small" for="f_inc_d0"><input  type="checkbox" value="0" id="f_inc_d0">一</label>
+                    <label class="stx-check small" for="f_inc_d1"><input  type="checkbox" value="1" id="f_inc_d1">二</label>
+                    <label class="stx-check small" for="f_inc_d2"><input  type="checkbox" value="2" id="f_inc_d2">三</label>
+                    <label class="stx-check small" for="f_inc_d3"><input  type="checkbox" value="3" id="f_inc_d3">四</label>
+                    <label class="stx-check small" for="f_inc_d4"><input  type="checkbox" value="4" id="f_inc_d4">五</label>
+                    <label class="stx-check small" for="f_inc_d5"><input  type="checkbox" value="5" id="f_inc_d5">六</label>
+                    <label class="stx-check small" for="f_inc_d6"><input  type="checkbox" value="6" id="f_inc_d6">日</label>
                   </div>
                   <div class="input-group input-group-sm">
                     <span class="input-group-text">时间</span>
-                    <input type="time" class="form-control" id="f_incremental_time" value="02:00">
+                    <input type="time" class="stx-input" id="f_incremental_time" value="02:00">
                   </div>
                 </div>
               </div>
@@ -311,152 +274,14 @@
           </div>
         </form>
       </div>
-      <div class="modal-footer">
-        <button class="btn btn-secondary" onclick="closeFileTaskWizard()">取消</button>
-        <button class="btn btn-outline-secondary" id="fileWizPrev" type="button" style="display:none"><i class="bi bi-arrow-left"></i> 上一步</button>
-        <button class="btn btn-primary" id="fileWizNext" type="button">下一步 <i class="bi bi-arrow-right"></i></button>
-        <button class="btn btn-success" id="fileTaskSaveBtn" style="display:none"><i class="bi bi-check-lg"></i> 保存</button>
+      <div class="task-page-card-foot">
+        <button class="stx-btn stx-btn--outline" onclick="closeFileTaskWizard()">取消</button>
+        <button class="stx-btn stx-btn--outline" id="fileWizPrev" type="button" style="display:none"><i class="bi bi-arrow-left"></i> 上一步</button>
+        <button class="stx-btn" id="fileWizNext" type="button">下一步 <i class="bi bi-arrow-right"></i></button>
+        <button class="stx-btn" id="fileTaskSaveBtn" style="display:none"><i class="bi bi-check-lg"></i> 保存</button>
       </div>
     </div>
   </div>
 </div>
 
-<!-- ============ 主机纳管 模态框 ============ -->
-<div class="modal fade" id="hostModal" tabindex="-1">
-  <div class="modal-dialog modal-dialog-scrollable">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h5 class="modal-title" id="hostModalTitle">纳管主机</h5>
-        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
-      </div>
-      <div class="modal-body">
-        <form id="hostForm">
-          <input type="hidden" id="h_id">
-          <div class="row g-3">
-            <div class="col-md-6">
-              <label class="form-label">主机名称 *</label>
-              <input class="form-control" id="h_name" required>
-            </div>
-            <div class="col-md-6">
-              <label class="form-label">系统类型</label>
-              <select class="form-select" id="h_os_type">
-                <option value="linux">Linux</option>
-                <option value="windows">Windows</option>
-                <option value="synology">群晖 NAS (DSM/Linux)</option>
-              </select>
-            </div>
-            <div class="col-md-8">
-              <label class="form-label">主机地址 *</label>
-              <input class="form-control" id="h_hostname" placeholder="192.168.1.100">
-            </div>
-            <div class="col-md-4">
-              <label class="form-label">端口</label>
-              <input class="form-control" id="h_port" type="number" value="22">
-            </div>
-            <div class="col-md-6">
-              <label class="form-label">用户名</label>
-              <input class="form-control" id="h_username" value="root">
-            </div>
-            <div class="col-md-6">
-              <label class="form-label" title="该纳管记录服务的数据库类型；同一台服务器上的 Oracle 与达梦等多套数据库实例可各自纳管（重复判定 = 连接 + 数据库类型）">数据库类型</label>
-              <select class="form-select" id="h_db_type">
-                <option value="">通用（SSH 备份机）</option>
-                <option value="oracle">Oracle</option>
-                <option value="dameng">达梦</option>
-                <option value="mysql">MySQL</option>
-                <option value="mariadb">MariaDB</option>
-                <option value="postgresql">PostgreSQL</option>
-                <option value="kingbase">金仓</option>
-                <option value="opengauss">openGauss</option>
-                <option value="panwei">磐维</option>
-                <option value="sqlserver">SQL Server</option>
-                <option value="redis">Redis</option>
-                <option value="mongodb">MongoDB</option>
-              </select>
-            </div>
-            <div class="col-md-6">
-              <label class="form-label">认证方式</label>
-              <select class="form-select" id="h_auth_type">
-                <option value="password">密码</option>
-                <option value="key">私钥</option>
-              </select>
-            </div>
-            <div class="col-md-6">
-              <label class="form-label" title="数据库软件的安装属主用户（如 oracle / dmdba / omm / kingbase / postgres）；留空则按数据库类型用默认用户。Oracle、达梦、openGauss、金仓等工具链仅在该用户 profile 中可见，若安装用户与默认不同必须在此填写">数据库 OS 用户</label>
-              <input class="form-control" id="h_db_os_user" placeholder="留空 = 按数据库类型默认（oracle/dmdba/omm…）">
-            </div>
-            <div class="col-md-6 h-pwd-only">
-              <label class="form-label">密码</label>
-              <input class="form-control" id="h_password" type="password" placeholder="留空表示不修改">
-            </div>
-            <div class="col-12 h-key-only d-none">
-              <label class="form-label">私钥（PEM）</label>
-              <textarea class="form-control" id="h_private_key" rows="4" placeholder="-----BEGIN RSA PRIVATE KEY-----"></textarea>
-            </div>
-            <div class="col-12">
-              <label class="form-label">备注</label>
-              <input class="form-control" id="h_remark" placeholder="可选">
-            </div>
-          </div>
-        </form>
-      </div>
-      <div class="modal-footer">
-        <button class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
-        <button class="btn btn-primary" id="hostSaveBtn">保存</button>
-      </div>
-    </div>
-  </div>
-</div>
-
-<!-- Windows客户端防护（防删除 / 防勒索，零安装） -->
-<div class="page-card mt-3">
-  <div class="card-section-title"><i class="bi bi-shield-lock"></i> Windows客户端防护</div>
-  <p class="form-text-hint mb-3">
-    通过已纳管的 Windows OpenSSH 主机下发 <b>Defender 受控文件夹访问</b>（防勒索加密）与
-    <b>NTFS 拒绝删除</b> 策略，被管机<b>不安装任何组件</b>。需管理员权限的账号；
-    下发后请点「核查状态」确认主机侧真实生效。此为源头加固，不替代备份侧不可变锁定。
-  </p>
-  <div class="row g-3">
-    <div class="col-md-3">
-      <label class="form-label">Windows 主机</label>
-      <select class="form-select" id="wp_host"></select>
-    </div>
-    <div class="col-md-3">
-      <label class="form-label">防护模式</label>
-      <select class="form-select" id="wp_mode">
-        <option value="cfa">受控文件夹访问（推荐，防加密）</option>
-        <option value="acl_deny_delete">NTFS 拒绝删除（归档目录）</option>
-        <option value="both">双重防护</option>
-      </select>
-    </div>
-    <div class="col-md-3">
-      <label class="form-label">受保护目录（每行一个）</label>
-      <textarea class="form-control" id="wp_paths" rows="3" placeholder="D:\data&#10;E:\备份"></textarea>
-    </div>
-    <div class="col-md-3">
-      <label class="form-label">授权业务程序（可选，每行一个）</label>
-      <textarea class="form-control" id="wp_apps" rows="3" placeholder="C:\Program Files\app\app.exe"></textarea>
-    </div>
-  </div>
-  <div class="d-flex flex-wrap gap-2 align-items-center mt-2">
-    <button class="btn btn-primary btn-sm" onclick="wpApply()"><i class="bi bi-shield-check"></i> 下发防护</button>
-    <button class="btn btn-outline-secondary btn-sm" onclick="wpCheck()"><i class="bi bi-search"></i> 核查状态</button>
-    <button class="btn btn-outline-warning btn-sm" onclick="wpRemove()"><i class="bi bi-shield-slash"></i> 解除防护</button>
-    <button class="btn btn-outline-secondary btn-sm" onclick="wpSaveRule()"><i class="bi bi-save"></i> 保存为规则</button>
-    <div class="form-check form-check-inline ms-2">
-      <input class="form-check-input" type="checkbox" id="wp_apply_now">
-      <label class="form-check-label small" for="wp_apply_now">保存时立即下发</label>
-    </div>
-  </div>
-  <div class="d-none mt-3">
-    <pre class="small bg-light p-2 rounded" id="wp_result" style="max-height:260px;overflow:auto"></pre>
-  </div>
-  <div class="table-responsive mt-3">
-    <table class="table table-sm align-middle">
-      <thead><tr><th>主机 ID</th><th>目录</th><th>模式</th><th>状态</th><th class="text-end">操作</th></tr></thead>
-      <tbody id="wpRuleTable"></tbody>
-    </table>
-  </div>
-</div>
-<script src="/static/js/win_protect.js?v=2026112915"></script>
 {% endblock %}

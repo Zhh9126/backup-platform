@@ -41,7 +41,7 @@
     $("rcRecords").innerHTML = '<div class="rc-empty"><i class="bi bi-' + icons[state.category] +
       '"></i><h3>' + esc(message || tr("暂无可用恢复点")) +
       '</h3><p>' + esc(tr("先完成一次成功备份，再回到这里选择恢复点。")) +
-      '</p><a class="btn btn-outline-secondary btn-sm" href="' + routes[state.category] + '">' +
+      '</p><a class="stx-btn stx-btn--outline stx-btn--sm" href="' + routes[state.category] + '">' +
       esc(tr("前往备份管理")) + '</a></div>';
   }
   function renderRows() {
@@ -307,11 +307,11 @@
       '</div><div>' + esc(tr("目标位置")) + '：' + esc(selection.destination) +
       '</div></div><p class="small mt-3 mb-0">' + esc(selection.detail) + '</p>';
     return new Promise((resolve) => {
-      const element = $("rcConfirm"), modal = bootstrap.Modal.getOrCreateInstance(element);
+      const element = $("rcConfirm"), modal = STX.modal(element);
       let accepted = false;
-      const accept = () => { accepted = true; modal.hide(); };
+      const accept = () => { accepted = true; modal.close(); };
       $("rcConfirmGo").addEventListener("click", accept, { once: true });
-      element.addEventListener("hidden.bs.modal", () => {
+      element.addEventListener("stx:closed", () => {
         $("rcConfirmGo").removeEventListener("click", accept); resolve(accepted);
       }, { once: true });
       modal.show();

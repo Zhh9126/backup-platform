@@ -149,20 +149,51 @@ def _blob_path(root: str, fp: str) -> str:
     return os.path.join(root, "blobs", fp[:2], fp)
 
 
-def _atomic_write(path: str, data: bytes):
+#: 每写多少个块做一次落盘刷盘（0/负数 = 每个块都 fsync，旧行为）。
+#: 现场（2026-12-03）：整机 7.9GB ≈ 12 万块，每块两次 fsync（文件+目录）→ 24 万次
+#: 刷盘，把吞吐死死压在 1.1MB/s。批量刷盘后同样安全（manifest 落库前统一 sync，
+#: 恢复时逐块校验 sha256，宁可报错也不静默损坏）。
+CHUNK_FSYNC_EVERY = int(os.environ.get("CHUNK_FSYNC_EVERY", "256"))
+
+_SYNC_STATE = {"written": 0}
+
+
+def _sync_store():
+    """把已写的块真正落盘（批量刷盘用）。"""
+    try:
+        os.sync()
+    except Exception:                                 # noqa: BLE001
+        pass
+
+
+def _atomic_write(path: str, data: bytes, durable: bool = None):
+    """写一个块文件。
+
+    durable=True  → 本块立即 fsync（小数据/关键路径用）
+    durable=False → 交给批量刷盘（大备份默认，避免每块两次 fsync）
+    durable=None  → 按 CHUNK_FSYNC_EVERY 策略
+    """
     os.makedirs(os.path.dirname(path), exist_ok=True)
     tmp = path + ".tmp.%s" % uuid.uuid4().hex
+    if durable is None:
+        durable = CHUNK_FSYNC_EVERY <= 0
     try:
         with open(tmp, "xb") as stream:
             stream.write(data)
             stream.flush()
-            os.fsync(stream.fileno())
+            if durable:
+                os.fsync(stream.fileno())
         os.replace(tmp, path)
-        descriptor = os.open(os.path.dirname(path), os.O_RDONLY | os.O_DIRECTORY)
-        try:
-            os.fsync(descriptor)
-        finally:
-            os.close(descriptor)
+        if durable:
+            descriptor = os.open(os.path.dirname(path), os.O_RDONLY | os.O_DIRECTORY)
+            try:
+                os.fsync(descriptor)
+            finally:
+                os.close(descriptor)
+        else:
+            _SYNC_STATE["written"] += 1
+            if CHUNK_FSYNC_EVERY > 0 and _SYNC_STATE["written"] % CHUNK_FSYNC_EVERY == 0:
+                _sync_store()
     finally:
         if os.path.exists(tmp):
             os.unlink(tmp)
@@ -212,10 +243,12 @@ def has_block(fp: str, store_root: str = "") -> bool:
 
 @coordinated
 def store_file(path: str, store_root: str = "", chunk_opts: dict = None,
-               max_bytes: int = 0) -> dict:
+               max_bytes: int = 0, progress_cb=None) -> dict:
     """把一个文件按 CDC 分块、逐块压缩后写入内容寻址存储。
 
     返回 manifest 摘要（含新增/复用块数）。已存在的块直接复用（不重复写盘）。
+    ``progress_cb(done_bytes)``：每处理约 32MB 回调一次（整机备份动辄几十 GB，
+    没有进度用户只会看到"一直在跑"）。
     """
     root = _root(store_root)
     size = os.path.getsize(path)
@@ -223,12 +256,57 @@ def store_file(path: str, store_root: str = "", chunk_opts: dict = None,
     opts = auto_chunk_opts(size) if not chunk_opts else dict(auto_chunk_opts(size))
     if chunk_opts:
         opts.update(chunk_opts)
+    out = _ingest_blocks(source_blocks(path, opts, max_bytes), root,
+                         os.path.basename(path), size, opts, progress_cb)
+    if out["raw_bytes"] != size:
+        raise ValueError("入库期间源文件长度发生变化，清单未发布")
+    return out
+
+
+@coordinated
+def store_stream(stream, source_name: str = "stream", store_root: str = "",
+                 chunk_opts: dict = None, size_hint: int = 0,
+                 progress_cb=None) -> dict:
+    """把一条**字节流**（如远端 tar 的输出管道）按 CDC 分块入库。
+
+    与 :func:`store_file` 的区别：
+    - 源是推拉流（``stream.read()``），长度事先未知 → 用 ``size_hint`` 选分块
+      参数，最终以实际读到的字节数为准；
+    - 不做"源文件是否变化"的稳定性校验（流本身没有 mtime），整体摘要就是
+      这条流的 sha256 —— 恢复时按同样字节流重组，可逐字节校验。
+
+    整机/大目录的远端块级备份用它：被保护主机不落临时产物、平台也不落
+    整份副本，边收边切块去重。
+    """
+    root = _root(store_root)
+    hint = max(1, int(size_hint or 0))
+    opts = dict(auto_chunk_opts(hint))
+    if chunk_opts:
+        opts.update(chunk_opts)
+    # 分块算法：cdc（默认，去重最优但纯 Python 约 5MB/s）/ fixed（固定块，
+    # 吞吐高一个量级）。整机几十上百 GB 的整卷流式备份用 fixed 才跑得完。
+    algo = str(opts.pop("chunk_algo", "") or os.environ.get("BLOCK_CHUNK_ALGO", "cdc")).lower()
+    if algo == "fixed":
+        block_size = int(opts.pop("block_size", 0) or os.environ.get("BLOCK_FIXED_SIZE", 1024 * 1024))
+        opts["block_size"] = block_size
+        blocks = fastcdc.iter_fixed_chunks(stream, block_size)
+    else:
+        opts.pop("block_size", None)
+        blocks = fastcdc.iter_file_chunks(stream, **opts)
+    out = _ingest_blocks(blocks, root, source_name or "stream", None, opts, progress_cb)
+    return out
+
+
+def _ingest_blocks(blocks, root: str, source_name: str, size,
+                   opts: dict, progress_cb=None) -> dict:
+    """公共入库流水线：切好的块 → 去重压缩 → manifest（store_file/stream 共用）。"""
     source_hash = hashlib.sha256()
     chunks = []
     new_blocks = reused = 0
     raw_total = comp_total = 0
     t0 = time.time()
-    for off, block in source_blocks(path, opts, max_bytes):
+    next_tick = 32 * 1024 * 1024
+    for off, block in blocks:
         ln = len(block)
         source_hash.update(block)
         fp = _sha_bytes(block)
@@ -256,14 +334,18 @@ def store_file(path: str, store_root: str = "", chunk_opts: dict = None,
         comp_total += len(blob)
         chunks.append({"fp": fp, "offset": off, "raw_size": ln,
                        "comp_size": len(blob), "comp": kind})
+        if progress_cb and raw_total >= next_tick:
+            next_tick = raw_total + 32 * 1024 * 1024
+            try:
+                progress_cb(raw_total)
+            except Exception:              # noqa: BLE001
+                pass
 
-    if raw_total != size:
-        raise ValueError("入库期间源文件长度发生变化，清单未发布")
     mid = "%s_%s" % (time.strftime("%Y%m%d%H%M%S"), uuid.uuid4().hex[:8])
     manifest = {
         "id": mid,
-        "source_name": os.path.basename(path),
-        "source_size": size,
+        "source_name": source_name,
+        "source_size": int(raw_total if size is None else size),
         "source_sha256": source_hash.hexdigest(),
         "chunk_opts": opts,
         "chunks": chunks,
@@ -272,14 +354,19 @@ def store_file(path: str, store_root: str = "", chunk_opts: dict = None,
         "created_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
         "elapsed_sec": round(time.time() - t0, 2),
     }
+    # 清单落库前把本批块统一刷盘：批量刷盘 ≠ 不落盘，
+    # 保证"清单可见的块一定已在盘上"，恢复时逐块 sha256 校验兜底。
+    if CHUNK_FSYNC_EVERY > 0:
+        _sync_store()
     mp = os.path.join(root, "manifests", mid + ".json")
-    _atomic_write(mp, json.dumps(manifest, ensure_ascii=False).encode("utf-8"))
+    _atomic_write(mp, json.dumps(manifest, ensure_ascii=False).encode("utf-8"), durable=True)
     return {
         "ok": True, "manifest_id": mid, "chunks": len(chunks),
         "new_blocks": new_blocks, "reused_blocks": reused,
         "raw_bytes": raw_total, "comp_bytes": comp_total,
         "ratio": round(comp_total / raw_total, 3) if raw_total else 0,
         "manifest_path": mp,
+        "source_sha256": manifest["source_sha256"],
     }
 
 

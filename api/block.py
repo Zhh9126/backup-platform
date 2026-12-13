@@ -51,8 +51,55 @@ def block_plugin_toggle(plugin_id: str):
 def block_jobs_list():
     scope = str(request.args.get("scope") or "").strip().lower()
     limit = request.args.get("limit", 50, type=int) or 50
+    # 僵尸 running 自愈：进程被杀后作业不再有心跳，列表时按心跳判死并给原因
+    try:
+        block_backup.reap_stale_running()
+    except Exception:                       # noqa: BLE001
+        pass
     return jsonify({"ok": True, "items": block_backup.list_jobs(scope or None,
                                                                limit=limit)})
+
+
+@api_bp.route("/block/jobs/<int:job_id>", methods=["DELETE"])
+@permission_required("backup.task.manage")
+def block_job_delete(job_id: int):
+    """删除一条块级作业台账（不删已入库的块，块被多个作业共享）。"""
+    force = str(request.args.get("force") or "").lower() in ("1", "true", "yes")
+    try:
+        return jsonify({"ok": True, **block_backup.delete_job(job_id, force=force)})
+    except ValueError as exc:
+        return _fail(str(exc))
+    except Exception as exc:                # noqa: BLE001
+        return _fail("删除失败: %s" % (str(exc) or type(exc).__name__), 500)
+
+
+@api_bp.route("/block/jobs/<int:job_id>/log", methods=["GET"])
+@permission_required("backup.task.view")
+def block_job_log(job_id: int):
+    """查看块级作业的详细日志（操作日志 + 进度 + 失败原因）。"""
+    from core import oplog
+    job = block_backup.get_job(job_id)
+    if not job:
+        return _fail("作业不存在", 404)
+    path = str(job.get("log_path") or "")
+    text = oplog.read_path(path) if path else ""
+    if not text:
+        text = ("该作业没有操作日志文件（可能是旧版本创建）。\n"
+                "作业现场：状态=%s；消息=%s；失败原因=%s\n"
+                "进度：%s/%s 个成员，%s，当前 %s\n"
+                % (job.get("status"), job.get("message") or "-",
+                   job.get("error_detail") or "-",
+                   job.get("progress_members") or 0,
+                   job.get("member_count") or 0,
+                   job.get("progress_bytes") or 0,
+                   job.get("current_member") or "-"))
+    return jsonify({"ok": True, "id": job_id, "log_path": path, "text": text,
+                    "status": job.get("status"),
+                    "message": job.get("message") or "",
+                    "error_detail": job.get("error_detail") or "",
+                    "progress_members": int(job.get("progress_members") or 0),
+                    "member_count": int(job.get("member_count") or 0),
+                    "progress_bytes": int(job.get("progress_bytes") or 0)})
 
 
 @api_bp.route("/block/jobs/<int:job_id>", methods=["GET"])

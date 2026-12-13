@@ -58,7 +58,7 @@
   function modal(id) {
     const el = $(id);
     if (!el) return null;
-    return window.bootstrap ? bootstrap.Modal.getOrCreateInstance(el) : null;
+    return window.STX ? STX.modal(el) : null;
   }
 
   function setBusy(btn, busy) {
@@ -167,11 +167,11 @@
       const res = await api("POST", V1 + "/test-connection", cfg);
       $("osConnStatus").textContent = res.message || "连接正常";
       toast(res.message || "连接正常", "success");
-      showProbe('<span class="badge bg-success me-1">连通</span> ' + esc(res.message || "连接正常"));
+      showProbe('<span class="stx-badge stx-badge--success-outline me-1">连通</span> ' + esc(res.message || "连接正常"));
     } catch (e) {
       $("osConnStatus").textContent = "连接失败：" + errMsg(e);
       toast("连接失败：" + errMsg(e), "danger", 6000);
-      showProbe('<span class="badge bg-danger me-1">失败</span> ' + esc(errMsg(e)));
+      showProbe('<span class="stx-badge stx-badge--outline me-1">失败</span> ' + esc(errMsg(e)));
     } finally {
       setBusy(btn, false);
     }
@@ -200,13 +200,13 @@
       // 多桶：渲染可点击列表，点选填入桶名
       const html = '<div class="small text-muted mb-1">账号可见 ' + names.length +
         ' 个桶，点击选用：</div><div class="d-flex flex-wrap gap-1">' +
-        names.map((n) => '<button type="button" class="btn btn-sm btn-outline-secondary py-0" data-os-bucket="' +
+        names.map((n) => '<button type="button" class="stx-btn stx-btn--sm stx-btn--outline py-0" data-os-bucket="' +
           esc(n) + '">' + esc(n) + "</button>").join("") + "</div>";
       showProbe(html);
       toast("可见 " + names.length + " 个桶，请在下方点选", "info");
     } catch (e) {
       toast("列举桶失败：" + errMsg(e), "danger", 6000);
-      showProbe('<span class="badge bg-danger me-1">失败</span> ' + esc(errMsg(e)));
+      showProbe('<span class="stx-badge stx-badge--outline me-1">失败</span> ' + esc(errMsg(e)));
     } finally {
       setBusy(btn, false);
     }
@@ -230,9 +230,9 @@
         '<code class="small d-block text-truncate" style="max-width:420px">' + esc(k) + "</code>").join("");
       $("osProbeResult").innerHTML =
         '<div class="d-flex flex-wrap gap-2 align-items-center">' +
-        '<span class="badge bg-primary">对象 ' + res.object_count + " 个</span>" +
-        '<span class="badge bg-secondary">' + humanSize(res.total_bytes) + "</span>" +
-        '<span class="badge bg-light text-dark border">最大单对象 ' + humanSize(res.max_object_bytes) + "</span>" +
+        '<span class="stx-badge stx-badge--outline">对象 ' + res.object_count + " 个</span>" +
+        '<span class="stx-badge stx-badge--outline">' + humanSize(res.total_bytes) + "</span>" +
+        '<span class="stx-badge stx-badge--outline">最大单对象 ' + humanSize(res.max_object_bytes) + "</span>" +
         '<span class="text-muted">桶 ' + esc(res.bucket) +
         (res.prefix ? '，前缀 ' + esc(res.prefix) : "") + "</span></div>" +
         (res.object_count === 0
@@ -241,7 +241,7 @@
         (res.note ? '<div class="text-warning mt-1">' + esc(res.note) + "</div>" : "");
     } catch (e) {
       $("osProbeResult").innerHTML =
-        '<span class="badge bg-danger me-1">失败</span> ' + esc(errMsg(e));
+        '<span class="stx-badge stx-badge--outline me-1">失败</span> ' + esc(errMsg(e));
       toast("预扫描失败：" + errMsg(e), "danger", 6000);
     } finally {
       setBusy(btn, false);
@@ -441,7 +441,7 @@
     syncScheduleBoxes();
 
     $("osCfgMode").textContent = "编辑任务 " + t.id;
-    $("osCfgMode").className = "badge bg-warning text-dark";
+    $("osCfgMode").className = "badge stx-badge--warning";
     $("osCancelEditBtn").classList.remove("d-none");
     $("os_sk_hint").textContent = "留空表示沿用原 SecretKey";
     const card = $("osCfgCard");
@@ -556,7 +556,7 @@
       const ex = taskExtra(t);
       const prefix = ex.os_prefix || "";
       const bucketCell = esc(t.db_name || "-") +
-        (prefix ? ' <span class="badge bg-light text-dark border">前缀 ' + esc(prefix) + "</span>" : "");
+        (prefix ? ' <span class="stx-badge stx-badge--outline">前缀 ' + esc(prefix) + "</span>" : "");
       const lastCell = t.last_run_at
         ? '<div class="small">' + esc(fmtTime(t.last_run_at)) + "</div>" + statusBadge(t.last_status)
         : '<span class="text-muted small">从未执行</span>';
@@ -564,24 +564,24 @@
       return '<tr>' +
         '<td><div class="fw-bold">' + esc(t.name || "未命名任务") + "</div>" +
         '<div class="small text-muted">' + esc(t.biz_system || "-") +
-        ' <span class="badge bg-light text-dark border ms-1">' + t.id + "</span>" +
-        (t.enabled ? "" : ' <span class="badge bg-secondary ms-1">已停用</span>') + "</div></td>" +
+        ' <span class="stx-badge stx-badge--outline ms-1">' + t.id + "</span>" +
+        (t.enabled ? "" : ' <span class="stx-badge stx-badge--outline ms-1">已停用</span>') + "</div></td>" +
         "<td>" + bucketCell + "</td>" +
         '<td class="small">' + esc((t.host || "-") + (t.port ? ":" + t.port : "")) + "</td>" +
-        '<td><span class="badge bg-light text-dark border">' + esc(t.backup_type || "full") + "</span>" +
+        '<td><span class="stx-badge stx-badge--outline">' + esc(t.backup_type || "full") + "</span>" +
         '<div class="small text-muted mt-1">' + esc(scheduleText(t)) + "</div>" +
         '<div class="small text-muted">保留 ' + (t.retention_days != null ? t.retention_days : "-") + " 天</div></td>" +
         "<td>" + lastCell + "</td>" +
         '<td class="text-end">' +
         (running
-          ? '<button class="btn btn-sm btn-outline-danger me-1" data-os-stop="' + t.id + '" title="停止运行中的备份（协作式取消，断点保留可续传）"><i class="bi bi-stop-circle"></i> 停止</button>' +
-            '<button class="btn btn-sm btn-outline-secondary me-1" onclick="liveLog(' + t.id + ')" title="实时查看操作日志"><i class="bi bi-terminal"></i> 日志</button>'
-          : '<button class="btn btn-sm btn-outline-primary me-1" data-os-run="' + t.id + '" title="立即执行一次备份"><i class="bi bi-play-fill"></i> 备份</button>') +
-        '<button class="btn btn-sm btn-outline-secondary me-1" data-os-resume="' + t.id + '" title="查看 / 清除断点（中断后重跑可续传）"><i class="bi bi-arrow-repeat"></i></button>' +
-        '<button class="btn btn-sm btn-outline-secondary me-1" data-os-objs="' + t.id + '" title="最近一次成功备份的对象清单">' +
+          ? '<button class="stx-btn stx-btn--sm stx-btn--danger-outline me-1" data-os-stop="' + t.id + '" title="停止运行中的备份（协作式取消，断点保留可续传）"><i class="bi bi-stop-circle"></i> 停止</button>' +
+            '<button class="stx-btn stx-btn--sm stx-btn--outline me-1" onclick="liveLog(' + t.id + ')" title="实时查看操作日志"><i class="bi bi-terminal"></i> 日志</button>'
+          : '<button class="stx-btn stx-btn--sm stx-btn--outline me-1" data-os-run="' + t.id + '" title="立即执行一次备份"><i class="bi bi-play-fill"></i> 备份</button>') +
+        '<button class="stx-btn stx-btn--sm stx-btn--outline me-1" data-os-resume="' + t.id + '" title="查看 / 清除断点（中断后重跑可续传）"><i class="bi bi-arrow-repeat"></i></button>' +
+        '<button class="stx-btn stx-btn--sm stx-btn--outline me-1" data-os-objs="' + t.id + '" title="最近一次成功备份的对象清单">' +
         '<i class="bi bi-list-ul"></i></button>' +
-        '<button class="btn btn-sm btn-outline-secondary me-1" data-os-edit="' + t.id + '" title="编辑"><i class="bi bi-pencil"></i></button>' +
-        '<button class="btn btn-sm btn-outline-danger" data-os-del="' + t.id + '" title="删除"><i class="bi bi-trash"></i></button>' +
+        '<button class="stx-btn stx-btn--sm stx-btn--outline me-1" data-os-edit="' + t.id + '" title="编辑"><i class="bi bi-pencil"></i></button>' +
+        '<button class="stx-btn stx-btn--sm stx-btn--danger-outline" data-os-del="' + t.id + '" title="删除"><i class="bi bi-trash"></i></button>' +
         "</td></tr>";
     }).join("");
     Pager.attach("osTasks", tb, pgT.page, pgT.pages, pgT.total, renderTaskTable);
@@ -598,7 +598,10 @@
 
   // ------------------------- 备份记录 -------------------------
   async function loadRecords() {
-    const kw = ($("osRecordSearch").value || "").trim();
+    // 记录表已移除（统一到「备份记录」页），这里只为首页 KPI 与「任务行最近备份」取数；
+    // 搜索框不存在时不能直接读 .value，否则整页脚本在 init 阶段抛错。
+    const _searchEl = $("osRecordSearch");
+    const kw = ((_searchEl && _searchEl.value) || "").trim();
     let payload = [];
     let total = 0;
     let hasMore = false;
@@ -644,12 +647,12 @@
         (prefix ? ' <span class="small text-muted">' + esc(prefix) + "</span>" : "");
       const dur = r.duration_sec ? '<div class="small text-muted">' + fmtDur(r.duration_sec) + "</div>" : "";
       const canOpen = r.status === "success" || latest[r.task_id];
-      const objsBtn = '<button class="btn btn-sm btn-outline-secondary me-1" data-rc-objs="' + r.id +
+      const objsBtn = '<button class="stx-btn stx-btn--sm stx-btn--outline me-1" data-rc-objs="' + r.id +
         '"' + (canOpen ? "" : " disabled") + ' title="归档内对象清单"><i class="bi bi-list-ul"></i> 对象</button>';
-      const restoreBtn = '<button class="btn btn-sm btn-outline-primary me-1" data-rc-restore="' + r.id +
+      const restoreBtn = '<button class="stx-btn stx-btn--sm stx-btn--outline me-1" data-rc-restore="' + r.id +
         '"' + (canOpen ? "" : " disabled") + ' title="整包恢复"><i class="bi bi-arrow-counterclockwise"></i> 恢复</button>';
       const dl = r.backup_path
-        ? '<a class="btn btn-sm btn-outline-secondary" href="/api/records/' + r.id + '/download" title="下载产物"><i class="bi bi-download"></i></a>'
+        ? '<a class="stx-btn stx-btn--sm stx-btn--outline" href="/api/records/' + r.id + '/download" title="下载产物"><i class="bi bi-download"></i></a>'
         : "";
       return "<tr>" +
         '<td class="small">' + esc(fmtTime(r.started_at)) + dur + "</td>" +
@@ -657,7 +660,7 @@
         "<td>" + bucketCell + "</td>" +
         "<td>" + esc(r.backup_type_display || r.backup_type || "-") + "</td>" +
         '<td class="small">' + esc(r.size_human || humanSize(r.size_bytes)) +
-        (r.is_simulated ? ' <span class="badge bg-warning text-dark">仿真</span>' : "") + "</td>" +
+        (r.is_simulated ? ' <span class="stx-badge stx-badge--outline">仿真</span>' : "") + "</td>" +
         "<td>" + statusBadge(r.status) +
         (r.message ? '<div class="small text-muted text-truncate" style="max-width:220px" title="' +
           esc(r.message) + '">' + esc(r.message) + "</div>" : "") + "</td>" +
@@ -732,7 +735,7 @@
       (man.bucket ? "　桶 " + man.bucket : "");
     $("osObjSummary").innerHTML =
       '<div class="col-6 col-lg-3"><div class="small text-muted">备份类型</div><div class="fw-semibold">' +
-      esc(man.backup_type || "-") + (man.parent ? ' <span class="badge bg-light text-dark border">增量链</span>' : "") + "</div></div>" +
+      esc(man.backup_type || "-") + (man.parent ? ' <span class="stx-badge stx-badge--outline">增量链</span>' : "") + "</div></div>" +
       '<div class="col-6 col-lg-3"><div class="small text-muted">对象数</div><div class="fw-semibold">' +
       f(man.object_count) + (man.deleted_count ? ' <span class="small text-muted">（删除 ' + man.deleted_count + "）</span>" : "") + "</div></div>" +
       '<div class="col-6 col-lg-3"><div class="small text-muted">原容量</div><div class="fw-semibold">' +
@@ -754,10 +757,10 @@
           : '<span class="text-muted">-</span>';
         const ver = o.version_id
           ? '<span title="' + esc(o.version_id) + '">' + esc(String(o.version_id).slice(0, 12)) + "</span>" +
-            (o.is_latest === false ? ' <span class="badge bg-light text-dark border">历史</span>' : "")
+            (o.is_latest === false ? ' <span class="stx-badge stx-badge--outline">历史</span>' : "")
           : "-";
         return "<tr>" +
-          '<td><input class="form-check-input" type="checkbox" data-os-objkey="' + esc(key) + '"' + checked + "></td>" +
+          '<td><input class="stx-checkbox" type="checkbox" data-os-objkey="' + esc(key) + '"' + checked + "></td>" +
           '<td class="text-break"><code class="small">' + esc(key) + "</code></td>" +
           '<td class="small">' + humanSize(o.size) + "</td>" +
           '<td class="small text-break">' + ver + "</td>" +
@@ -824,12 +827,12 @@
     };
     const box = $("osRestoreResultBox");
     box.classList.remove("d-none");
-    $("osRestoreResult").className = "alert alert-info mb-0 small";
+    $("osRestoreResult").className = "stx-alert stx-alert--info mb-0 small";
     $("osRestoreResult").textContent = "恢复执行中（对象多时可能较慢，请勿关闭页面）…";
     try {
       const res = await api("POST", V1 + "/restores", body);
       const ok = !!res.success;
-      $("osRestoreResult").className = "alert mb-0 small " + (ok ? "alert-success" : "alert-danger");
+      $("osRestoreResult").className = "stx-alert mb-0 small " + (ok ? "stx-alert--success" : "stx-alert--danger");
       $("osRestoreResult").innerHTML =
         (ok ? '<b>恢复完成</b>' : '<b>恢复失败</b>') + "　" + esc(res.message || "") +
         (res.stderr ? '<div class="small text-muted mt-1">' + esc(String(res.stderr).slice(0, 300)) + "</div>" : "");
@@ -839,7 +842,7 @@
         await loadTasks();
       }
     } catch (e) {
-      $("osRestoreResult").className = "alert alert-danger mb-0 small";
+      $("osRestoreResult").className = "stx-alert stx-alert--danger mb-0 small";
       $("osRestoreResult").textContent = "恢复失败：" + errMsg(e);
       toast("恢复失败：" + errMsg(e), "danger", 6000);
     } finally {
@@ -890,18 +893,20 @@
       }
     });
 
-    // 记录行
-    $("osRecordTable").addEventListener("click", (ev) => {
-      const btn = ev.target.closest("button");
-      if (!btn) return;
-      const objs = btn.getAttribute("data-rc-objs");
-      const rst = btn.getAttribute("data-rc-restore");
-      if (objs) openObjects(parseInt(objs, 10));
-      else if (rst) openRestore(parseInt(rst, 10), null);
-    });
-
-    $("osRecordReloadBtn").addEventListener("click", () => loadRecords());
-    $("osRecordSearch").addEventListener("input", () => {
+    // 记录行（记录表已统一到「备份记录」页，元素可能不存在）
+    const _rcTable = $("osRecordTable");
+    if (_rcTable) {
+      _rcTable.addEventListener("click", (ev) => {
+        const btn = ev.target.closest("button");
+        if (!btn) return;
+        const objs = btn.getAttribute("data-rc-objs");
+        const rst = btn.getAttribute("data-rc-restore");
+        if (objs) openObjects(parseInt(objs, 10));
+        else if (rst) openRestore(parseInt(rst, 10), null);
+      });
+    }
+    if ($("osRecordReloadBtn")) $("osRecordReloadBtn").addEventListener("click", () => loadRecords());
+    if ($("osRecordSearch")) $("osRecordSearch").addEventListener("input", () => {
       clearTimeout(RECORD_SEARCH_TIMER);
       RECORD_SEARCH_TIMER = setTimeout(() => loadRecords(), 300);
     });
@@ -962,6 +967,10 @@
         '<option value="s3">AWS S3 / S3 兼容</option>';
     }
     await refreshAll();
+    // 深链：/object_storage?record=<id> —— 从「备份记录」页的「对象」按钮点进来时，
+    // 直接打开该记录的归档内对象清单（对象级细粒度恢复入口，记录表已统一到备份记录页）。
+    const _wantRec = Number(new URLSearchParams(location.search).get("record") || 0);
+    if (_wantRec) openObjects(_wantRec);
   }
 
   if (document.readyState === "loading") {

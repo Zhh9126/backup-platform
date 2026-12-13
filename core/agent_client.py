@@ -641,6 +641,10 @@ class AgentPTransport:
     def set_keepalive(self, interval):
         pass
 
+    def send_ignore(self):
+        """paramiko 心跳兼容：Agent 通道每次请求独立（无 TCP 长连接可死）。"""
+        return None
+
     # paramiko transport 属性兼容（file._tune_ssh_transport 会写这两个值）
     default_window_size = 0
     default_max_packet_size = 0
@@ -867,6 +871,55 @@ class AgentSFTP:
         pass
 
 
+class AgentStdIO:
+    """paramiko 文件类对象的兼容外壳（client.exec_command 返回的 stdout/stderr）。
+
+    引擎（core/engines/file.py::_ssh_exec）的用法是:
+        _, sout, serr = client.exec_command(cmd)
+        out = sout.read(); err = serr.read(); rc = sout.channel.recv_exit_status()
+    因此这里只需 read() 与 .channel 两个接口；read() 只返回一次全量（与 paramiko 一致）。
+    """
+
+    def __init__(self, ch: "AgentSessionChannel", stderr: bool = False):
+        self.channel = ch
+        self._stderr = stderr
+        self._done = False
+
+    def read(self, n: int = -1) -> bytes:
+        if self._done:
+            return b""
+        self._done = True
+        buf = bytearray()
+        if self._stderr:
+            # stderr 只在 done 帧里一次性下发：先等进程结束，再取干净
+            self.channel.recv_exit_status()
+            while self.channel.recv_stderr_ready():
+                chunk = self.channel.recv_stderr(65536)
+                if not chunk:
+                    break
+                buf += chunk
+            return bytes(buf)
+        while True:
+            if self.channel.recv_ready():
+                chunk = self.channel.recv(65536)
+                if chunk:
+                    buf += chunk
+                continue
+            if self.channel.exit_status_ready():
+                break
+            time.sleep(0.005)
+        return bytes(buf)
+
+    def readline(self) -> bytes:
+        return self.read()
+
+    def close(self):
+        try:
+            self.channel.close()
+        except Exception:                       # noqa: BLE001
+            pass
+
+
 class AgentSSHClient:
     """paramiko SSHClient 兼容外壳。"""
 
@@ -878,6 +931,16 @@ class AgentSSHClient:
 
     def open_sftp(self):
         return AgentSFTP(self.t)
+
+    def exec_command(self, command: str, timeout=None, **kwargs):
+        """paramiko 语义：(stdin, stdout, stderr)。
+
+        文件备份/操作系统备份引擎用 ``client.exec_command`` 执行 tar/find/sha256
+        等短命令；Agent 通道统一走 /exec-stream（末尾 done 帧给 rc + stderr）。
+        """
+        ch = AgentSessionChannel(self.t)
+        ch.exec_command(command, timeout=int(timeout or 0))
+        return AgentStdIO(ch), AgentStdIO(ch), AgentStdIO(ch, stderr=True)
 
     def close(self):
         self.t._reset()

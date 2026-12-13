@@ -121,7 +121,7 @@
       <tr>
         <td>${esc(g.task_name || g.task_id || "—")}</td>
         <td>${esc(dbTypeLabel(g.db_type))}</td>
-        <td><span class="badge bg-danger">${esc(g.count)}</span></td>
+        <td><span class="stx-badge stx-badge--outline">${esc(g.count)}</span></td>
         <td>${fmtTime(g.window_start)}</td>
         <td>${fmtTime(g.window_end)}</td>
         <td>${esc((g.record_ids || []).join(", "))}</td>
@@ -142,11 +142,9 @@
     $("th_freq_window").value    = th.freq_window_minutes || 5;
     $("th_freq_count").value     = th.freq_count || 3;
     updateThresholdsPreview();
-    if (window.bootstrap) {
-      const el = $("thresholdsModal");
-      let inst = window.bootstrap.Modal.getInstance(el);
-      if (!inst) inst = new window.bootstrap.Modal(el);
-      inst.show();
+    if (window.STX) {
+      const inst = window.STX.modal($("thresholdsModal"));
+      if (inst) inst.show();
     }
   }
 
@@ -172,9 +170,9 @@
     try {
       await api("POST", "/api/settings/backup-quality-thresholds", th);
       toast("阈值已保存并应用", "success");
-      if (window.bootstrap) {
-        const inst = window.bootstrap.Modal.getInstance($("thresholdsModal"));
-        if (inst) inst.hide();
+      if (window.STX) {
+        const inst = window.STX.modal($("thresholdsModal"));
+        if (inst) inst.close();
       }
       loadOperations();
     } catch (e) {

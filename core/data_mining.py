@@ -4,13 +4,15 @@
 
 把备份数据「脱敏后导出供分析」，提升数据资产价值（对应蓝图难点3解决方案）。
 
-真实环境应从 backup_records / backup_sets 读出对应引擎的导出/解压结果；本期在
-DEMO_MODE 或缺少真实导出能力时，生成一份仿真 CSV（含若干伪造行 + 指定列），然后
-做脱敏，保证无真实环境也能跑通自测与演示。所有路径均在 backups/anonymized_exports/ 下。
+2026-12-01 起为**真实取数**：按来源备份记录解析源实例连接（native 直连），
+从指定表读取真实行 → 脱敏 → 落 CSV。不再生成仿真行（历史占位口径废除）；
+源实例不可达等失败一律如实报错，绝不产出假数据冒充导出结果。
+所有导出文件均在 backups/anonymized_exports/ 下。
 """
 import os
 import csv
 import json
+import re
 import random
 import string
 import hashlib
@@ -21,6 +23,7 @@ from typing import Optional, Dict, Any, List
 import config
 import core.db as db
 import core.models as models
+from core import native_conn
 
 
 _logger = db.get_logger("data_mining")
@@ -259,12 +262,14 @@ class DataMiner:
     def export_anonymized(self, source_record_id: int,
                           columns: Optional[List[str]] = None,
                           mask_rules: Optional[Dict[str, str]] = None,
-                          row_count: int = 50) -> Dict[str, Any]:
+                          row_count: int = 50,
+                          table: str = "") -> Dict[str, Any]:
         """生成脱敏导出文件并记录元数据。
 
         Args:
-            source_record_id: 来源备份记录 id（仅用于关联记录，导出内容在 DEMO 下仿真）。
+            source_record_id: 来源备份记录 id（据此解析源实例连接做真实取数）。
             columns: 要导出的列名列表；为空则使用 DEFAULT_COLUMNS。
+            table: 来源表名（必填；真实取数从该表 SELECT）。
             mask_rules: {列名: 规则}；为空则根据 PII 列自动推断。
                 - mask : 部分打码（如 138****1234）
                 - hash : sha256 不可逆
@@ -273,7 +278,7 @@ class DataMiner:
                 - none : 不脱敏
 
         Returns:
-            {"id", "file_path", "row_count", "columns"}
+            {"id", "file_path", "row_count", "columns", "data_source": "real"}
         """
         rec = models.get_record(source_record_id)
         if not rec:
@@ -294,9 +299,18 @@ class DataMiner:
         rules = self._normalize_rules(columns, mask_rules)
         kept_columns = [c for c in columns if rules.get(c) != "drop"]
 
-        # 生成仿真数据 → 脱敏（行数 1~2000，取用户传的 row_count）
+        # 真实取数：来源备份记录 → 源任务连接 → 指定表 SELECT → 脱敏。
+        # table 必填（真实数据一定来自具体表）；不再有仿真分支。
+        table = str(table or "").strip()
+        if not table:
+            raise ValueError("必须选择目标表：脱敏导出从来源库的表读取真实数据"
+                             "（不再产出仿真示例行）")
+        task = models.get_task(int(rec.get("task_id") or 0), include_secret=True)
+        if not task:
+            raise ValueError("来源备份记录 {} 缺少关联任务，无法解析源库连接；"
+                             "请改用近期成功备份的记录".format(source_record_id))
         row_count = max(1, min(2000, int(row_count or 50)))
-        rows = self._generate_rows(kept_columns, count=row_count)
+        rows = self._fetch_real_rows(task, table, kept_columns, row_count)
         masked_rows = self._apply_masks(rows, kept_columns, rules)
 
         # 写出 CSV（UTF-8 BOM，Excel 友好）
@@ -311,23 +325,79 @@ class DataMiner:
             "mask_rules": {c: rules.get(c) for c in kept_columns},
             "file_path": str(fpath),
             "row_count": len(masked_rows),
-            "note": ("来源备份记录 {}（{}）脱敏导出（仿真示例数据，"
-                     "非真实取数）".format(source_record_id,
-                                          rec.get("db_type") or "")),
+            "note": ("来源备份记录 {}（{}）真实取数：{} @ {}:{}，表 {}，读取 {} 行"
+                     .format(source_record_id, rec.get("db_type") or "",
+                             task.get("db_name") or "", task.get("host"),
+                             task.get("port"), table, len(masked_rows))),
         })
-        _logger.info("[data_mining] 脱敏导出完成 id=%s 文件=%s 行数=%d",
-                     export_id, fpath, len(masked_rows))
+        _logger.info("[data_mining] 脱敏导出完成 id=%s 文件=%s 行数=%d（真实取数 表=%s）",
+                     export_id, fpath, len(masked_rows), table)
         return {
             "id": export_id,
             "file_path": str(fpath),
             "row_count": len(masked_rows),
             "columns": kept_columns,
-            # 2026-11-29 诚实标注：本通道产出的是**仿真行**（演示脱敏规则效果），
-            # 不读备份/源库的真实数据。真实取数请用「SQL 导出」（只读 SELECT）。
-            "data_source": "simulated",
-            "data_source_note": ("仿真示例数据（演示脱敏规则），不含真实数据；"
-                                 "真实取数请用「SQL 导出」标签页"),
+            "data_source": "real",
+            "table": table,
+            "data_source_note": "真实取数：源实例 {}:{} 库 {} 表 {}（脱敏后落盘）".format(
+                task.get("host"), task.get("port"), task.get("db_name"), table),
         }
+
+    # ------------------------- 真实取数 -------------------------
+    _IDENT_RE = re.compile(r"^[A-Za-z_][A-Za-z0-9_$#]{0,62}$")
+
+    @staticmethod
+    def _quote_ident(name: str, db_type: str) -> str:
+        """标识符安全引用：先白名单校验，再按库型加引号（防注入）。"""
+        parts = [p for p in str(name).split(".")]
+        for p in parts:
+            if not DataMiner._IDENT_RE.match(p):
+                raise ValueError("非法标识符: %s（只允许字母/数字/下划线）" % name)
+        q = '"' if db_type in ("postgresql", "kingbase", "opengauss", "panwei",
+                               "highgo", "uxdb", "oracle", "dameng") else "`"
+        return ".".join(q + p + q for p in parts)
+
+    def _fetch_real_rows(self, task: dict, table: str,
+                         columns: List[str], limit: int) -> List[Dict[str, Any]]:
+        """直连源实例读取真实行（方言分页；失败如实抛错，绝不降级仿真）。"""
+        db_type = (task.get("db_type") or "").lower()
+        cols_sql = ", ".join(self._quote_ident(c, db_type) for c in columns)
+        tbl_sql = self._quote_ident(table, db_type)
+        if db_type == "oracle":
+            sql = ("SELECT %s FROM (SELECT %s FROM %s) WHERE ROWNUM <= %d"
+                   % (", ".join(self._quote_ident(c, db_type) for c in columns),
+                      cols_sql, tbl_sql, int(limit)))
+        else:
+            sql = "SELECT %s FROM %s LIMIT %d" % (cols_sql, tbl_sql, int(limit))
+        try:
+            stream = native_conn.stream_query(
+                db_type, task.get("host"), task.get("port"),
+                task.get("db_name"), task.get("username"), task.get("password"),
+                sql, batch_size=max(64, int(limit)), timeout=10)
+            rows = []
+            for batch in stream:
+                rows.extend(batch)
+                if len(rows) >= limit:
+                    break
+            if not rows:
+                raise ValueError(
+                    "表 %s 查询结果为 0 行（表为空或列不存在）；请核对导出列与表名" % table)
+            # 列名大小写归一：Oracle/达梦 返回大写列名，按传入列名对齐
+            first = rows[0]
+            lower_map = {str(k).lower(): k for k in first.keys()}
+            normalized = []
+            for r in rows:
+                normalized.append({c: r.get(lower_map.get(c.lower(), c)) for c in columns})
+            return normalized[:limit]
+        except ValueError:
+            raise
+        except native_conn.DriverUnavailable as exc:
+            raise ValueError("源库驱动不可用，无法真实取数：%s（可改用 SQL 导出通道）"
+                             % exc) from exc
+        except Exception as exc:
+            raise ValueError("真实取数失败（源实例 {}:{}）：{}。"
+                             "请确认源实例在线、账号有 SELECT 权限".format(
+                                 task.get("host"), task.get("port"), str(exc)[:200])) from exc
 
     def list_exports(self, limit: int = 200) -> List[dict]:
         return models.list_anonymized_exports(limit=limit)
@@ -419,13 +489,6 @@ class DataMiner:
                 r = "none"
             rules[c] = r
         return rules
-
-    def _generate_rows(self, columns: List[str], count: int = 50) -> List[Dict[str, Any]]:
-        rows = []
-        for i in range(1, count + 1):
-            row = {c: self._fake_value(c, i) for c in columns}
-            rows.append(row)
-        return rows
 
     def _apply_masks(self, rows: List[Dict[str, Any]], columns: List[str],
                      rules: Dict[str, str]) -> List[Dict[str, Any]]:

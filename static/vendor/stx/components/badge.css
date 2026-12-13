@@ -1,0 +1,95 @@
+/* ============================================================================
+ * stx · Badge (components/badge.css)
+ * ----------------------------------------------------------------------------
+ * 用法：
+ *   <span class="stx-badge stx-badge--success">成功</span>
+ *   <span class="stx-badge stx-badge--danger stx-badge--dot">失败</span>
+ *   <span class="stx-badge stx-badge--outline">只读</span>
+ *   <span class="stx-badge stx-badge--primary stx-badge--pulse">运行中</span>
+ *
+ * 变体：--primary --success --warning --danger --info --neutral --outline
+ * 修饰：--dot（前置状态圆点） --pulse（呼吸动画，用于"运行中"）
+ * ========================================================================== */
+
+.stx-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 22px;
+  padding: 0 9px;
+  border: 1px solid transparent;
+  border-radius: var(--stx-radius-pill);
+  font-size: var(--stx-fs-xs);
+  font-weight: 500;
+  line-height: 1;
+  white-space: nowrap;
+  vertical-align: middle;
+  background: var(--stx-bg-subtle);
+  color: var(--stx-fg-muted);
+}
+
+.stx-badge--primary { background: var(--stx-primary-subtle); color: var(--stx-primary-fg); }
+.stx-badge--success { background: var(--stx-success-subtle); color: var(--stx-success-fg); }
+.stx-badge--warning { background: var(--stx-warning-subtle); color: var(--stx-warning-fg); }
+.stx-badge--danger  { background: var(--stx-danger-subtle);  color: var(--stx-danger-fg); }
+.stx-badge--info    { background: var(--stx-primary-subtle); color: var(--stx-primary-fg); }
+.stx-badge--neutral { background: var(--stx-bg-subtle); color: var(--stx-fg-muted); }
+
+/* 透明描边：与 app.css 的通用 .badge 观感一致（现网刻意去彩色块，
+   语义靠图标/文字表达）。迁移时 badge bg-* 用这个变体不会视觉倒退。 */
+.stx-badge--outline {
+  background: transparent;
+  border-color: var(--stx-border-strong);
+  color: var(--stx-fg);
+}
+
+/* 成功态描边：现网唯一保留彩色描边的语义（淡绿边 + 深绿字） */
+.stx-badge--success-outline {
+  background: transparent;
+  border-color: #86efac;
+  color: #15803d;
+}
+:root[data-theme="dark"] .stx-badge--success-outline {
+  border-color: #34d399;
+  color: #6ee7b7;
+}
+
+/* 前置圆点：颜色随 currentColor，天然与变体一致 */
+.stx-badge--dot::before {
+  content: "";
+  width: 6px; height: 6px;
+  border-radius: 50%;
+  background: currentColor;
+  flex: 0 0 auto;
+}
+
+/* 运行中呼吸：仅支持动画的浏览器生效 */
+.stx-badge--pulse::before { animation: stx-pulse 1.6s ease-in-out infinite; }
+@keyframes stx-pulse {
+  0%, 100% { opacity: 1; transform: scale(1); }
+  50% { opacity: .45; transform: scale(.82); }
+}
+
+/* 小圆角方形标签（分类/类型） */
+.stx-badge--square { border-radius: var(--stx-radius-sm); }
+
+/* ----------------------------------------------------------------------------
+ * Bootstrap 配色类兼容映射（迁移期收口）
+ * 动态渲染的徽章仍可能传入 `bg-success` / `bg-danger` 这类单令牌类名
+ * （来自 JS 里的状态→颜色映射表）。限定 `.stx-badge` 前缀做等价映射，
+ * 保证「同一枚徽章只有一种观感」，且不会影响进度条等非徽章元素。
+ * 新代码请直接使用 --success/--danger/… 变体，不要再用 bg-*。
+ * -------------------------------------------------------------------------- */
+/* 必须带 !important：Bootstrap 的 .bg-* 自身就是 `background-color: … !important`，
+   缺了它这层映射会被击穿 —— 只剩底色是 Bootstrap 深灰、文字仍是 stx 的 muted 灰，
+   实测出现「灰底灰字」看不清的徽章（容灾总览的「承载未知」等）。           */
+.stx-badge.bg-success { background: var(--stx-success-subtle) !important; color: var(--stx-success-fg) !important; }
+.stx-badge.bg-danger  { background: var(--stx-danger-subtle) !important;  color: var(--stx-danger-fg) !important; }
+.stx-badge.bg-warning { background: var(--stx-warning-subtle) !important; color: var(--stx-warning-fg) !important; }
+.stx-badge.bg-info,
+.stx-badge.bg-primary { background: var(--stx-primary-subtle) !important; color: var(--stx-primary-fg) !important; }
+/* 中性（无激活站点/未知状态）：浅底 + 深字，别用 muted 字色，否则小字号下对比不足 */
+.stx-badge.bg-secondary,
+.stx-badge.bg-dark    { background: var(--stx-bg-subtle) !important; color: var(--stx-fg) !important;
+                        border-color: var(--stx-border-strong); }
+.stx-badge.bg-light   { background: transparent !important; border-color: var(--stx-border-strong); color: var(--stx-fg) !important; }

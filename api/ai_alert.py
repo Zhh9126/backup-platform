@@ -70,6 +70,13 @@ def api_alert_save_config():
     data = request.get_json(silent=True) or {}
     predictor = _predictor()
     cfg = predictor.save_config(data)
+    # 改了模型配置，上一次的连通性结论就不再适用：
+    # 清掉陈旧 last_test，否则徽章会一直挂着旧的「不可达」（现场误判源头）。
+    if isinstance(data.get("ai_model"), dict):
+        try:
+            db.set_system_config("ai_model_last_test", "")
+        except Exception:
+            pass
     # 返回时用 safe config（api_key 掩码）
     safe_cfg = predictor.get_safe_config()
     return jsonify({"ok": True, "config": safe_cfg})
@@ -95,7 +102,7 @@ def api_alert_model_test():
             continue
         if k in ("enabled", "provider", "endpoint", "api_key", "model_name",
                  "local_model_path", "request_timeout_sec", "max_input_chars",
-                 "prompt_template"):
+                 "prompt_template", "bypass_proxy"):
             ai_model[k] = v
     cfg["ai_model"] = ai_model
 
@@ -119,8 +126,9 @@ def api_alert_model_test():
                 "latency_ms": latency,
                 "provider": ai_model.get("provider", ""),
                 "endpoint": ai_model.get("endpoint", ""),
+                "uri": predictor._get_model_uri(cfg),
                 "model_name": ai_model.get("model_name", ""),
-                "error": str(error)[:200],
+                "error": str(error)[:300],
                 "sample": str(sample)[:120],
             }, ensure_ascii=False))
         except Exception:
@@ -145,6 +153,7 @@ def api_alert_model_test():
             "latency_ms": latency,
             "sample_response": sample,
             "stream_normalized": bool(raw.get("stream_normalized")),
+            "uri": predictor._get_model_uri(cfg),
         })
     else:
         error = raw.get("error", "未知错误")
@@ -153,6 +162,7 @@ def api_alert_model_test():
             "ok": False,
             "error": error,
             "latency_ms": latency,
+            "uri": predictor._get_model_uri(cfg),
         }
         # 透传错误分类字段（error_category / hint）
         if raw.get("error_category"):

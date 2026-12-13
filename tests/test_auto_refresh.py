@@ -38,7 +38,8 @@ def test_key_pages_registered():
 def test_pauses_when_hidden_or_modal_open():
     src = _read("static", "js", "app.js")
     assert "document.hidden" in src
-    assert 'document.querySelector(".modal.show")' in src
+    # 弹窗已迁移到原生 <dialog>：打开判据是 open 属性，不再是 Bootstrap 的 .show
+    assert 'document.querySelector("dialog.stx-modal[open]")' in src
     assert "visibilitychange" in src
 
 

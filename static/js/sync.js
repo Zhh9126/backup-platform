@@ -107,7 +107,7 @@
       // 实时任务运行徽章：进程内 runner 真实状态（rt_running 由后端注入）
       let statusCell;
       if (t.sync_mode === "realtime" && t.rt_running) {
-        statusCell = '<span class="badge badge-run">实时运行中</span>';
+        statusCell = '<span class="stx-badge stx-badge--primary stx-badge--dot stx-badge--pulse">实时运行中</span>';
       } else {
         statusCell = statusBadge(t.status === "running" ? "running" : (t.last_status || t.status));
       }
@@ -132,14 +132,14 @@
         <td class="small text-nowrap">${fmtTime(t.last_run_at) || "-"}</td>
         <td class="small">${msgCell}</td>
         <td>
-          <button class="btn btn-sm btn-primary" onclick="SYNC.editTask(${t.id})">编辑</button>
+          <button class="stx-btn stx-btn--sm" onclick="SYNC.editTask(${t.id})">编辑</button>
           ${t.sync_mode === "realtime" && t.rt_running
-            ? '<button class="btn btn-sm btn-warning" onclick="SYNC.stopTask(' + t.id + ')">停止</button>'
-            : '<button class="btn btn-sm btn-success" onclick="SYNC.runTask(' + t.id + ')">运行</button>'}
-          <button class="btn btn-sm btn-outline-primary" onclick="SYNC.detailTask(${t.id})">详情</button>
-          <button class="btn btn-sm btn-outline-secondary" onclick="SYNC.precheckTask(${t.id})">预检</button>
-          <button class="btn btn-sm btn-outline-info" onclick="SYNC.validateTask(${t.id})">校验</button>
-          <button class="btn btn-sm btn-danger" onclick="SYNC.deleteTask(${t.id})">删除</button>
+            ? '<button class="stx-btn stx-btn--sm stx-btn--outline" onclick="SYNC.stopTask(' + t.id + ')">停止</button>'
+            : '<button class="stx-btn stx-btn--sm" onclick="SYNC.runTask(' + t.id + ')">运行</button>'}
+          <button class="stx-btn stx-btn--sm stx-btn--outline" onclick="SYNC.detailTask(${t.id})">详情</button>
+          <button class="stx-btn stx-btn--sm stx-btn--outline" onclick="SYNC.precheckTask(${t.id})">预检</button>
+          <button class="stx-btn stx-btn--sm stx-btn--outline" onclick="SYNC.validateTask(${t.id})">校验</button>
+          <button class="stx-btn stx-btn--sm stx-btn--danger-outline" onclick="SYNC.deleteTask(${t.id})">删除</button>
         </td>
       </tr>`;
     }).join("");
@@ -181,7 +181,7 @@
     }
     fillSelect($("fieldIde"), IDE_OPTIONS, task ? task.field_ide : "origin");
     onSyncModeChange();
-    bootstrap.Modal.getOrCreateInstance($("taskModal")).show();
+    STX.modal($("taskModal")).show();
   }
 
   function resetForm() {
@@ -330,7 +330,7 @@
       const mapped = mapping.some(function (m) { return m.source === c.name; }) ? " mapped" : "";
       return `<div class="field-item${active}${mapped}" data-side="src" data-name="${esc(c.name)}" data-type="${esc(c.type)}" data-idx="${idx}">
         <div class="field-name">${esc(c.name)}</div>
-        <div class="field-type">${esc(c.type)} ${c.is_primary ? '<span class="badge bg-warning text-dark">PK</span>' : ''}</div>
+        <div class="field-type">${esc(c.type)} ${c.is_primary ? '<span class="stx-badge stx-badge--outline">PK</span>' : ''}</div>
       </div>`;
     }).join("");
     $("tgtFields").innerHTML = tgtColumns.map(function (c, idx) {
@@ -338,7 +338,7 @@
       const mapped = mapping.some(function (m) { return m.target === c.name; }) ? " mapped" : "";
       return `<div class="field-item${active}${mapped}" data-side="tgt" data-name="${esc(c.name)}" data-type="${esc(c.type)}" data-idx="${idx}">
         <div class="field-name">${esc(c.name)}</div>
-        <div class="field-type">${esc(c.type)} ${c.is_primary ? '<span class="badge bg-warning text-dark">PK</span>' : ''}</div>
+        <div class="field-type">${esc(c.type)} ${c.is_primary ? '<span class="stx-badge stx-badge--outline">PK</span>' : ''}</div>
       </div>`;
     }).join("");
     $("srcFields").querySelectorAll(".field-item").forEach(function (el) {
@@ -522,7 +522,7 @@
       }
       if (!res.success) throw new Error(res.message);
       toast("保存成功");
-      bootstrap.Modal.getOrCreateInstance($("taskModal")).hide();
+      STX.modal($("taskModal")).close();
       refreshTasks();
     } catch (e) {
       toast("保存失败：" + e.message, "danger");
@@ -629,10 +629,10 @@
       };
       let html = "";
       const head = blocked
-        ? '<div class="alert alert-danger py-2">预校验未通过，迁移已被阻止</div>'
-        : '<div class="alert alert-' + (pc.warn > 0 ? "warning" : "success") + ' py-2">'
+        ? '<div class="stx-alert stx-alert--danger py-2">预校验未通过，迁移已被阻止</div>'
+        : '<div class="stx-alert stx-alert--' + (pc.warn > 0 ? "warning" : "success") + ' py-2">'
           + '预校验通过' + (pc.warn > 0 ? "（含 " + pc.warn + " 项警告，请确认风险）" : "") + '</div>';
-      html += head + '<div class="table-responsive"><table class="table table-sm table-bordered mb-0">'
+      html += head + '<div class="table-responsive"><table class="stx-table stx-table--compact mb-0">'
         + '<thead><tr><th style="width:60px">结果</th><th style="width:150px">类别</th><th>说明</th></tr></thead><tbody>';
       (pc.items || []).forEach(function (i) {
         const ic = icon[i.status] || ["·", "secondary"];
@@ -655,7 +655,7 @@
       });
       html += "</tbody></table></div>";
       $("precheckBody").innerHTML = html;
-      new bootstrap.Modal($("precheckModal")).show();
+      STX.modal($("precheckModal")).show();
     },
     deleteTask: async function (id) {
       if (!confirm("确定删除该同步任务？")) return;
@@ -676,7 +676,7 @@
         if (res.success && res.validated) {
           if (res.passed) {
             SYNC.showResultReport("Schema 结构校验报告",
-              '<div class="alert alert-success py-2">结构校验通过：源/目标列类型兼容</div>');
+              '<div class="stx-alert stx-alert--success py-2">结构校验通过：源/目标列类型兼容</div>');
           } else {
             let rows = "";
             (res.incompatible_columns || []).forEach(function (col) {
@@ -684,15 +684,15 @@
                 "</td><td>" + esc(col.dst_type) + "</td><td>" + esc(col.reason || "") + "</td></tr>";
             });
             SYNC.showResultReport("Schema 结构校验报告",
-              '<div class="alert alert-danger py-2">结构校验不通过：不兼容列 ' +
+              '<div class="stx-alert stx-alert--danger py-2">结构校验不通过：不兼容列 ' +
               (res.incompatible_columns || []).length + " 处，涉及约 " +
               esc(res.incompatible_row_count || 0) + " 行数据</div>" +
-              '<table class="table table-sm table-bordered"><thead><tr><th>列</th><th>源类型</th><th>目标类型</th><th>原因</th></tr></thead><tbody>' +
+              '<table class="stx-table stx-table--compact"><thead><tr><th>列</th><th>源类型</th><th>目标类型</th><th>原因</th></tr></thead><tbody>' +
               rows + "</tbody></table>");
           }
         } else {
           SYNC.showResultReport("Schema 结构校验报告",
-            '<div class="alert alert-danger py-2">校验执行失败：' + esc(res.message || "未知错误") + "</div>");
+            '<div class="stx-alert stx-alert--danger py-2">校验执行失败：' + esc(res.message || "未知错误") + "</div>");
         }
       } catch (e) {
         toast("校验失败：" + e.message, "danger");
@@ -706,17 +706,17 @@
         if (res.success && res.verified) {
           if (res.passed) {
             SYNC.showResultReport("数据一致性校验报告",
-              '<div class="alert alert-success py-2">数据校验通过：全部 ' +
+              '<div class="stx-alert stx-alert--success py-2">数据校验通过：全部 ' +
               esc(res.total_source_rows || 0) + " 行源数据在目标端均存在</div>");
           } else {
             SYNC.showResultReport("数据一致性校验报告",
-              '<div class="alert alert-warning py-2">数据校验不通过：源 ' +
+              '<div class="stx-alert stx-alert--warning py-2">数据校验不通过：源 ' +
               esc(res.total_source_rows || 0) + " 行，目标缺失 " +
               esc(res.missing_rows || 0) + " 行（可能未同步完成或被目标删除）</div>");
           }
         } else {
           SYNC.showResultReport("数据一致性校验报告",
-            '<div class="alert alert-danger py-2">校验执行失败：' + esc(res.message || "未知错误") + "</div>");
+            '<div class="stx-alert stx-alert--danger py-2">校验执行失败：' + esc(res.message || "未知错误") + "</div>");
         }
       } catch (e) {
         toast("校验失败：" + e.message, "danger");
@@ -726,7 +726,7 @@
     showResultReport: function (title, html) {
       $("precheckTitle").textContent = title;
       $("precheckBody").innerHTML = html;
-      new bootstrap.Modal($("precheckModal")).show();
+      STX.modal($("precheckModal")).show();
     },
     stopTask: async function (id) {
       if (!confirm("确定停止该实时同步任务？")) return;
@@ -746,12 +746,12 @@
         if (!res.success) throw new Error(res.message);
         detailTaskData = res.data;
         await SYNC.renderDetail();
-        new bootstrap.Modal($("detailModal")).show();
+        STX.modal($("detailModal")).show();
         // 实时运行中：5s 自动刷新（水位/行数持续变化）
         clearInterval(detailTimer);
         detailTimer = setInterval(function () {
           const modalEl = $("detailModal");
-          const isOpen = modalEl.classList.contains("show");
+          const isOpen = !!modalEl.open;
           if (!isOpen) { clearInterval(detailTimer); return; }
           if (detailTaskData && detailTaskData.rt_running) SYNC.renderDetail();
         }, 5000);
@@ -768,8 +768,8 @@
       $("detailTitle").textContent = "同步详情 · " + (t.name || ("任务 " + t.id));
       $("detailRtBadge").innerHTML = (t.sync_mode === "realtime")
         ? (t.rt_running
-          ? '<span class="badge badge-run">实时运行中</span>'
-          : '<span class="badge bg-secondary">实时已停止</span>')
+          ? '<span class="stx-badge stx-badge--primary stx-badge--dot stx-badge--pulse">实时运行中</span>'
+          : '<span class="stx-badge stx-badge--outline">实时已停止</span>')
         : "";
       // 概要信息
       const wm = t.realtime_watermark;
@@ -783,7 +783,7 @@
         ["增量/实时水位", t.sync_mode === "realtime" ? wmTxt : (t.incremental_column || "-")],
         ["启用", t.enabled ? "是" : "否"],
       ];
-      let html = '<table class="table table-sm table-bordered mb-3" style="max-width:720px"><tbody>';
+      let html = '<table class="stx-table stx-table--compact mb-3" style="max-width:720px"><tbody>';
       info.forEach(function (kv) {
         html += '<tr><th style="width:140px" class="text-muted">' + kv[0] + "</th><td>" + kv[1] + "</td></tr>";
       });
@@ -797,7 +797,7 @@
       recs = recs.slice(0, 50);
       html += '<div class="card-section-title"><i class="bi bi-list-check"></i> 最近执行记录（' + recs.length + ' 条）</div>';
       if (recs.length) {
-        html += '<div class="table-responsive"><table class="table table-sm table-hover align-middle mb-0"><thead><tr>' +
+        html += '<div class="table-responsive"><table class="stx-table stx-table--compact align-middle mb-0"><thead><tr>' +
           "<th>#</th><th>开始时间</th><th>结束时间</th><th>状态</th><th>读取</th><th>写入</th><th>失败行</th><th>水位</th><th>说明</th>" +
           "</tr></thead><tbody>";
         recs.forEach(function (r, i) {

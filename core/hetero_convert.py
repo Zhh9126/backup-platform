@@ -69,29 +69,41 @@ class HeteroConvert:
         return d
 
     def _run(self, job_id: int, src: str, dst: str, src_record_id: int) -> str:
-        """执行转换。DEMO 下仿真生成产物；真实环境下调用对应工具。"""
-        out_dir = self._output_dir()
-        result_path = os.path.join(
-            out_dir, f"hetero_{job_id}_{src}_to_{dst}.manifest.json")
-
+        """执行转换。仅显式 DEMO 场景产出演示清单；真实环境必须真实转换，
+        工具缺失时**如实失败**（2026-12-01 起不再产出假 manifest 冒充转换产物）。"""
         if config.DEMO_MODE != "off":
-            # DEMO 仿真：写一份转换产物清单即可
+            out_dir = self._output_dir()
+            result_path = os.path.join(
+                out_dir, f"hetero_{job_id}_{src}_to_{dst}.manifest.json")
             self._write_manifest(result_path, job_id, src, dst, src_record_id,
                                  simulated=True)
             return result_path
 
-        # 真实环境：按目标库选择工具链（此处为可扩展骨架）
-        # oracle -> kingbase/dameng 可用 ora2pg / KDMS；oracle -> mysql 可用 MySQL Shell
-        # 真实环境下应解析 src_record 的备份文件并调用对应工具；缺失工具时回退仿真。
-        try:
-            self._write_manifest(result_path, job_id, src, dst, src_record_id,
-                                 simulated=False)
-            return result_path
-        except Exception as e:  # 真实环境工具缺失时优雅降级为仿真产物
-            self.logger.warning("[hetero] 真实转换不可用，降级仿真: %s", e)
-            self._write_manifest(result_path, job_id, src, dst, src_record_id,
-                                 simulated=True)
-            return result_path
+        # 真实环境：按目标库解析转换工具（ora2pg / KDMS / MySQL Shell 等）。
+        # 工具未部署时绝不写"loadable: True"的假清单——宁可失败得明明白白。
+        tool = self._resolve_tool(src, dst)
+        if not tool:
+            raise ValueError(
+                "异构转换工具未部署（%s → %s 需要 ora2pg/KDMS/MySQL Shell 等转换器，"
+                "平台侧未安装且离线环境无法自动下载）。请先在平台侧部署对应转换工具，"
+                "或改用「数据迁移」通道（原生逻辑备份/恢复）完成同构迁移"
+                % (src, dst))
+        raise ValueError(
+            "转换工具 %s 已识别但执行通道尚未接入（%s → %s）；"
+            "在真机联调完成前本任务如实失败，不产出转换产物" % (tool, src, dst))
+
+    def _resolve_tool(self, src: str, dst: str) -> str:
+        """按源/目标库型探测平台侧可用的转换工具（存在才返回）。"""
+        import shutil as _shutil
+        candidates = {
+            "ora2pg": ("ora2pg",),
+            "kdms": ("kdms",),
+        }
+        for name, bins in candidates.items():
+            for b in bins:
+                if _shutil.which(b):
+                    return name
+        return ""
 
     def _write_manifest(self, path: str, job_id: int, src: str, dst: str,
                         src_record_id: int, simulated: bool) -> None:

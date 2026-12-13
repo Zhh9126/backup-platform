@@ -5,14 +5,14 @@
   <p class="text-muted mb-0">设备识别 → 机械手控制 → 介质轮换 → 写入目录与写后校验（D2T / 离线长期保存层）</p>
 </div>
 
-<div class="alert alert-info py-2 small">
+<div class="stx-alert stx-alert--info py-2 small">
   <b>容器接入</b>：真实带库需把宿主机设备用 <code>--device</code> 透传给容器（同时创建节点并放行设备 cgroup，
   单纯 <code>-v /dev:/dev</code> 不够），镜像需自带 <code>mt-st</code> / <code>mtx</code> / <code>lsscsi</code>。
   机械手 <code>mtx</code> 只作用于 <code>/dev/sgN</code>，建议用 <code>/dev/tape/by-id/...</code> 持久化命名避免重启后节点漂移。
   无硬件时本页如实显示"未发现设备"，可用目录模拟目标做全流程演练。
 </div>
 
-<div id="tapeNotice" class="alert d-none py-2 small"></div>
+<div id="tapeNotice" class="stx-alert d-none py-2 small"></div>
 <div class="row g-3 mb-3" id="tapeKpi"></div>
 
 <div class="row g-3">
@@ -26,25 +26,25 @@
     <div class="page-card mb-3">
       <div class="card-section-title"><i class="bi bi-grid-3x3"></i> 带库库存（mtx status）</div>
       <div class="d-flex gap-2 align-items-center mb-2 flex-wrap">
-        <select class="form-select form-select-sm" id="tapeTargetSel" style="max-width:260px"></select>
-        <button class="btn btn-outline-primary btn-sm" id="tapeRefreshLib"><i class="bi bi-arrow-clockwise"></i> 读取库存</button>
+        <select class="stx-select stx-select--sm" id="tapeTargetSel" style="max-width:260px"></select>
+        <button class="stx-btn stx-btn--outline stx-btn--sm" id="tapeRefreshLib"><i class="bi bi-arrow-clockwise"></i> 读取库存</button>
       </div>
       <div class="row g-2 mb-2">
-        <div class="col-4"><input class="form-control form-control-sm" id="tapeSlot" type="number" min="0" placeholder="槽位"></div>
-        <div class="col-4"><input class="form-control form-control-sm" id="tapeDrive" type="number" min="0" value="0" placeholder="驱动器号"></div>
+        <div class="col-4"><input class="stx-input stx-input--sm" id="tapeSlot" type="number" min="0" placeholder="槽位"></div>
+        <div class="col-4"><input class="stx-input stx-input--sm" id="tapeDrive" type="number" min="0" value="0" placeholder="驱动器号"></div>
         <div class="col-4 d-flex gap-1">
-          <button class="btn btn-sm btn-primary" onclick="tapeChanger('load')">装载</button>
-          <button class="btn btn-sm btn-outline-secondary" onclick="tapeChanger('unload')">卸载</button>
+          <button class="stx-btn stx-btn--sm" onclick="tapeChanger('load')">装载</button>
+          <button class="stx-btn stx-btn--sm stx-btn--outline" onclick="tapeChanger('unload')">卸载</button>
         </div>
       </div>
       <div class="table-responsive" style="max-height:300px;overflow:auto">
-        <table class="table table-sm table-hover mb-0">
+        <table class="stx-table stx-table--compact mb-0">
           <thead><tr><th>驱动器</th><th>状态</th><th>来自槽位</th><th>条码</th></tr></thead>
           <tbody id="tapeDrives"><tr><td colspan="4" class="text-muted">未读取</td></tr></tbody>
         </table>
       </div>
       <div class="table-responsive mt-2" style="max-height:260px;overflow:auto">
-        <table class="table table-sm table-hover mb-0">
+        <table class="stx-table stx-table--compact mb-0">
           <thead><tr><th>槽位</th><th>状态</th><th>条码</th><th>类型</th></tr></thead>
           <tbody id="tapeSlots"><tr><td colspan="4" class="text-muted">未读取</td></tr></tbody>
         </table>
@@ -56,7 +56,7 @@
     <div class="page-card mb-3">
       <div class="card-section-title"><i class="bi bi-box-seam"></i> 介质台账</div>
       <div class="table-responsive" style="max-height:300px;overflow:auto">
-        <table class="table table-sm table-hover mb-0">
+        <table class="stx-table stx-table--compact mb-0">
           <thead><tr><th>条码</th><th>槽位</th><th>状态</th><th>保护</th><th>操作</th></tr></thead>
           <tbody id="tapeMedia"><tr><td colspan="5" class="text-muted">加载中…</td></tr></tbody>
         </table>
@@ -68,7 +68,7 @@
     <div class="page-card mb-3">
       <div class="card-section-title"><i class="bi bi-list-check"></i> 写入目录与写后校验</div>
       <div class="table-responsive" style="max-height:320px;overflow:auto">
-        <table class="table table-sm table-hover mb-0">
+        <table class="stx-table stx-table--compact mb-0">
           <thead><tr><th>对象</th><th>大小</th><th>校验和</th><th>状态</th><th>操作</th></tr></thead>
           <tbody id="tapeJobs"><tr><td colspan="5" class="text-muted">加载中…</td></tr></tbody>
         </table>
@@ -78,5 +78,5 @@
 </div>
 {% endblock %}
 {% block scripts %}
-<script src="/static/js/tape.js?v=2026112915"></script>
+<script src="/static/js/tape.js?v=2026120451"></script>
 {% endblock %}

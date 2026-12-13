@@ -44,5 +44,7 @@
   "verify_after_install": [
     "zstd --version"
   ],
-  "fallback_note": "未安装时平台自动回退 gzip（Python 内置），不影响备份可用性"
+  "fallback_note": "未安装时平台自动回退 gzip（Python 内置），不影响备份可用性",
+  "server_provided": true,
+  "server_provided_note": "随操作系统/平台镜像提供（zstd 命令），用于 .zst 产物压缩与解压；平台只调用，不安装。镜像已内置；缺失时 yum install -y zstd。"
 }

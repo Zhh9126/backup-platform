@@ -1686,7 +1686,10 @@ def update_clone_request(request_id: int, data: dict) -> None:
     allow = {"status", "itsm_ticket_id", "approved_by", "expires_at",
              "vdb_instance_id", "note", "target_host", "target_password",
              "databases", "data_size_bytes", "data_tables", "data_rows",
-             "data_measured_at", "data_note"}
+             "data_measured_at", "data_note",
+             # 直连克隆：即时快照完成后回填来源记录（漏了会被白名单静默丢弃，
+             # 表现为「开始克隆：备份记录 None、产物 -」，用户看不出原因）
+             "source_record_id"}
     updates = {k: v for k, v in data.items() if k in allow}
     if not updates:
         return
@@ -2705,6 +2708,7 @@ def delete_ai_messages(session_id: str) -> bool:
 _RESTORE_VERIFY_POLICY_FIELDS = [
     "task_id", "name", "recovery_pool", "schedule_type", "cron_expr",
     "interval_minutes", "clone_retention_min", "enabled",
+    "auto_restore_test", "auto_test_timeout_min",
 ]
 
 
@@ -2729,6 +2733,9 @@ def create_restore_verify_policy(data: dict) -> int:
     row["updated_at"] = now
     row["enabled"] = 1 if row.get("enabled") not in (0, False, "0", None) else 0
     row["clone_retention_min"] = int(row.get("clone_retention_min") or 30)
+    # 自动恢复测试：默认开启（校验不只查产物，还要真跑一次恢复演练）
+    row["auto_restore_test"] = 0 if row.get("auto_restore_test") in (0, False, "0") else 1
+    row["auto_test_timeout_min"] = int(row.get("auto_test_timeout_min") or 30)
     if row.get("interval_minutes") in ("", None):
         row["interval_minutes"] = None
     else:
@@ -2780,6 +2787,10 @@ def update_restore_verify_policy(policy_id: int, data: dict) -> bool:
         updates["enabled"] = 1 if updates.get("enabled") not in (0, False, "0", None) else 0
     if "clone_retention_min" in updates:
         updates["clone_retention_min"] = int(updates["clone_retention_min"] or 30)
+    if "auto_restore_test" in updates:
+        updates["auto_restore_test"] = 0 if updates.get("auto_restore_test") in (0, False, "0") else 1
+    if "auto_test_timeout_min" in updates:
+        updates["auto_test_timeout_min"] = int(updates["auto_test_timeout_min"] or 30)
     if "interval_minutes" in updates:
         if updates.get("interval_minutes") in ("", None):
             updates["interval_minutes"] = None
@@ -3175,6 +3186,13 @@ def create_api_token(name: str, created_by: str = "system") -> str:
     import hashlib
     import secrets
     name = (name or "").strip() or "unnamed"
+    # 调用方可能把 session["user"]（dict）直接传进来：不归一化会
+    # sqlite3.ProgrammingError: Error binding parameter 3: type 'dict' is not
+    # supported（现场 2026-11-26 实测 500）。
+    if isinstance(created_by, dict):
+        created_by = (created_by.get("username")
+                      or created_by.get("display_name") or "system")
+    created_by = str(created_by or "system")[:64]
     plain = "bk_" + secrets.token_hex(24)
     token_hash = hashlib.sha256(plain.encode()).hexdigest()
     db.execute(

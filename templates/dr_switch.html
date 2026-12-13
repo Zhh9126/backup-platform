@@ -3,10 +3,10 @@
 <div class="page-card mb-3">
   <div class="d-flex align-items-center mb-1">
     <h5 class="mb-0"><i class="bi bi-lightning-charge me-2"></i>一键容灾切换</h5>
-    <span class="badge bg-secondary ms-2" id="swState">待预检</span>
+    <span class="stx-badge stx-badge--outline ms-2" id="swState">待预检</span>
     <div class="ms-auto d-flex gap-2">
-      <a class="btn btn-sm btn-outline-secondary" href="/dr">容灾总览</a>
-      <a class="btn btn-sm btn-outline-secondary" href="/dr-link">容灾链路</a>
+      <a class="stx-btn stx-btn--sm stx-btn--outline" href="/dr">容灾总览</a>
+      <a class="stx-btn stx-btn--sm stx-btn--outline" href="/dr-link">容灾链路</a>
     </div>
   </div>
   <div class="text-muted small mb-3">
@@ -16,36 +16,36 @@
 
   <div class="row g-3">
     <div class="col-md-4">
-      <label class="form-label">容灾链路 *</label>
-      <select class="form-select" id="swLink"></select>
-      <div class="form-text" id="swLinkHint">选择要切换的链路</div>
+      <label class="stx-label">容灾链路 *</label>
+      <select class="stx-select" id="swLink"></select>
+      <div class="stx-hint" id="swLinkHint">选择要切换的链路</div>
     </div>
     <div class="col-md-2">
-      <label class="form-label">操作</label>
-      <select class="form-select" id="swDir">
+      <label class="stx-label">操作</label>
+      <select class="stx-select" id="swDir">
         <option value="failover">切换（主→备）</option>
         <option value="failback">回切（备→主）</option>
       </select>
     </div>
     <div class="col-md-3">
-      <label class="form-label">执行方式</label>
-      <select class="form-select" id="swMode">
+      <label class="stx-label">执行方式</label>
+      <select class="stx-select" id="swMode">
         <option value="execute">真实执行</option>
         <option value="dry_run">仅预检（不切换）</option>
       </select>
     </div>
     <div class="col-md-3">
-      <label class="form-label">切换范围</label>
-      <select class="form-select" id="swScope">
+      <label class="stx-label">切换范围</label>
+      <select class="stx-select" id="swScope">
         <option value="full">业务切换 + DNS 牵引（完整）</option>
         <option value="business">仅业务切换（主备互换，不动 DNS）</option>
         <option value="dns_only">仅 DNS 牵引（业务切换已完成时）</option>
       </select>
-      <div class="form-text">业务一键切换依赖 DNS 牵引流量；两步可拆分执行。</div>
+      <div class="stx-hint">业务一键切换依赖 DNS 牵引流量；两步可拆分执行。</div>
     </div>
     <div class="col-md-3 d-flex align-items-end gap-2">
-      <button class="btn btn-outline-primary w-100" id="swPreBtn"><i class="bi bi-search me-1"></i>预检</button>
-      <button class="btn btn-danger w-100" id="swRunBtn" disabled><i class="bi bi-lightning-fill me-1"></i>执行切换</button>
+      <button class="stx-btn stx-btn--outline stx-btn--block" id="swPreBtn"><i class="bi bi-search me-1"></i>预检</button>
+      <button class="stx-btn stx-btn--danger-outline stx-btn--block" id="swRunBtn" disabled><i class="bi bi-lightning-fill me-1"></i>执行切换</button>
     </div>
   </div>
 
@@ -62,18 +62,12 @@
     </div>
   </div>
 
-  <div class="form-check mt-3">
-    <input class="form-check-input" type="checkbox" id="swForce">
-    <label class="form-check-label small" for="swForce">
+  <label class="stx-check mt-3 small" for="swForce"><input  type="checkbox" id="swForce">
       强制切换（主库仍可达 / 假死时使用；会先 Fencing 冻结旧主写入）
     </label>
-  </div>
-  <div class="form-check">
-    <input class="form-check-input" type="checkbox" id="swConfirm">
-    <label class="form-check-label small" for="swConfirm">
+  <label class="stx-check small" for="swConfirm"><input  type="checkbox" id="swConfirm">
       我已知晓本次操作会造成业务连接中断，并已获授权执行
     </label>
-  </div>
 </div>
 
 <div class="page-card mb-3 d-none" id="swPreCard">
@@ -84,17 +78,17 @@
 <div class="page-card mb-3 d-none" id="swRunCard">
   <div class="d-flex align-items-center mb-2">
     <h6 class="text-muted mb-0"><i class="bi bi-activity me-1"></i>执行进度</h6>
-    <span class="badge bg-secondary ms-2" id="swRunStatus">—</span>
+    <span class="stx-badge stx-badge--outline ms-2" id="swRunStatus">—</span>
     <span class="ms-auto small text-muted" id="swRunRto">—</span>
-    <button class="btn btn-sm btn-outline-danger ms-2 d-none" id="swCancelBtn">
+    <button class="stx-btn stx-btn--sm stx-btn--danger-outline ms-2 d-none" id="swCancelBtn">
       <i class="bi bi-x-octagon me-1"></i>中止切换
     </button>
   </div>
   <ol class="list-group list-group-numbered small" id="swSteps"></ol>
-  <div class="alert alert-light border py-2 px-3 small mt-2 mb-0 d-none" id="swManual">
+  <div class="stx-alert border py-2 px-3 small mt-2 mb-0 d-none" id="swManual">
     <b>切换后人工跟进清单：</b><ul class="mb-0" id="swManualList"></ul>
   </div>
-  <div class="alert alert-warning border py-2 px-3 small mt-2 mb-0 d-none" id="swCompBox">
+  <div class="stx-alert stx-alert--warning border py-2 px-3 small mt-2 mb-0 d-none" id="swCompBox">
     <b><i class="bi bi-life-preserver me-1"></i><span id="swCompTitle">失败处置建议</span></b>
     <div class="mt-1" id="swCompDiag"></div>
     <div id="swCompActions" class="mt-2"></div>
@@ -105,7 +99,7 @@
 <div class="page-card mb-3">
   <div class="d-flex align-items-center mb-2">
     <h6 class="text-muted mb-0"><i class="bi bi-graph-up me-1"></i>切换指标与 RTO 趋势</h6>
-    <select class="form-select form-select-sm ms-auto" id="swStatDays" style="width:110px">
+    <select class="stx-select stx-select--sm ms-auto" id="swStatDays" style="width:110px">
       <option value="7">近 7 天</option>
       <option value="30" selected>近 30 天</option>
       <option value="90">近 90 天</option>
@@ -118,8 +112,8 @@
 <div class="page-card">
   <h6 class="text-muted mb-2"><i class="bi bi-clock-history me-1"></i>切换历史</h6>
   <div class="table-responsive">
-    <table class="table table-sm align-middle mb-0">
-      <thead class="table-light"><tr>
+    <table class="stx-table stx-table--compact align-middle mb-0">
+      <thead class=""><tr>
         <th style="width:60px">#</th><th>链路</th><th>方向</th><th>模式</th><th>范围</th><th>状态</th>
         <th>RTO</th><th>操作人</th><th>开始时间</th><th class="text-end">操作</th>
       </tr></thead>
@@ -141,7 +135,7 @@
               running: ["badge-run", T("执行中")], blocked: ["badge-warn", T("被预检拦截")],
               cancelled: ["badge-warn", T("已中止")] };
     var x = m[s] || ["bg-secondary", s || "-"];
-    return '<span class="badge ' + x[0] + '">' + x[1] + '</span>';
+    return '<span class="stx-badge ' + x[0] + '">' + x[1] + '</span>';
   }
 
   function loadLinks() {
@@ -197,7 +191,7 @@
         ? "切换后由容灾环境「" + (city(c.dr_region) || c.dr_site || "-") + "」承载业务"
         : "切回后由生产环境「" + (city(c.primary_region) || c.primary_site || "-") + "」承载业务";
       var cls = a === "standby" ? "badge-warn" : (a === "primary" ? "badge-ok" : "bg-secondary");
-      el("swBearerBefore").innerHTML = '<span class="badge ' + cls + '">' +
+      el("swBearerBefore").innerHTML = '<span class="stx-badge ' + cls + '">' +
         (a === "standby" ? "容灾承载" : (a === "primary" ? "生产承载" : "承载未知")) +
         '</span> ' + before;
       el("swBearerAfter").textContent = after;
@@ -215,7 +209,7 @@
   function renderPre(r) {
     el("swPreCard").classList.remove("d-none");
     var ok = r.ready;
-    var html = '<div class="alert alert-' + (ok ? "success" : "warning") + ' py-2 small mb-2">' +
+    var html = '<div class="stx-alert stx-alert--' + (ok ? "success" : "warning") + ' py-2 small mb-2">' +
       (ok ? "✓ 预检通过，可以执行切换" : "✗ 预检存在阻塞项，需处理后或勾选强制切换") + '</div>';
     if ((r.risks || []).length) {
       html += '<div class="small text-danger mb-1"><b>阻塞项</b></div><ul class="small mb-2">' +
@@ -228,13 +222,13 @@
     var s = r.snapshot || {}, p = s.primary || {}, st = s.standby || {}, d = s.dns || {};
     html += '<div class="row g-2 small">' +
       '<div class="col-md-4">主库：<b>' + BKP.esc((p.host || "-") + ":" + (p.port || "")) + '</b> ' +
-        (p.reachable ? '<span class="badge badge-ok">可达</span>' : '<span class="badge badge-fail">不可达</span>') + '</div>' +
+        (p.reachable ? '<span class="stx-badge stx-badge--success stx-badge--dot">可达</span>' : '<span class="stx-badge stx-badge--danger stx-badge--dot">不可达</span>') + '</div>' +
       '<div class="col-md-4">备库：<b>' + BKP.esc((st.host || "-") + ":" + (st.port || "")) + '</b> ' +
-        (st.reachable ? '<span class="badge badge-ok">可达</span>' : '<span class="badge badge-fail">不可达</span>') +
+        (st.reachable ? '<span class="stx-badge stx-badge--success stx-badge--dot">可达</span>' : '<span class="stx-badge stx-badge--danger stx-badge--dot">不可达</span>') +
         ' · IO=' + BKP.esc(String(st.io || "-")) + ' SQL=' + BKP.esc(String(st.sql || "-")) +
         ' 延迟=' + BKP.esc(String(st.behind == null ? "-" : st.behind + "s")) + '</div>' +
       '<div class="col-md-4">DNS：' + (d.domain ? BKP.esc(d.domain) + " → " + BKP.esc(d.resolved_ip || "-") +
-        (d.in_sync ? ' <span class="badge badge-ok">一致</span>' : ' <span class="badge badge-fail">不一致</span>')
+        (d.in_sync ? ' <span class="stx-badge stx-badge--success stx-badge--dot">一致</span>' : ' <span class="stx-badge stx-badge--danger stx-badge--dot">不一致</span>')
         : '<span class="text-muted">未配置</span>') + '</div></div>';
     var pos = r.replication_position || {};
     if (pos.gtid_enabled) {
@@ -453,7 +447,7 @@
         var acts = c.actions || [];
         el("swCompActions").innerHTML = acts.map(function (a, i) {
           var btn = a.executable
-            ? '<button class="btn btn-sm btn-primary me-2" data-cmp="' + i + '">' +
+            ? '<button class="stx-btn stx-btn--sm me-2" data-cmp="' + i + '">' +
               BKP.esc(a.label) + "</button>"
             : "";
           return '<div class="mb-1">' + btn + '<span class="small text-muted">' +
@@ -462,7 +456,7 @@
         el("swCompActions").dataset.actions = JSON.stringify(acts);
         el("swCompTools").dataset.runId = runId;
         el("swCompTools").innerHTML =
-          '<button class="btn btn-sm btn-outline-warning" id="swCompRbBtn">' +
+          '<button class="stx-btn stx-btn--sm stx-btn--outline" id="swCompRbBtn">' +
           '<i class="bi bi-journal-text me-1"></i>' + T("生成处置剧本") + "</button>";
       })
       .catch(function () {
@@ -528,7 +522,7 @@
           '<td>' + (r.rto_sec ? Number(r.rto_sec).toFixed(1) + "s" : "—") + '</td>' +
           '<td class="small">' + BKP.esc(r.operator || "-") + '</td>' +
           '<td class="small">' + BKP.esc((r.started_at || "").slice(0, 19).replace("T", " ")) + '</td>' +
-          '<td class="text-end"><button class="btn btn-sm btn-outline-secondary" data-run="' + r.id + '">明细</button></td></tr>';
+          '<td class="text-end"><button class="stx-btn stx-btn--sm stx-btn--outline" data-run="' + r.id + '">明细</button></td></tr>';
       }).join("");
     });
   }

@@ -6,13 +6,13 @@
     <h2 class="page-title">数据同步</h2>
   </div>
   <div>
-    <button class="btn btn-outline-secondary" id="btnRefresh"><i class="bi bi-arrow-clockwise"></i> 刷新</button>
-    <button class="btn btn-primary" id="btnNew"><i class="bi bi-plus-lg"></i> 新建同步任务</button>
+    <button class="stx-btn stx-btn--outline" id="btnRefresh"><i class="bi bi-arrow-clockwise"></i> 刷新</button>
+    <button class="stx-btn" id="btnNew"><i class="bi bi-plus-lg"></i> 新建同步任务</button>
   </div>
 </div>
 
 <div class="page-card">
-  <table class="table table-hover mb-0">
+  <table class="stx-table mb-0">
     <thead>
       <tr>
         <th>#</th>
@@ -34,32 +34,32 @@
 </div>
 
 <!-- Modal -->
-<div class="modal fade" id="taskModal" tabindex="-1" aria-hidden="true">
-  <div class="modal-dialog modal-xl">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h5 class="modal-title" id="modalTitle">新建同步任务</h5>
-        <button type="button" class="btn-close" data-bs-dismiss="modal" aria-label="Close"></button>
+<dialog class="stx-modal stx-modal--xl" id="taskModal">
+  
+    
+      <div class="stx-modal-head">
+        <h5 class="stx-modal-title" id="modalTitle">新建同步任务</h5>
+        <button type="button" class="stx-modal-x" aria-label="Close" data-close><i class="bi bi-x-lg"></i></button>
       </div>
-      <div class="modal-body">
+      <div class="stx-modal-body">
         <form id="taskForm">
           <input type="hidden" id="taskId">
 
           <div class="row g-3 mb-3">
             <div class="col-md-4">
-              <label class="form-label">任务名称</label>
-              <input type="text" class="form-control" id="name" required>
+              <label class="stx-label">任务名称</label>
+              <input type="text" class="stx-input" id="name" required>
             </div>
             <div class="col-md-4">
-              <label class="form-label">源类型</label>
-              <select class="form-select" id="sourceType">
+              <label class="stx-label">源类型</label>
+              <select class="stx-select" id="sourceType">
                 <option value="manual">手动配置</option>
                 <option value="managed">引用现有备份任务</option>
               </select>
             </div>
             <div class="col-md-4">
-              <label class="form-label">源备份任务 ID（managed 时）</label>
-              <input type="number" class="form-control" id="sourceTaskId" placeholder="可选">
+              <label class="stx-label">源备份任务 ID（managed 时）</label>
+              <input type="number" class="stx-input" id="sourceTaskId" placeholder="可选">
             </div>
           </div>
 
@@ -83,40 +83,40 @@
                   <h6 class="fw-bold mb-3">源端（Source）</h6>
                   <div class="row g-3">
                     <div class="col-6">
-                      <label class="form-label">数据库类型</label>
-                      <select class="form-select" id="srcDbType"></select>
+                      <label class="stx-label">数据库类型</label>
+                      <select class="stx-select" id="srcDbType"></select>
                     </div>
                     <div class="col-6">
-                      <label class="form-label">端口</label>
-                      <input type="number" class="form-control" id="srcPort" value="3306">
+                      <label class="stx-label">端口</label>
+                      <input type="number" class="stx-input" id="srcPort" value="3306">
                     </div>
                     <div class="col-6">
-                      <label class="form-label">主机</label>
-                      <input type="text" class="form-control" id="srcHost" placeholder="127.0.0.1">
+                      <label class="stx-label">主机</label>
+                      <input type="text" class="stx-input" id="srcHost" placeholder="127.0.0.1">
                     </div>
                     <div class="col-6">
-                      <label class="form-label">用户名</label>
-                      <input type="text" class="form-control" id="srcUsername">
+                      <label class="stx-label">用户名</label>
+                      <input type="text" class="stx-input" id="srcUsername">
                     </div>
                     <div class="col-6">
-                      <label class="form-label">密码</label>
-                      <input type="password" class="form-control" id="srcPassword">
+                      <label class="stx-label">密码</label>
+                      <input type="password" class="stx-input" id="srcPassword">
                     </div>
                     <div class="col-6">
-                      <label class="form-label">数据库名</label>
-                      <input type="text" class="form-control" id="srcDbName">
+                      <label class="stx-label">数据库名</label>
+                      <input type="text" class="stx-input" id="srcDbName">
                     </div>
                     <div class="col-6" id="srcSchemaWrap" style="display:none">
-                      <label class="form-label">Schema</label>
-                      <input type="text" class="form-control" id="srcSchema" value="public">
+                      <label class="stx-label">Schema</label>
+                      <input type="text" class="stx-input" id="srcSchema" value="public">
                     </div>
                     <div class="col-6">
-                      <label class="form-label">源表</label>
-                      <input type="text" class="form-control" id="sourceTable">
+                      <label class="stx-label">源表</label>
+                      <input type="text" class="stx-input" id="sourceTable">
                     </div>
                     <div class="col-12">
-                      <button type="button" class="btn btn-outline-primary btn-sm" id="btnTestSrc"><i class="bi bi-lightning"></i> 测试源连接</button>
-                      <button type="button" class="btn btn-outline-info btn-sm" id="btnLoadSrcCols"><i class="bi bi-list-columns"></i> 加载源字段</button>
+                      <button type="button" class="stx-btn stx-btn--outline stx-btn--sm" id="btnTestSrc"><i class="bi bi-lightning"></i> 测试源连接</button>
+                      <button type="button" class="stx-btn stx-btn--outline stx-btn--sm" id="btnLoadSrcCols"><i class="bi bi-list-columns"></i> 加载源字段</button>
                     </div>
                   </div>
                 </div>
@@ -124,40 +124,40 @@
                   <h6 class="fw-bold mb-3">目标端（Target）</h6>
                   <div class="row g-3">
                     <div class="col-6">
-                      <label class="form-label">数据库类型</label>
-                      <select class="form-select" id="tgtDbType"></select>
+                      <label class="stx-label">数据库类型</label>
+                      <select class="stx-select" id="tgtDbType"></select>
                     </div>
                     <div class="col-6">
-                      <label class="form-label">端口</label>
-                      <input type="number" class="form-control" id="tgtPort" value="3306">
+                      <label class="stx-label">端口</label>
+                      <input type="number" class="stx-input" id="tgtPort" value="3306">
                     </div>
                     <div class="col-6">
-                      <label class="form-label">主机</label>
-                      <input type="text" class="form-control" id="tgtHost" placeholder="127.0.0.1">
+                      <label class="stx-label">主机</label>
+                      <input type="text" class="stx-input" id="tgtHost" placeholder="127.0.0.1">
                     </div>
                     <div class="col-6">
-                      <label class="form-label">用户名</label>
-                      <input type="text" class="form-control" id="tgtUsername">
+                      <label class="stx-label">用户名</label>
+                      <input type="text" class="stx-input" id="tgtUsername">
                     </div>
                     <div class="col-6">
-                      <label class="form-label">密码</label>
-                      <input type="password" class="form-control" id="tgtPassword">
+                      <label class="stx-label">密码</label>
+                      <input type="password" class="stx-input" id="tgtPassword">
                     </div>
                     <div class="col-6">
-                      <label class="form-label">数据库名</label>
-                      <input type="text" class="form-control" id="tgtDbName">
+                      <label class="stx-label">数据库名</label>
+                      <input type="text" class="stx-input" id="tgtDbName">
                     </div>
                     <div class="col-6" id="tgtSchemaWrap" style="display:none">
-                      <label class="form-label">Schema</label>
-                      <input type="text" class="form-control" id="tgtSchema" value="public">
+                      <label class="stx-label">Schema</label>
+                      <input type="text" class="stx-input" id="tgtSchema" value="public">
                     </div>
                     <div class="col-6">
-                      <label class="form-label">目标表</label>
-                      <input type="text" class="form-control" id="targetTable">
+                      <label class="stx-label">目标表</label>
+                      <input type="text" class="stx-input" id="targetTable">
                     </div>
                     <div class="col-12">
-                      <button type="button" class="btn btn-outline-primary btn-sm" id="btnTestTgt"><i class="bi bi-lightning"></i> 测试目标连接</button>
-                      <button type="button" class="btn btn-outline-info btn-sm" id="btnLoadTgtCols"><i class="bi bi-list-columns"></i> 加载目标字段</button>
+                      <button type="button" class="stx-btn stx-btn--outline stx-btn--sm" id="btnTestTgt"><i class="bi bi-lightning"></i> 测试目标连接</button>
+                      <button type="button" class="stx-btn stx-btn--outline stx-btn--sm" id="btnLoadTgtCols"><i class="bi bi-list-columns"></i> 加载目标字段</button>
                     </div>
                   </div>
                 </div>
@@ -167,65 +167,65 @@
               <h6 class="fw-bold mb-3">同步策略</h6>
               <div class="row g-3">
                 <div class="col-md-3">
-                  <label class="form-label">同步模式</label>
-                  <select class="form-select" id="syncMode"></select>
+                  <label class="stx-label">同步模式</label>
+                  <select class="stx-select" id="syncMode"></select>
                 </div>
                 <div class="col-md-3">
-                  <label class="form-label">写入模式</label>
-                  <select class="form-select" id="saveMode"></select>
+                  <label class="stx-label">写入模式</label>
+                  <select class="stx-select" id="saveMode"></select>
                 </div>
                 <div class="col-md-3">
-                  <label class="form-label">字段命名风格</label>
-                  <select class="form-select" id="fieldIde"></select>
+                  <label class="stx-label">字段命名风格</label>
+                  <select class="stx-select" id="fieldIde"></select>
                 </div>
                 <div class="col-md-3">
-                  <label class="form-label">批量大小</label>
-                  <input type="number" class="form-control" id="batchSize" value="1000" min="1">
+                  <label class="stx-label">批量大小</label>
+                  <input type="number" class="stx-input" id="batchSize" value="1000" min="1">
                 </div>
                 <div class="col-md-3">
-                  <label class="form-label">预检采样行数</label>
-                  <input type="number" class="form-control" id="precheckSampleRows" value="20" min="0">
-                  <div class="form-text">0=跳过数据级试写</div>
+                  <label class="stx-label">预检采样行数</label>
+                  <input type="number" class="stx-input" id="precheckSampleRows" value="20" min="0">
+                  <div class="stx-hint">0=跳过数据级试写</div>
                 </div>
                 <div class="col-md-6" id="incrementalWrap" style="display:none">
                   <div class="row g-3">
                     <div class="col-6">
-                      <label class="form-label">增量列</label>
-                      <input type="text" class="form-control" id="incrementalColumn" placeholder="如 id / update_time">
+                      <label class="stx-label">增量列</label>
+                      <input type="text" class="stx-input" id="incrementalColumn" placeholder="如 id / update_time">
                     </div>
                     <div class="col-6">
-                      <label class="form-label">增量起始值</label>
-                      <input type="text" class="form-control" id="incrementalValue" placeholder="留空则从全量开始">
+                      <label class="stx-label">增量起始值</label>
+                      <input type="text" class="stx-input" id="incrementalValue" placeholder="留空则从全量开始">
                     </div>
                   </div>
                 </div>
                 <div class="col-md-6" id="realtimeWrap" style="display:none">
-                  <label class="form-label">Flink CDC 配置（JSON）</label>
-                  <textarea class="form-control" id="flinkConfig" rows="2" placeholder='{"checkpoint.interval":"60000"}'></textarea>
+                  <label class="stx-label">Flink CDC 配置（JSON）</label>
+                  <textarea class="stx-textarea" id="flinkConfig" rows="2" placeholder='{"checkpoint.interval":"60000"}'></textarea>
                 </div>
                 <div class="col-md-6">
-                  <label class="form-label">源端 WHERE 条件</label>
-                  <input type="text" class="form-control" id="sourceWhere" placeholder="status=1">
+                  <label class="stx-label">源端 WHERE 条件</label>
+                  <input type="text" class="stx-input" id="sourceWhere" placeholder="status=1">
                 </div>
                 <div class="col-md-3">
-                  <label class="form-label">容错条数（0=不容错）</label>
-                  <input type="number" class="form-control" id="errorThreshold" value="0" min="0">
+                  <label class="stx-label">容错条数（0=不容错）</label>
+                  <input type="number" class="stx-input" id="errorThreshold" value="0" min="0">
                 </div>
                 <div class="col-md-12">
-                  <label class="form-label">排除表清单（全库/多表模式生效，逗号分隔——对标 KDTS「排除指定表」）</label>
-                  <input type="text" class="form-control font-monospace" id="excludeTables"
+                  <label class="stx-label">排除表清单（全库/多表模式生效，逗号分隔——对标 KDTS「排除指定表」）</label>
+                  <input type="text" class="stx-input font-monospace" id="excludeTables"
                          placeholder="如 log_2023, tmp_bak, arc_2024">
                 </div>
                 <div class="col-md-3">
-                  <label class="form-label">并行度（多表并行，1=串行）</label>
-                  <select class="form-select" id="parallelTables">
+                  <label class="stx-label">并行度（多表并行，1=串行）</label>
+                  <select class="stx-select" id="parallelTables">
                     <option value="1" selected>1（串行，默认）</option>
                     <option value="2">2</option>
                     <option value="4">4</option>
                     <option value="6">6</option>
                     <option value="8">8</option>
                   </select>
-                  <div class="form-text">仅全库迁移/多表 full 同步生效；每表独立引擎实例并发。</div>
+                  <div class="stx-hint">仅全库迁移/多表 full 同步生效；每表独立引擎实例并发。</div>
                 </div>
               </div>
 
@@ -233,25 +233,16 @@
               <h6 class="fw-bold mb-3">高级选项（pg2mysql 风格）</h6>
               <div class="row g-3">
                 <div class="col-md-4">
-                  <div class="form-check form-switch">
-                    <input class="form-check-input" type="checkbox" id="fullDbMigrate">
-                    <label class="form-check-label" for="fullDbMigrate">全库迁移（同步所有表）</label>
-                    <div class="form-text">启用后将一次性同步源库中所有表，忽略单表配置</div>
-                  </div>
+                  <label class="stx-check" for="fullDbMigrate"><input class="stx-switch" type="checkbox" id="fullDbMigrate">全库迁移（同步所有表）</label>
+                    <div class="stx-hint">启用后将一次性同步源库中所有表，忽略单表配置</div>
                 </div>
                 <div class="col-md-4">
-                  <div class="form-check form-switch">
-                    <input class="form-check-input" type="checkbox" id="validateBeforeRun">
-                    <label class="form-check-label" for="validateBeforeRun">执行前 Schema 校验</label>
-                    <div class="form-text">先检查列兼容性（类型/长度），不兼容则拒绝执行</div>
-                  </div>
+                  <label class="stx-check" for="validateBeforeRun"><input class="stx-switch" type="checkbox" id="validateBeforeRun">执行前 Schema 校验</label>
+                    <div class="stx-hint">先检查列兼容性（类型/长度），不兼容则拒绝执行</div>
                 </div>
                 <div class="col-md-4">
-                  <div class="form-check form-switch">
-                    <input class="form-check-input" type="checkbox" id="verifyAfterRun">
-                    <label class="form-check-label" for="verifyAfterRun">执行后数据校验</label>
-                    <div class="form-text">同步完成后逐行比对源/目标数据是否一致</div>
-                  </div>
+                  <label class="stx-check" for="verifyAfterRun"><input class="stx-switch" type="checkbox" id="verifyAfterRun">执行后数据校验</label>
+                    <div class="stx-hint">同步完成后逐行比对源/目标数据是否一致</div>
                 </div>
               </div>
             </div>
@@ -260,9 +251,9 @@
             <div class="tab-pane fade" id="map" role="tabpanel">
               <div class="d-flex justify-content-between align-items-center mb-2">
                 <div>
-                  <button type="button" class="btn btn-sm btn-outline-primary" id="btnSameNameMap"><i class="bi bi-link-45deg"></i> 同名映射</button>
-                  <button type="button" class="btn btn-sm btn-outline-primary ms-2" id="btnSameRowMap"><i class="bi bi-link"></i> 同行映射</button>
-                  <button type="button" class="btn btn-sm btn-outline-danger ms-2" id="btnClearMap"><i class="bi bi-x-lg"></i> 清空映射</button>
+                  <button type="button" class="stx-btn stx-btn--sm stx-btn--outline" id="btnSameNameMap"><i class="bi bi-link-45deg"></i> 同名映射</button>
+                  <button type="button" class="stx-btn stx-btn--sm stx-btn--outline ms-2" id="btnSameRowMap"><i class="bi bi-link"></i> 同行映射</button>
+                  <button type="button" class="stx-btn stx-btn--sm stx-btn--danger-outline ms-2" id="btnClearMap"><i class="bi bi-x-lg"></i> 清空映射</button>
                 </div>
                 <small class="text-muted">先点击源字段，再点击目标字段建立映射；点击连线可删除</small>
               </div>
@@ -286,33 +277,33 @@
             <div class="tab-pane fade" id="schedule" role="tabpanel">
               <div class="row g-3">
                 <div class="col-md-4">
-                  <label class="form-label">调度类型</label>
-                  <select class="form-select" id="scheduleType">
+                  <label class="stx-label">调度类型</label>
+                  <select class="stx-select" id="scheduleType">
                     <option value="none">不调度</option>
                     <option value="cron">Cron 表达式</option>
                     <option value="interval">间隔分钟</option>
                   </select>
                 </div>
                 <div class="col-md-4">
-                  <label class="form-label">Cron 表达式</label>
-                  <input type="text" class="form-control" id="cronExpr" placeholder="0 2 * * *">
+                  <label class="stx-label">Cron 表达式</label>
+                  <input type="text" class="stx-input" id="cronExpr" placeholder="0 2 * * *">
                 </div>
                 <div class="col-md-4">
-                  <label class="form-label">间隔分钟</label>
-                  <input type="number" class="form-control" id="intervalMinutes" placeholder="60">
+                  <label class="stx-label">间隔分钟</label>
+                  <input type="number" class="stx-input" id="intervalMinutes" placeholder="60">
                 </div>
               </div>
             </div>
           </div>
         </form>
       </div>
-      <div class="modal-footer">
-        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
-        <button type="button" class="btn btn-primary" id="btnSave"><i class="bi bi-save"></i> 保存</button>
-      </div>
-    </div>
-  </div>
-</div>
+      <footer class="stx-modal-foot">
+        <button type="button" class="stx-btn stx-btn--outline" data-close>取消</button>
+        <button type="button" class="stx-btn" id="btnSave"><i class="bi bi-save"></i> 保存</button>
+      </footer>
+    
+  
+</dialog>
 {% endblock %}
 
 {% block scripts %}
@@ -359,38 +350,38 @@
 .field-item .field-name { font-weight: 500; }
 .field-item .field-type { font-size: 0.75rem; color: #6c757d; }
 </style>
-<script src="/static/js/sync.js?v=2026112915"></script>
+<script src="/static/js/sync.js?v=2026120461"></script>
 <!-- 预检结果模态框 -->
-<div class="modal fade" id="precheckModal" tabindex="-1" aria-hidden="true">
-  <div class="modal-dialog modal-lg modal-dialog-scrollable">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h5 class="modal-title" id="precheckTitle">迁移前预校验报告</h5>
-        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+<dialog class="stx-modal stx-modal--lg" id="precheckModal">
+  
+    
+      <div class="stx-modal-head">
+        <h5 class="stx-modal-title" id="precheckTitle">迁移前预校验报告</h5>
+        <button type="button" class="stx-modal-x" data-close aria-label="关闭"><i class="bi bi-x-lg"></i></button>
       </div>
-      <div class="modal-body" id="precheckBody"></div>
-      <div class="modal-footer">
-        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">关闭</button>
-      </div>
-    </div>
-  </div>
-</div>
+      <div class="stx-modal-body" id="precheckBody"></div>
+      <footer class="stx-modal-foot">
+        <button type="button" class="stx-btn stx-btn--outline" data-close>关闭</button>
+      </footer>
+    
+  
+</dialog>
 <!-- 同步详情模态框（执行记录 / 实时状态 / 水位） -->
-<div class="modal fade" id="detailModal" tabindex="-1" aria-hidden="true">
-  <div class="modal-dialog modal-xl modal-dialog-scrollable">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h5 class="modal-title" id="detailTitle">同步详情</h5>
+<dialog class="stx-modal stx-modal--xl" id="detailModal">
+  
+    
+      <div class="stx-modal-head">
+        <h5 class="stx-modal-title" id="detailTitle">同步详情</h5>
         <span class="ms-3" id="detailRtBadge"></span>
-        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+        <button type="button" class="stx-modal-x" data-close aria-label="关闭"><i class="bi bi-x-lg"></i></button>
       </div>
-      <div class="modal-body" id="detailBody"></div>
-      <div class="modal-footer">
+      <div class="stx-modal-body" id="detailBody"></div>
+      <footer class="stx-modal-foot">
         <span class="small text-muted me-auto" id="detailAutoNote"></span>
-        <button type="button" class="btn btn-outline-primary" id="detailRefreshBtn" onclick="SYNC.refreshDetail()">刷新</button>
-        <button type="button" class="btn btn-secondary" data-bs-dismiss="modal">关闭</button>
-      </div>
-    </div>
-  </div>
-</div>
+        <button type="button" class="stx-btn stx-btn--outline" id="detailRefreshBtn" onclick="SYNC.refreshDetail()">刷新</button>
+        <button type="button" class="stx-btn stx-btn--outline" data-close>关闭</button>
+      </footer>
+    
+  
+</dialog>
 {% endblock %}

@@ -139,7 +139,10 @@ def test_rules_crud_and_allowed_apps(monkeypatch, tmp_path):
     rid = wp.add_rule(3, "D:/data", "cfa", ["C:\\app\\a.exe"])
     assert rid == 7
     assert "INSERT INTO win_protect_rules" in calls[0][0]
-    assert json.loads(calls[0][1][3]) == ["C:\\app\\a.exe"]
+    # (host_id, host_kind, path, mode, allowed_apps, created_at)
+    # 2026-12-04 增加 host_kind 列（ssh / agent 两条通道，id 空间独立）
+    assert calls[0][1][1] == "ssh"
+    assert json.loads(calls[0][1][4]) == ["C:\\app\\a.exe"]
     monkeypatch.setattr(wp.db, "query", lambda *a, **k: [])
     assert wp.list_rules() == []
 

@@ -94,6 +94,10 @@ def _sha256(data):
     return hashlib.sha256(data).hexdigest()
 
 
+class _NotReady(Exception):
+    """平台暂无可下发的发布物（不是故障：本轮跳过，不报错也不刷日志）。"""
+
+
 class SelfUpdater(object):
     """自更新线程：比对 → 下载 → 校验 → 原子替换 → 重启。"""
 
@@ -111,7 +115,13 @@ class SelfUpdater(object):
         url = "%s/api/v1/agents/manifest?token=%s" % (self.platform_url, self.token)
         raw = _http_get(url, self.token, timeout=30)
         data = json.loads(raw.decode("utf-8", "replace"))
-        if not isinstance(data, dict) or not data.get("sha256"):
+        if not isinstance(data, dict):
+            raise ValueError("清单内容无效")
+        # 平台侧缺二进制发布包时返回 available=false：跳过本轮即可，
+        # 不要当成每次都要报的错误（平台日志与 Agent 日志都不该被刷屏）。
+        if data.get("available") is False:
+            raise _NotReady(data.get("error") or "平台暂无 Agent 二进制发布包")
+        if not data.get("sha256"):
             raise ValueError("清单内容无效")
         return data
 
@@ -163,6 +173,28 @@ class SelfUpdater(object):
         finally:
             shutil.rmtree(tmpdir, ignore_errors=True)
 
+    # ---- 二进制替换（ELF 单文件模式）----
+    def _binary_path(self):
+        """当前运行的可执行文件路径（冻结态即自身；源码态为安装目录下二进制）。"""
+        if getattr(sys, "frozen", False):
+            return os.path.abspath(sys.executable)
+        return os.path.join(self.install_dir, "aidbm-agent")
+
+    def _apply_elf(self, blob):
+        """原子替换运行中的二进制：写同目录临时文件 → chmod → os.replace。"""
+        if blob[:4] != b"\x7fELF":
+            raise ValueError("下载内容不是 ELF 二进制，已中止（保留原文件）")
+        target = self._binary_path()
+        directory = os.path.dirname(target) or "."
+        tmp = os.path.join(directory, ".aidbm-agent.new")
+        with open(tmp, "wb") as fp:
+            fp.write(blob)
+            fp.flush()
+            os.fsync(fp.fileno())
+        os.chmod(tmp, 0o700)
+        os.replace(tmp, target)
+        return True
+
     # ---- 重启 ----
     def _restart(self):
         """尽力重启服务；失败则如实标记「待重启生效」，不假装已生效。"""
@@ -203,11 +235,13 @@ class SelfUpdater(object):
 
     # ---- 主循环 ----
     def run_once(self):
-        """执行一次检查；返回 (状态, 说明)。状态：updated / current / error。"""
+        """执行一次检查；返回 (状态, 说明)。状态：updated / current / skip / error。"""
         if not self.platform_url or not self.token:
             return "error", "未配置平台地址或令牌，自更新未启用"
         try:
             manifest = self.manifest()
+        except _NotReady as exc:
+            return "skip", "平台暂无可下发的 Agent 二进制（本轮跳过）: %s" % str(exc)[:160]
         except Exception as exc:
             return "error", "读取平台清单失败: %s" % str(exc)[:160]
         want = manifest.get("sha256") or ""
@@ -217,7 +251,11 @@ class SelfUpdater(object):
             return "current", "已是最新版本 %s" % (manifest.get("version") or want[:12])
         try:
             blob = self.download(want)
-            self._apply(blob)
+            fmt = (manifest.get("format") or "") + " " + (manifest.get("mode") or "")
+            if "elf" in fmt.lower() or "binary" in fmt.lower():
+                self._apply_elf(blob)
+            else:
+                self._apply(blob)
         except Exception as exc:
             return "error", "更新失败（保留原文件）: %s" % str(exc)[:160]
         ok, note = self._restart()
@@ -234,7 +272,7 @@ class SelfUpdater(object):
         while not self.stop_event.is_set():
             try:
                 status, note = self.run_once()
-                if status != "current":
+                if status not in ("current", "skip"):
                     _log("%s: %s" % (status, note))
             except Exception as exc:  # noqa: BLE001
                 _log("自更新循环异常: %s" % str(exc)[:160])

@@ -6,13 +6,13 @@
     <div class="page-sub">平台主动拉取或推送日志，支持任意 HTTP(S) 接口（含另一台 AIDBM 平台）；JSONPath 提取、关键字过滤、告警命中，保存前可先测试</div>
   </div>
   <div class="d-flex flex-wrap gap-2">
-    <button class="btn btn-outline-secondary btn-sm" onclick="IT.loadAll()">
+    <button class="stx-btn stx-btn--outline stx-btn--sm" onclick="IT.loadAll()">
       <i class="bi bi-arrow-clockwise"></i> 刷新
     </button>
-    <button class="btn btn-outline-primary btn-sm" onclick="IT.openSourceHelp()">
+    <button class="stx-btn stx-btn--outline stx-btn--sm" onclick="IT.openSourceHelp()">
       <i class="bi bi-info-circle"></i> 对端如何对接本平台
     </button>
-    <button class="btn btn-primary" onclick="IT.openTaskModal()">
+    <button class="stx-btn" onclick="IT.openTaskModal()">
       <i class="bi bi-plus-lg"></i> 新建对接任务
     </button>
   </div>
@@ -55,8 +55,8 @@
   <div class="tab-content">
     <div class="tab-pane fade show active" id="tabItTasks">
       <div class="table-responsive">
-        <table class="table table-sm table-hover align-middle">
-          <thead class="table-light">
+        <table class="stx-table stx-table--compact align-middle">
+          <thead class="">
             <tr>
               <th style="width:52px">#</th>
               <th>任务名称</th>
@@ -79,25 +79,25 @@
 
     <div class="tab-pane fade" id="tabItLogs">
       <!-- silog 日志分析对接（2026-11-29） -->
-      <div class="card mb-3" id="silogCard">
-        <div class="card-body py-2">
+      <div class="stx-card mb-3" id="silogCard">
+        <div class="stx-card-body py-2">
           <div class="d-flex flex-wrap justify-content-between align-items-center mb-2">
             <div class="card-section-title mb-0">
               <i class="bi bi-activity"></i>
               <span data-i18n="silog 日志分析对接">silog 日志分析对接</span>
-              <span class="badge bg-secondary ms-1" id="silogState">未配置</span>
+              <span class="stx-badge stx-badge--outline ms-1" id="silogState">未配置</span>
             </div>
             <div class="d-flex flex-wrap gap-2">
-              <button class="btn btn-sm btn-outline-secondary" onclick="SLG.probe()">
+              <button class="stx-btn stx-btn--sm stx-btn--outline" onclick="SLG.probe()">
                 <i class="bi bi-plug"></i> <span data-i18n="连通自检">连通自检</span>
               </button>
-              <button class="btn btn-sm btn-outline-primary" onclick="SLG.ship()">
+              <button class="stx-btn stx-btn--sm stx-btn--outline" onclick="SLG.ship()">
                 <i class="bi bi-arrow-up-circle"></i> <span data-i18n="立即外送">立即外送</span>
               </button>
-              <button class="btn btn-sm btn-outline-secondary" onclick="SLG.backfill()">
+              <button class="stx-btn stx-btn--sm stx-btn--outline" onclick="SLG.backfill()">
                 <i class="bi bi-clock-history"></i> <span data-i18n="历史回补">历史回补</span>
               </button>
-              <a class="btn btn-sm btn-outline-secondary" href="/api/silog/collector">
+              <a class="stx-btn stx-btn--sm stx-btn--outline" href="/api/silog/collector">
                 <i class="bi bi-download"></i> <span data-i18n="采集器脚本">采集器脚本</span>
               </a>
             </div>
@@ -105,40 +105,37 @@
 
           <div class="row g-2 align-items-end mb-2">
             <div class="col-md-3">
-              <label class="form-label mb-1 small" data-i18n="SILOG 地址">SILOG 地址</label>
-              <input class="form-control form-control-sm font-monospace" id="slgEndpoint"
+              <label class="stx-label mb-1 small" data-i18n="SILOG 地址">SILOG 地址</label>
+              <input class="stx-input stx-input--sm font-monospace" id="slgEndpoint"
                      placeholder="http://192.168.220.133:9993">
             </div>
             <div class="col-md-3">
-              <label class="form-label mb-1 small" data-i18n="外送存储（可选）">外送存储（可选）</label>
-              <input class="form-control form-control-sm font-monospace" id="slgEs"
+              <label class="stx-label mb-1 small" data-i18n="外送存储（可选）">外送存储（可选）</label>
+              <input class="stx-input stx-input--sm font-monospace" id="slgEs"
                      placeholder="http://IP:9200 (optional, empty = rely on SILOG pull)">
             </div>
             <div class="col-md-2">
-              <label class="form-label mb-1 small" data-i18n="索引前缀">索引前缀</label>
-              <input class="form-control form-control-sm font-monospace" id="slgPrefix"
+              <label class="stx-label mb-1 small" data-i18n="索引前缀">索引前缀</label>
+              <input class="stx-input stx-input--sm font-monospace" id="slgPrefix"
                      placeholder="aidbm-logs">
             </div>
             <div class="col-md-1">
-              <label class="form-label mb-1 small" data-i18n="间隔(分)">间隔(分)</label>
-              <input class="form-control form-control-sm" id="slgInterval" type="number" min="1" max="1440">
+              <label class="stx-label mb-1 small" data-i18n="间隔(分)">间隔(分)</label>
+              <input class="stx-input stx-input--sm" id="slgInterval" type="number" min="1" max="1440">
             </div>
             <div class="col-md-1">
-              <label class="form-label mb-1 small" data-i18n="批次">批次</label>
-              <input class="form-control form-control-sm" id="slgBatch" type="number" min="1" max="10000">
+              <label class="stx-label mb-1 small" data-i18n="批次">批次</label>
+              <input class="stx-input stx-input--sm" id="slgBatch" type="number" min="1" max="10000">
             </div>
             <div class="col-md-2">
-              <div class="form-check form-switch mt-3">
-                <input class="form-check-input" type="checkbox" id="slgEnabled">
-                <label class="form-check-label small" for="slgEnabled"
-                       data-i18n="开启自动外送">开启自动外送</label>
-              </div>
+              <label class="stx-check mt-3 small" for="slgEnabled"
+                       data-i18n="开启自动外送"><input class="stx-switch" type="checkbox" id="slgEnabled">开启自动外送</label>
             </div>
             <div class="col-md-3 d-flex gap-2">
-              <button class="btn btn-sm btn-primary" onclick="SLG.save()">
+              <button class="stx-btn stx-btn--sm" onclick="SLG.save()">
                 <i class="bi bi-save"></i> <span data-i18n="保存配置">保存配置</span>
               </button>
-              <button class="btn btn-sm btn-outline-secondary" onclick="SLG.stats()">
+              <button class="stx-btn stx-btn--sm stx-btn--outline" onclick="SLG.stats()">
                 <i class="bi bi-bar-chart"></i> <span data-i18n="刷新分析">刷新分析</span>
               </button>
             </div>
@@ -161,7 +158,7 @@
                    style="height:70px"></div>
               <div class="small fw-semibold mt-2 mb-1"><span data-i18n="silog 侧最近日志">silog 侧最近日志</span></div>
               <div class="table-responsive" style="max-height:150px;overflow:auto">
-                <table class="table table-sm mb-0">
+                <table class="stx-table stx-table--compact mb-0">
                   <tbody id="slgRecent"></tbody>
                 </table>
               </div>
@@ -178,8 +175,8 @@
               <span data-i18n="谁在拉取 AIDBM 日志">谁在拉取 AIDBM 日志</span>
             </summary>
             <div class="table-responsive mt-1" style="max-height:160px;overflow:auto">
-              <table class="table table-sm mb-0">
-                <thead class="table-light"><tr>
+              <table class="stx-table stx-table--compact mb-0">
+                <thead class=""><tr>
                   <th data-i18n="令牌">令牌</th><th data-i18n="次数">次数</th>
                   <th data-i18n="条数">条数</th><th data-i18n="最后拉取">最后拉取</th>
                   <th data-i18n="客户端">客户端</th>
@@ -192,26 +189,23 @@
       </div>
 
       <div class="d-flex flex-wrap gap-2 mb-2 align-items-center">
-        <select class="form-select form-select-sm" id="it_log_task" style="width:220px" onchange="IT.loadLogs(1)"></select>
-        <select class="form-select form-select-sm" id="it_log_level" style="width:130px" onchange="IT.loadLogs(1)">
+        <select class="stx-select stx-select--sm" id="it_log_task" style="width:220px" onchange="IT.loadLogs(1)"></select>
+        <select class="stx-select stx-select--sm" id="it_log_level" style="width:130px" onchange="IT.loadLogs(1)">
           <option value="">全部级别</option>
           <option value="ERROR">ERROR</option>
           <option value="WARN">WARN</option>
           <option value="INFO">INFO</option>
           <option value="DEBUG">DEBUG</option>
         </select>
-        <input class="form-control form-control-sm" id="it_log_q" style="width:220px" placeholder="关键字（内容 / 来源）"
+        <input class="stx-input stx-input--sm" id="it_log_q" style="width:220px" placeholder="关键字（内容 / 来源）"
                onkeydown="if(event.key==='Enter'){IT.loadLogs(1)}">
-        <div class="form-check form-switch">
-          <input class="form-check-input" type="checkbox" id="it_log_alerted" onchange="IT.loadLogs(1)">
-          <label class="form-check-label small" for="it_log_alerted">仅告警命中</label>
-        </div>
-        <button class="btn btn-sm btn-outline-secondary" onclick="IT.loadLogs(1)"><i class="bi bi-search"></i> 查询</button>
-        <button class="btn btn-sm btn-outline-success" onclick="IT.exportLogs()"><i class="bi bi-download"></i> 导出 CSV</button>
+        <label class="stx-check small" for="it_log_alerted"><input class="stx-switch" type="checkbox" id="it_log_alerted" onchange="IT.loadLogs(1)">仅告警命中</label>
+        <button class="stx-btn stx-btn--sm stx-btn--outline" onclick="IT.loadLogs(1)"><i class="bi bi-search"></i> 查询</button>
+        <button class="stx-btn stx-btn--sm stx-btn--outline" onclick="IT.exportLogs()"><i class="bi bi-download"></i> 导出 CSV</button>
       </div>
       <div class="table-responsive">
-        <table class="table table-sm table-hover align-middle">
-          <thead class="table-light">
+        <table class="stx-table stx-table--compact align-middle">
+          <thead class="">
             <tr>
               <th style="width:52px">#</th>
               <th style="width:160px">时间</th>
@@ -229,8 +223,8 @@
 
     <div class="tab-pane fade" id="tabItRuns">
       <div class="table-responsive">
-        <table class="table table-sm table-hover align-middle">
-          <thead class="table-light">
+        <table class="stx-table stx-table--compact align-middle">
+          <thead class="">
             <tr>
               <th style="width:52px">#</th>
               <th style="width:180px">开始时间</th>
@@ -248,41 +242,32 @@
       </div>
     </div>
     <div class="tab-pane fade" id="tabItOpenApi">
-      <div class="alert alert-info py-2 small mb-3">
+      <div class="stx-alert stx-alert--info py-2 small mb-3">
         <i class="bi bi-info-circle"></i>
         <span data-i18n="第三方只需一个地址加一个请求头（Authorization: Bearer 接入密钥）即可调用备份/恢复，无需签名算法与 AppKey/Secret 配对。">第三方只需一个地址加一个请求头（Authorization: Bearer 接入密钥）即可调用备份/恢复，无需签名算法与 AppKey/Secret 配对。</span>
       </div>
       <div class="row g-3">
         <div class="col-lg-5">
           <div class="card-section-title"><i class="bi bi-sliders"></i> <span data-i18n="能力开关">能力开关</span></div>
-          <div class="form-check form-switch mb-2">
-            <input class="form-check-input" type="checkbox" id="oaEnabled" onchange="IT.saveOpenApi()">
-            <label class="form-check-label" for="oaEnabled" data-i18n="启用对外接口">启用对外接口</label>
-          </div>
-          <div class="form-check form-switch mb-2">
-            <input class="form-check-input" type="checkbox" id="oaBackup" onchange="IT.saveOpenApi()">
-            <label class="form-check-label" for="oaBackup" data-i18n="允许第三方触发备份">允许第三方触发备份</label>
-          </div>
-          <div class="form-check form-switch mb-3">
-            <input class="form-check-input" type="checkbox" id="oaRestore" onchange="IT.saveOpenApi()">
-            <label class="form-check-label" for="oaRestore" data-i18n="允许第三方触发恢复">允许第三方触发恢复</label>
-            <div class="form-text" data-i18n="默认关闭：恢复会覆盖目标库，确认清楚后再开。">默认关闭：恢复会覆盖目标库，确认清楚后再开。</div>
-          </div>
+          <label class="stx-check mb-2" for="oaEnabled" data-i18n="启用对外接口"><input class="stx-switch" type="checkbox" id="oaEnabled" onchange="IT.saveOpenApi()">启用对外接口</label>
+          <label class="stx-check mb-2" for="oaBackup" data-i18n="允许第三方触发备份"><input class="stx-switch" type="checkbox" id="oaBackup" onchange="IT.saveOpenApi()">允许第三方触发备份</label>
+          <label class="stx-check mb-3" for="oaRestore" data-i18n="允许第三方触发恢复"><input class="stx-switch" type="checkbox" id="oaRestore" onchange="IT.saveOpenApi()">允许第三方触发恢复</label>
+            <div class="stx-hint" data-i18n="默认关闭：恢复会覆盖目标库，确认清楚后再开。">默认关闭：恢复会覆盖目标库，确认清楚后再开。</div>
           <div class="card-section-title"><i class="bi bi-key"></i> <span data-i18n="接入密钥">接入密钥</span></div>
           <div class="d-flex flex-wrap gap-2 align-items-center">
-            <button class="btn btn-sm btn-primary" onclick="IT.genOpenToken()">
+            <button class="stx-btn stx-btn--sm" onclick="IT.genOpenToken()">
               <i class="bi bi-plus-lg"></i> <span data-i18n="一键生成">一键生成</span></button>
-            <button class="btn btn-sm btn-outline-secondary" onclick="IT.testOpenApi()">
+            <button class="stx-btn stx-btn--sm stx-btn--outline" onclick="IT.testOpenApi()">
               <i class="bi bi-wifi"></i> <span data-i18n="试一下">试一下</span></button>
             <span class="small text-muted" id="oaTokenHint">—</span>
           </div>
           <div class="mt-2 d-none" id="oaTokenBox">
-            <div class="alert alert-warning py-2 small mb-1">
+            <div class="stx-alert stx-alert--warning py-2 small mb-1">
               <span data-i18n="密钥明文只显示这一次，请立即复制保存（平台只存哈希）。">密钥明文只显示这一次，请立即复制保存（平台只存哈希）。</span>
             </div>
             <div class="input-group input-group-sm">
-              <input class="form-control font-monospace" id="oaTokenValue" readonly>
-              <button class="btn btn-outline-secondary" onclick="IT.copyOpenToken()">复制</button>
+              <input class="stx-input font-monospace" id="oaTokenValue" readonly>
+              <button class="stx-btn stx-btn--outline" onclick="IT.copyOpenToken()">复制</button>
             </div>
           </div>
           <div class="small text-muted mt-2" id="oaTestResult"></div>
@@ -290,8 +275,8 @@
         <div class="col-lg-7">
           <div class="card-section-title"><i class="bi bi-signpost-2"></i> <span data-i18n="端点速查（共 7 个）">端点速查（共 6 个）</span></div>
           <div class="table-responsive">
-            <table class="table table-sm align-middle mb-2">
-              <thead class="table-light"><tr><th style="width:70px" data-i18n="方法">方法</th><th>路径</th><th>用途</th></tr></thead>
+            <table class="stx-table stx-table--compact align-middle mb-2">
+              <thead class=""><tr><th style="width:70px" data-i18n="方法">方法</th><th>路径</th><th>用途</th></tr></thead>
               <tbody id="oaEndpointRows">
                 <tr><td colspan="3" class="text-muted small">加载中…</td></tr>
               </tbody>
@@ -307,22 +292,22 @@
 </div>
 
 <!-- 新建 / 编辑 -->
-<div class="modal fade" id="itTaskModal" tabindex="-1">
-  <div class="modal-dialog modal-xl modal-dialog-scrollable">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h5 class="modal-title" id="itTaskTitle">新建对接任务</h5>
-        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+<dialog class="stx-modal stx-modal--xl" id="itTaskModal">
+  
+    
+      <div class="stx-modal-head">
+        <h5 class="stx-modal-title" id="itTaskTitle">新建对接任务</h5>
+        <button type="button" class="stx-modal-x" data-close aria-label="关闭"><i class="bi bi-x-lg"></i></button>
       </div>
-      <div class="modal-body">
+      <div class="stx-modal-body">
         <div class="row g-3">
           <div class="col-md-8">
-            <label class="form-label small">任务名称 <span class="text-danger">*</span></label>
-            <input class="form-control form-control-sm" id="it_name" placeholder="例如：192.168.163.247-备份平台日志采集">
+            <label class="stx-label small">任务名称 <span class="text-danger">*</span></label>
+            <input class="stx-input stx-input--sm" id="it_name" placeholder="例如：192.168.163.247-备份平台日志采集">
           </div>
           <div class="col-md-4">
-            <label class="form-label small">对接方向</label>
-            <select class="form-select form-select-sm" id="it_direction" onchange="IT.onDirectionChange()">
+            <label class="stx-label small">对接方向</label>
+            <select class="stx-select stx-select--sm" id="it_direction" onchange="IT.onDirectionChange()">
               <option value="pull">主动拉取（平台定时调对端接口取日志）</option>
               <option value="push">主动推送（平台把本平台日志推给对端）</option>
             </select>
@@ -331,20 +316,20 @@
 
         <div class="d-flex align-items-center gap-2 mt-3 mb-1">
           <div class="fw-bold small"><i class="bi bi-link-45deg"></i> 接口配置</div>
-          <button class="btn btn-sm btn-outline-primary" type="button" onclick="IT.applyPreset()">快速填充示例</button>
+          <button class="stx-btn stx-btn--sm stx-btn--outline" type="button" onclick="IT.applyPreset()">快速填充示例</button>
           <span class="text-muted small">示例会按当前平台地址生成可直接用的配置</span>
         </div>
 
         <div class="row g-3">
           <div class="col-md-12">
-            <label class="form-label small">接口地址 <span class="text-danger">*</span></label>
-            <input class="form-control form-control-sm" id="it_endpoint"
+            <label class="stx-label small">接口地址 <span class="text-danger">*</span></label>
+            <input class="stx-input stx-input--sm" id="it_endpoint"
                    placeholder="http://10.55.144.233:8080/api/v1/logs">
-            <div class="form-text">极简地址：GET 拉取（水位自动续传）/ POST 推送，可选 since 与 limit 参数显式控制</div>
+            <div class="stx-hint">极简地址：GET 拉取（水位自动续传）/ POST 推送，可选 since 与 limit 参数显式控制</div>
           </div>
           <div class="col-md-3">
-            <label class="form-label small">请求方法</label>
-            <select class="form-select form-select-sm" id="it_method">
+            <label class="stx-label small">请求方法</label>
+            <select class="stx-select stx-select--sm" id="it_method">
               <option value="GET">GET</option>
               <option value="POST">POST</option>
               <option value="PUT">PUT</option>
@@ -352,8 +337,8 @@
             </select>
           </div>
           <div class="col-md-3">
-            <label class="form-label small">认证类型</label>
-            <select class="form-select form-select-sm" id="it_auth_type" onchange="IT.onAuthChange()">
+            <label class="stx-label small">认证类型</label>
+            <select class="stx-select stx-select--sm" id="it_auth_type" onchange="IT.onAuthChange()">
               <option value="none">无</option>
               <option value="basic">Basic Auth</option>
               <option value="bearer">Bearer Token</option>
@@ -361,35 +346,32 @@
             </select>
           </div>
           <div class="col-md-3" id="it_auth_user_box" style="display:none">
-            <label class="form-label small">用户名</label>
-            <input class="form-control form-control-sm" id="it_auth_user" autocomplete="off">
+            <label class="stx-label small">用户名</label>
+            <input class="stx-input stx-input--sm" id="it_auth_user" autocomplete="off">
           </div>
           <div class="col-md-3" id="it_auth_header_box" style="display:none">
-            <label class="form-label small">请求头名称</label>
-            <input class="form-control form-control-sm" id="it_auth_header" placeholder="X-Api-Key">
+            <label class="stx-label small">请求头名称</label>
+            <input class="stx-input stx-input--sm" id="it_auth_header" placeholder="X-Api-Key">
           </div>
           <div class="col-md-6" id="it_auth_secret_box" style="display:none">
-            <label class="form-label small">密码 / Token</label>
-            <input class="form-control form-control-sm" id="it_auth_secret" type="password" autocomplete="new-password">
-            <div class="form-text" id="it_auth_secret_hint">留空表示沿用已保存的密钥</div>
+            <label class="stx-label small">密码 / Token</label>
+            <input class="stx-input stx-input--sm" id="it_auth_secret" type="password" autocomplete="new-password">
+            <div class="stx-hint" id="it_auth_secret_hint">留空表示沿用已保存的密钥</div>
           </div>
           <div class="col-md-3">
-            <label class="form-label small">超时（秒）</label>
-            <input class="form-control form-control-sm" id="it_timeout" type="number" min="1" max="300" value="20">
+            <label class="stx-label small">超时（秒）</label>
+            <input class="stx-input stx-input--sm" id="it_timeout" type="number" min="1" max="300" value="20">
           </div>
           <div class="col-md-3 d-flex align-items-end">
-            <div class="form-check form-switch">
-              <input class="form-check-input" type="checkbox" id="it_verify_tls">
-              <label class="form-check-label small" for="it_verify_tls">校验 TLS 证书</label>
-            </div>
+            <label class="stx-check small" for="it_verify_tls"><input class="stx-switch" type="checkbox" id="it_verify_tls">校验 TLS 证书</label>
           </div>
           <div class="col-md-6">
-            <label class="form-label small">请求头（JSON）</label>
-            <input class="form-control form-control-sm" id="it_headers" value="{}">
+            <label class="stx-label small">请求头（JSON）</label>
+            <input class="stx-input stx-input--sm" id="it_headers" value="{}">
           </div>
           <div class="col-md-6">
-            <label class="form-label small">请求体（POST / PUT 时生效）</label>
-            <textarea class="form-control form-control-sm" id="it_body" rows="2"
+            <label class="stx-label small">请求体（POST / PUT 时生效）</label>
+            <textarea class="stx-textarea stx-input--sm" id="it_body" rows="2"
                       placeholder="留空自动发送 JSON；可用 logs / since / limit 占位符"></textarea>
           </div>
         </div>
@@ -397,61 +379,61 @@
         <div class="fw-bold small mt-4 mb-2"><i class="bi bi-funnel"></i> 解析与过滤</div>
         <div class="row g-3">
           <div class="col-md-3">
-            <label class="form-label small">解析类型</label>
-            <select class="form-select form-select-sm" id="it_parse_type">
+            <label class="stx-label small">解析类型</label>
+            <select class="stx-select stx-select--sm" id="it_parse_type">
               <option value="json">JSON</option>
               <option value="text">text（逐行）</option>
             </select>
           </div>
           <div class="col-md-5">
-            <label class="form-label small">JSONPath 提取路径</label>
-            <input class="form-control form-control-sm" id="it_json_path" value="$.data.logs[*]">
-            <div class="form-text">支持 $、.字段、[n]、[a:b]、[*]；不支持递归下降 ..</div>
+            <label class="stx-label small">JSONPath 提取路径</label>
+            <input class="stx-input stx-input--sm" id="it_json_path" value="$.data.logs[*]">
+            <div class="stx-hint">支持 $、.字段、[n]、[a:b]、[*]；不支持递归下降 ..</div>
           </div>
           <div class="col-md-4">
-            <label class="form-label small">字段映射（JSON，可留空）</label>
-            <input class="form-control form-control-sm" id="it_field_map"
+            <label class="stx-label small">字段映射（JSON，可留空）</label>
+            <input class="stx-input stx-input--sm" id="it_field_map"
                    placeholder='{"message":"msg","level":"level","ts":"ts"}'>
           </div>
           <div class="col-md-4">
-            <label class="form-label small">包含关键字（逗号分隔）</label>
-            <input class="form-control form-control-sm" id="it_include" placeholder="ERROR,WARN">
+            <label class="stx-label small">包含关键字（逗号分隔）</label>
+            <input class="stx-input stx-input--sm" id="it_include" placeholder="ERROR,WARN">
           </div>
           <div class="col-md-4">
-            <label class="form-label small">排除关键字（逗号分隔）</label>
-            <input class="form-control form-control-sm" id="it_exclude" placeholder="DEBUG,INFO">
+            <label class="stx-label small">排除关键字（逗号分隔）</label>
+            <input class="stx-input stx-input--sm" id="it_exclude" placeholder="DEBUG,INFO">
           </div>
           <div class="col-md-4">
-            <label class="form-label small">告警关键字（逗号分隔）</label>
-            <input class="form-control form-control-sm" id="it_alarm" placeholder="error,timeout,失败">
+            <label class="stx-label small">告警关键字（逗号分隔）</label>
+            <input class="stx-input stx-input--sm" id="it_alarm" placeholder="error,timeout,失败">
           </div>
           <div class="col-md-4">
-            <label class="form-label small">单次最多条数</label>
-            <input class="form-control form-control-sm" id="it_max_items" type="number" min="1" max="5000" value="500">
+            <label class="stx-label small">单次最多条数</label>
+            <input class="stx-input stx-input--sm" id="it_max_items" type="number" min="1" max="5000" value="500">
           </div>
         </div>
 
         <div class="fw-bold small mt-4 mb-2"><i class="bi bi-clock"></i> 调度</div>
         <div class="row g-3">
           <div class="col-md-3">
-            <label class="form-label small">调度方式</label>
-            <select class="form-select form-select-sm" id="it_schedule_type" onchange="IT.onScheduleChange()">
+            <label class="stx-label small">调度方式</label>
+            <select class="stx-select stx-select--sm" id="it_schedule_type" onchange="IT.onScheduleChange()">
               <option value="cron">Cron</option>
               <option value="interval">按间隔</option>
               <option value="manual">仅手动</option>
             </select>
           </div>
           <div class="col-md-4" id="it_cron_box">
-            <label class="form-label small">Cron 表达式</label>
-            <input class="form-control form-control-sm" id="it_cron" value="*/5 * * * *">
+            <label class="stx-label small">Cron 表达式</label>
+            <input class="stx-input stx-input--sm" id="it_cron" value="*/5 * * * *">
           </div>
           <div class="col-md-4" id="it_interval_box" style="display:none">
-            <label class="form-label small">间隔（分钟）</label>
-            <input class="form-control form-control-sm" id="it_interval" type="number" min="1" value="5">
+            <label class="stx-label small">间隔（分钟）</label>
+            <input class="stx-input stx-input--sm" id="it_interval" type="number" min="1" value="5">
           </div>
           <div class="col-md-3">
-            <label class="form-label small">任务状态</label>
-            <select class="form-select form-select-sm" id="it_enabled">
+            <label class="stx-label small">任务状态</label>
+            <select class="stx-select stx-select--sm" id="it_enabled">
               <option value="1">启用</option>
               <option value="0">停用</option>
             </select>
@@ -460,39 +442,39 @@
 
         <div id="it_test_result" class="mt-3"></div>
       </div>
-      <div class="modal-footer">
-        <button class="btn btn-secondary" data-bs-dismiss="modal">取消</button>
-        <button class="btn btn-outline-primary" id="itTestBtn" onclick="IT.testCurrent()">
+      <footer class="stx-modal-foot">
+        <button class="stx-btn stx-btn--outline" data-close>取消</button>
+        <button class="stx-btn stx-btn--outline" id="itTestBtn" onclick="IT.testCurrent()">
           <i class="bi bi-lightning-charge"></i> 测试（不保存）
         </button>
-        <button class="btn btn-primary" onclick="IT.saveTask()"><i class="bi bi-save"></i> 保存任务</button>
-      </div>
-    </div>
-  </div>
-</div>
+        <button class="stx-btn" onclick="IT.saveTask()"><i class="bi bi-save"></i> 保存任务</button>
+      </footer>
+    
+  
+</dialog>
 
 <!-- 任务采集日志 -->
-<div class="modal fade" id="itLogModal" tabindex="-1">
-  <div class="modal-dialog modal-xl modal-dialog-scrollable">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h5 class="modal-title" id="itLogTitle">采集日志</h5>
-        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+<dialog class="stx-modal stx-modal--xl" id="itLogModal">
+  
+    
+      <div class="stx-modal-head">
+        <h5 class="stx-modal-title" id="itLogTitle">采集日志</h5>
+        <button type="button" class="stx-modal-x" data-close aria-label="关闭"><i class="bi bi-x-lg"></i></button>
       </div>
-      <div class="modal-body" id="itLogBody"></div>
-    </div>
-  </div>
-</div>
+      <div class="stx-modal-body" id="itLogBody"></div>
+    
+  
+</dialog>
 
 <!-- 对端对接说明 -->
-<div class="modal fade" id="itHelpModal" tabindex="-1">
-  <div class="modal-dialog modal-lg modal-dialog-scrollable">
-    <div class="modal-content">
-      <div class="modal-header">
-        <h5 class="modal-title">对端如何对接本平台</h5>
-        <button type="button" class="btn-close" data-bs-dismiss="modal"></button>
+<dialog class="stx-modal stx-modal--lg" id="itHelpModal">
+  
+    
+      <div class="stx-modal-head">
+        <h5 class="stx-modal-title">对端如何对接本平台</h5>
+        <button type="button" class="stx-modal-x" data-close aria-label="关闭"><i class="bi bi-x-lg"></i></button>
       </div>
-      <div class="modal-body">
+      <div class="stx-modal-body">
         <p class="small mb-2">一个地址同时支持「拉」与「推」，任何带 Token 的系统都能对接：</p>
         <pre class="small p-2 bg-light border rounded" id="itHelpUrl"></pre>
         <p class="small mb-2">鉴权：请求头 <code>Authorization: Bearer &lt;Token&gt;</code>（在「API 令牌」创建）</p>
@@ -500,12 +482,12 @@
         <p class="small mb-2">在日志平台建采集任务：方法 GET、地址填上面的拉取地址、JSONPath 填 <code>$.data.logs[*]</code>、定时执行即可</p>
         <p class="small text-muted mb-0">日志写入时已脱敏（口令/密钥被掩码），可安全外发</p>
       </div>
-    </div>
-  </div>
-</div>
+    
+  
+</dialog>
 {% endblock %}
 
 {% block scripts %}
-<script src="/static/js/integration.js?v=2026112915"></script>
-<script src="/static/js/silog.js?v=2026112923"></script>
+<script src="/static/js/integration.js?v=2026120461"></script>
+<script src="/static/js/silog.js?v=2026120451"></script>
 {% endblock %}

@@ -64,7 +64,7 @@
       else if (it.need_upgrade) { st = "待升级（缺 SSH 通道）"; cls = "text-danger"; }
       else { st = "已最新"; cls = "text-success"; }
       var btn = (it.need_upgrade && it.upgradable)
-        ? '<button class="btn btn-sm btn-outline-primary" onclick="AU.upgradeOne(' +
+        ? '<button class="stx-btn stx-btn--sm stx-btn--outline" onclick="AU.upgradeOne(' +
           it.agent_id + ')"><i class="bi bi-cloud-arrow-up"></i> 升级</button>'
         : "—";
       return "<tr><td>" + esc(it.name) + "</td><td class='font-monospace small'>" +

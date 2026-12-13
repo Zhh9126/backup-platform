@@ -44,11 +44,11 @@ def test_pagination_slice_is_bounded_and_converges():
 
 def test_report_detail_modal_closes_and_reopens():
     js = _src(JS)
-    assert "getOrCreateInstance" in js
-    assert 'addEventListener("hidden.bs.modal", onHidden)' in js
+    # 弹窗统一走 STX.modal（原生 <dialog>）：关闭事件为 stx:closed，弹窗根节点即 dialog
+    assert "STX.modal(el)" in js
+    assert 'addEventListener("stx:closed", onClosed)' in js
     assert "removeEventListener" in js
-    # 不再写死 show class，显隐交给 Bootstrap 实例
-    assert 'class="modal fade" id="dcReportModal"' in js
+    assert '<dialog class="stx-modal' in js and 'id="dcReportModal"' in js
     assert 'class="modal fade show"' not in js
     # tables_json 可能是字符串（旧数据），必须兜底
     assert "Array.isArray(report.tables_json)" in js

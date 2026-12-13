@@ -5,18 +5,18 @@
     <div class="page-title">报表中心</div>
     <div class="page-sub">备份 / 恢复 / 校验运行报表聚合（P2 池）——聚合平台元数据库已有记录，如实呈现不补数</div>
   </div>
-  <select class="form-select form-select-sm" id="rcDays" style="width:150px">
+  <select class="stx-select stx-select--sm" id="rcDays" style="width:150px">
     <option value="7" selected>近 7 天</option>
     <option value="30">近 30 天</option>
     <option value="90">近 90 天</option>
     <option value="365">近 365 天</option>
   </select>
-  <button class="btn btn-outline-secondary btn-sm" onclick="loadReportCenter()"><i class="bi bi-arrow-clockwise"></i> 刷新</button>
-  <div class="btn-group btn-group-sm" role="group">
-    <button class="btn btn-outline-primary" onclick="exportReport('csv')"><i class="bi bi-filetype-csv"></i> CSV</button>
-    <button class="btn btn-outline-primary" onclick="exportReport('xlsx')"><i class="bi bi-file-earmark-excel"></i> Excel</button>
-    <button class="btn btn-outline-primary" onclick="exportReport('docx')"><i class="bi bi-file-earmark-word"></i> Word</button>
-    <button class="btn btn-outline-primary" onclick="exportReport('pdf')"><i class="bi bi-file-earmark-pdf"></i> PDF</button>
+  <button class="stx-btn stx-btn--outline stx-btn--sm" onclick="loadReportCenter()"><i class="bi bi-arrow-clockwise"></i> 刷新</button>
+  <div class="stx-btn-group" role="group">
+    <button class="stx-btn stx-btn--outline" onclick="exportReport('csv')"><i class="bi bi-filetype-csv"></i> CSV</button>
+    <button class="stx-btn stx-btn--outline" onclick="exportReport('xlsx')"><i class="bi bi-file-earmark-excel"></i> Excel</button>
+    <button class="stx-btn stx-btn--outline" onclick="exportReport('docx')"><i class="bi bi-file-earmark-word"></i> Word</button>
+    <button class="stx-btn stx-btn--outline" onclick="exportReport('pdf')"><i class="bi bi-file-earmark-pdf"></i> PDF</button>
   </div>
 </div>
 
@@ -27,7 +27,7 @@
   <div class="col-lg-6">
     <div class="page-card p-3">
       <div class="card-section-title"><i class="bi bi-diagram-3"></i> 按类型聚合（备份）</div>
-      <div class="table-responsive"><table class="table table-sm table-hover mb-0">
+      <div class="table-responsive"><table class="stx-table stx-table--compact mb-0">
         <thead><tr><th>类型</th><th>总数</th><th>成功</th><th>失败</th><th>数据量</th></tr></thead>
         <tbody id="rcByType"><tr><td colspan="5" class="text-muted">加载中…</td></tr></tbody>
       </table></div>
@@ -36,7 +36,7 @@
   <div class="col-lg-6">
     <div class="page-card p-3">
       <div class="card-section-title"><i class="bi bi-exclamation-triangle"></i> 失败任务Top 10</div>
-      <div class="table-responsive"><table class="table table-sm table-hover mb-0">
+      <div class="table-responsive"><table class="stx-table stx-table--compact mb-0">
         <thead><tr><th>任务</th><th>失败次数</th><th>最近失败</th></tr></thead>
         <tbody id="rcTopFail"><tr><td colspan="3" class="text-muted">加载中…</td></tr></tbody>
       </table></div>
@@ -46,7 +46,7 @@
 
 <div class="page-card p-3 mt-3">
   <div class="card-section-title"><i class="bi bi-list-ul"></i> 备份明细（导出文件含完整明细行，每页 10 条）</div>
-  <div class="table-responsive"><table class="table table-sm table-hover mb-0">
+  <div class="table-responsive"><table class="stx-table stx-table--compact mb-0">
     <thead><tr><th>#</th><th>开始时间</th><th>任务</th><th>对象 / 主机</th><th>类型</th><th>备份类型</th><th>状态</th><th>大小</th><th>耗时</th></tr></thead>
     <tbody id="rcDetail"><tr><td colspan="9" class="text-muted">加载中…</td></tr></tbody>
   </table></div>

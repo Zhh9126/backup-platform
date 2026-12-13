@@ -820,6 +820,8 @@ CREATE TABLE IF NOT EXISTS restore_verify_policies (
     cron_expr           TEXT,
     interval_minutes    INTEGER,
     clone_retention_min INTEGER DEFAULT 30,               -- 克隆保留（分钟）
+    auto_restore_test   INTEGER DEFAULT 1,                -- 1=无就绪副本时自动拉起一次恢复演练
+    auto_test_timeout_min INTEGER DEFAULT 30,             -- 自动演练等待就绪上限（分钟）
     enabled             INTEGER DEFAULT 1,
     last_run_at         TEXT,
     last_status         TEXT,
@@ -2770,6 +2772,8 @@ def init_schema(conn=None, backend: str = None, close_conn: bool = None) -> None
                     cron_expr           TEXT,
                     interval_minutes    INTEGER,
                     clone_retention_min INTEGER DEFAULT 30,
+                    auto_restore_test   INTEGER DEFAULT 1,
+                    auto_test_timeout_min INTEGER DEFAULT 30,
                     enabled             INTEGER DEFAULT 1,
                     last_run_at         TEXT,
                     last_status         TEXT,
@@ -2791,6 +2795,19 @@ def init_schema(conn=None, backend: str = None, close_conn: bool = None) -> None
                     finished_at  TEXT
                 );
             """, backend))
+
+            # 迁移：恢复校验策略新增「自动恢复测试」字段（v4.1.5）
+            # 现场诉求：校验不能只查产物，要能自动跑一次真实恢复演练。
+            for col, typedef in [
+                ("auto_restore_test", "INTEGER DEFAULT 1"),
+                ("auto_test_timeout_min", "INTEGER DEFAULT 30"),
+            ]:
+                try:
+                    conn.execute(
+                        f"ALTER TABLE restore_verify_policies ADD COLUMN {col} {typedef}")
+                except Exception:
+                    pass  # 列已存在或表刚建好，忽略
+
 
             # 迁移：数据对比任务与报告表（幂等，照顾存量库）
             conn.executescript(_translate_schema_ddl("""

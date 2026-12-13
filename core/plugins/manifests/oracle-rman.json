@@ -4,6 +4,8 @@
   "version": "11g-23c",
   "category": "oracle",
   "description": "Oracle 物理备份工具（RMAN），支持增量、归档日志与 PITR。",
+  "server_provided": true,
+  "server_provided_note": "随 Oracle 数据库服务端安装（$ORACLE_HOME/bin/rman），平台经 SSH 以 oracle 用户直接调用，无需在平台或服务器额外安装",
   "required_clients": [
     "rman"
   ],

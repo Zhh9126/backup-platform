@@ -11,13 +11,13 @@
 </div>
 
 <div class="toolbar">
-  <select class="form-select form-select-sm" id="dmDays" style="width:auto">
+  <select class="stx-select stx-select--sm" id="dmDays" style="width:auto">
     <option value="7">近 7 天</option>
     <option value="30" selected>近 30 天</option>
     <option value="90">近 90 天</option>
     <option value="365">近 1 年</option>
   </select>
-  <button class="btn btn-outline-secondary btn-sm" id="dmRefresh">
+  <button class="stx-btn stx-btn--outline stx-btn--sm" id="dmRefresh">
     <i class="bi bi-arrow-clockwise"></i> 重新盘点
   </button>
   <div class="ms-auto small text-secondary" id="dmUpdated"></div>
@@ -87,11 +87,11 @@
     <div class="page-card mt-3">
       <div class="card-section-title">
         资产清单
-        <input class="form-control form-control-sm dm-search" id="dmAssetSearch"
+        <input class="stx-input stx-input--sm dm-search" id="dmAssetSearch"
                placeholder="搜索资产 / 实例 / 业务系统…" style="width:240px">
       </div>
       <div class="table-responsive">
-        <table class="table table-sm align-middle">
+        <table class="stx-table stx-table--compact align-middle">
           <thead>
             <tr>
               <th>资产名称</th><th>类型</th><th>实例</th><th class="text-end">容量</th>
@@ -120,7 +120,7 @@
             四个等级。带「校验」的类型使用国标校验位 / Luhn / 号段算法二次确认，误报率远低于纯列名匹配。
           </div>
           <div class="table-responsive">
-            <table class="table table-sm align-middle">
+            <table class="stx-table stx-table--compact align-middle">
               <thead><tr><th>类别</th><th>分级</th><th>分类</th><th>合规标签</th><th>算法</th><th>建议脱敏</th></tr></thead>
               <tbody id="dmSensorTable"></tbody>
             </table>
@@ -132,10 +132,10 @@
         <div class="page-card">
           <div class="card-section-title">在线试扫（不落库）</div>
           <div class="small text-secondary mb-2">粘贴一段真实或仿制的 SQL / JSON / 日志片段，即时验证识别效果。</div>
-          <textarea class="form-control form-control-sm" id="dmTrialText" rows="6"
+          <textarea class="stx-textarea stx-input--sm" id="dmTrialText" rows="6"
             placeholder="INSERT INTO t_users(id,name,phone,id_card,email) VALUES (1,'张三','13812341234','110101199003074872','zhangsan@example.com');"></textarea>
           <div class="mt-2 d-flex gap-2">
-            <button class="btn btn-primary btn-sm" id="dmTrialBtn"><i class="bi bi-search"></i> 试扫</button>
+            <button class="stx-btn stx-btn--sm" id="dmTrialBtn"><i class="bi bi-search"></i> 试扫</button>
             <span class="small text-secondary align-self-center">结果仅返回脱敏样例，不保留原始值</span>
           </div>
           <div id="dmTrialResult" class="mt-3"></div>
@@ -145,12 +145,12 @@
           <div class="card-section-title">扫描备份产物</div>
           <div class="row g-2">
             <div class="col-7">
-              <select class="form-select form-select-sm" id="dmScanTask">
+              <select class="stx-select stx-select--sm" id="dmScanTask">
                 <option value="">选择资产（备份任务）…</option>
               </select>
             </div>
             <div class="col-5">
-              <select class="form-select form-select-sm" id="dmScanLimit">
+              <select class="stx-select stx-select--sm" id="dmScanLimit">
                 <option value="1">最近 1 份产物</option>
                 <option value="3" selected>最近 3 份产物</option>
                 <option value="5">最近 5 份产物</option>
@@ -158,8 +158,8 @@
             </div>
           </div>
           <div class="mt-2 d-flex gap-2">
-            <button class="btn btn-primary btn-sm" id="dmScanBtn"><i class="bi bi-shield-check"></i> 执行敏感发现</button>
-            <button class="btn btn-outline-secondary btn-sm" id="dmScanAllBtn">扫描全部未覆盖资产</button>
+            <button class="stx-btn stx-btn--sm" id="dmScanBtn"><i class="bi bi-shield-check"></i> 执行敏感发现</button>
+            <button class="stx-btn stx-btn--outline stx-btn--sm" id="dmScanAllBtn">扫描全部未覆盖资产</button>
           </div>
           <div id="dmScanResult" class="mt-3"></div>
         </div>
@@ -169,7 +169,7 @@
     <div class="page-card mt-3">
       <div class="card-section-title">扫描历史</div>
       <div class="table-responsive">
-        <table class="table table-sm align-middle">
+        <table class="stx-table stx-table--compact align-middle">
           <thead><tr><th>时间</th><th>资产</th><th>产物</th><th class="text-end">大小</th><th>最高等级</th><th class="text-end">风险分</th><th class="text-end">命中</th><th>操作</th></tr></thead>
           <tbody id="dmScanHistory"></tbody>
         </table>
@@ -207,7 +207,7 @@
     <div class="page-card mt-3">
       <div class="card-section-title">资产价值明细</div>
       <div class="table-responsive">
-        <table class="table table-sm align-middle">
+        <table class="stx-table stx-table--compact align-middle">
           <thead>
             <tr><th>资产</th><th class="text-end">价值分</th><th>维度构成</th><th>冷热</th><th class="text-end">闲置天数</th><th class="text-end">容量</th><th>处置建议</th></tr>
           </thead>
@@ -243,7 +243,7 @@
         <div class="page-card">
           <div class="card-section-title">敏感资产清单（L3 及以上）</div>
           <div class="table-responsive">
-            <table class="table table-sm align-middle">
+            <table class="stx-table stx-table--compact align-middle">
               <thead><tr><th>资产</th><th>类型</th><th>等级</th><th class="text-end">风险分</th><th>保护</th><th>演练</th><th class="text-end">容量</th></tr></thead>
               <tbody id="dmSensTable"></tbody>
             </table>
@@ -267,7 +267,7 @@
     <div class="page-card">
       <div class="card-section-title"><i class="bi bi-shield-lock"></i> 脱敏导出</div>
 
-      <div class="alert alert-warning py-2 small" role="alert">
+      <div class="stx-alert stx-alert--warning py-2 small" role="alert">
         <i class="bi bi-exclamation-triangle"></i>
         <span data-i18n="当前为仿真示例：本页生成的是仿真行（用于演示脱敏规则效果），不读取备份里的真实数据。">当前为仿真示例：本页生成的是仿真行（用于演示脱敏规则效果），不读取备份里的真实数据。</span>
         <span data-i18n="需要导出真实数据请用「SQL 导出」标签页（只读 SELECT / 整表分批，可再叠加列脱敏）。">需要导出真实数据请用「SQL 导出」标签页（只读 SELECT / 整表分批，可再叠加列脱敏）。</span>
@@ -275,60 +275,60 @@
 
       <div class="row g-3">
         <div class="col-md-6">
-          <label class="form-label">来源备份记录 <span class="text-danger">*</span></label>
-          <select class="form-select" id="dmSource">
+          <label class="stx-label">来源备份记录 <span class="text-danger">*</span></label>
+          <select class="stx-select" id="dmSource">
             <option value="">— 请选择备份记录 —</option>
           </select>
-          <div class="form-text">
+          <div class="stx-hint">
             选择后系统按该记录类型（<span id="dmSchemaLabel">通用</span>）推荐典型列集合。
           </div>
         </div>
         <div class="col-md-6">
-          <label class="form-label">目标表（可选）</label>
-          <select class="form-select" id="dmTable" disabled>
+          <label class="stx-label">目标表（可选）</label>
+          <select class="stx-select" id="dmTable" disabled>
             <option value="">请先选择来源记录</option>
           </select>
-          <div class="form-text">选择表后自动带入该表全部列；可手动增删。</div>
+          <div class="stx-hint">选择表后自动带入该表全部列；可手动增删。</div>
         </div>
       </div>
 
       <div class="row g-3 mt-1">
         <div class="col-md-6">
-          <label class="form-label">导出列（可多选，点击卡片勾选）</label>
+          <label class="stx-label">导出列（可多选，点击卡片勾选）</label>
           <div id="dmColumnsBox" class="dm-col-box"></div>
           <div class="d-flex gap-2 mt-2">
-            <button class="btn btn-outline-secondary btn-sm" type="button" id="dmAddColumn">+ 添加自定义列</button>
-            <button class="btn btn-outline-secondary btn-sm" type="button" id="dmSelectAll">全选</button>
-            <button class="btn btn-outline-secondary btn-sm" type="button" id="dmClearColumns">清空</button>
+            <button class="stx-btn stx-btn--outline stx-btn--sm" type="button" id="dmAddColumn">+ 添加自定义列</button>
+            <button class="stx-btn stx-btn--outline stx-btn--sm" type="button" id="dmSelectAll">全选</button>
+            <button class="stx-btn stx-btn--outline stx-btn--sm" type="button" id="dmClearColumns">清空</button>
           </div>
         </div>
         <div class="col-md-6">
-          <label class="form-label">脱敏规则模板</label>
-          <div class="btn-group" role="group" id="dmRuleTemplates">
-            <button type="button" class="btn btn-outline-primary btn-sm" data-tpl="minimal">最小</button>
-            <button type="button" class="btn btn-outline-primary btn-sm" data-tpl="standard">标准</button>
-            <button type="button" class="btn btn-outline-primary btn-sm active" data-tpl="strict">严格</button>
+          <label class="stx-label">脱敏规则模板</label>
+          <div class="stx-btn-group" role="group" id="dmRuleTemplates">
+            <button type="button" class="stx-btn stx-btn--outline stx-btn--sm" data-tpl="minimal">最小</button>
+            <button type="button" class="stx-btn stx-btn--outline stx-btn--sm" data-tpl="standard">标准</button>
+            <button type="button" class="stx-btn stx-btn--outline stx-btn--sm active" data-tpl="strict">严格</button>
           </div>
-          <div class="form-text" id="dmTplDesc">严格（默认）：所有可能含个人信息列均脱敏；IP/Token 哈希不可逆。</div>
+          <div class="stx-hint" id="dmTplDesc">严格（默认）：所有可能含个人信息列均脱敏；IP/Token 哈希不可逆。</div>
           <div class="mt-2">
-            <label class="form-label">行数</label>
-            <input type="number" id="dmRowCount" class="form-control" value="50" min="1" max="2000">
+            <label class="stx-label">行数</label>
+            <input type="number" id="dmRowCount" class="stx-input" value="50" min="1" max="2000">
           </div>
         </div>
       </div>
 
       <div class="mt-3">
-        <label class="form-label">规则预览（每列最终脱敏含义）</label>
+        <label class="stx-label">规则预览（每列最终脱敏含义）</label>
         <div id="dmRulePreview" class="border rounded p-2 small bg-light">
           请先选择来源记录与导出列…
         </div>
       </div>
 
       <div class="mt-3">
-        <label class="form-label">脱敏规则（JSON 高级编辑）</label>
-        <textarea class="form-control font-monospace" id="dmMaskRules" rows="3"
+        <label class="stx-label">脱敏规则（JSON 高级编辑）</label>
+        <textarea class="stx-textarea font-monospace" id="dmMaskRules" rows="3"
                   placeholder='{"phone":"mask","email":"mask","name":"fake"}'>{}</textarea>
-        <div class="form-text">
+        <div class="stx-hint">
           默认按 PII 自动识别；在「规则预览」或这里直接调整即可。
           <code>mask</code>=部分打码（138****1234）·<code>hash</code>=不可逆哈希 ·
           <code>drop</code>=删除列 · <code>fake</code>=仿真替换 · <code>none</code>=不脱敏。
@@ -337,14 +337,14 @@
       </div>
 
       <div class="mt-3">
-        <button class="btn btn-primary" id="dmExportBtn"><i class="bi bi-download"></i> 生成脱敏导出</button>
+        <button class="stx-btn" id="dmExportBtn"><i class="bi bi-download"></i> 生成脱敏导出</button>
       </div>
     </div>
 
     <div class="page-card mt-3">
       <div class="card-section-title"><i class="bi bi-clock-history"></i> 导出历史</div>
       <div class="table-responsive">
-        <table class="table table-hover align-middle mb-0">
+        <table class="stx-table align-middle mb-0">
           <thead><tr>
             <th>#</th><th>来源记录</th><th>列</th><th>脱敏规则</th>
             <th>行数</th><th>生成时间</th><th class="text-end">操作</th>
@@ -354,7 +354,7 @@
       </div>
     </div>
 
-    <div class="alert alert-info mt-3" role="alert">
+    <div class="stx-alert stx-alert--info mt-3" role="alert">
       <i class="bi bi-info-circle"></i> <strong>合规说明</strong>：导出文件仅用于分析，
       敏感字段已脱敏（手机号 138****1234 / 邮箱打码 / 身份证打码 / 姓名仿真替换），
       文件存放于 <code>backups/anonymized_exports/</code>。请按数据分级与最小必要原则使用。
@@ -364,81 +364,80 @@
   <div class="tab-pane fade" id="dmSqlExport">
     <div class="page-card">
       <div class="card-section-title"><i class="bi bi-box-arrow-down"></i> <span data-i18n="SQL导出（真实取数）">SQL导出（真实取数）</span></div>
-      <div class="form-text mb-2" data-i18n="平台侧原生直连、服务端游标分批取数：内存只与批大小有关，可导出远超内存的结果集；只读（单条 SELECT / WITH）。">平台侧原生直连、服务端游标分批取数：内存只与批大小有关，可导出远超内存的结果集；只读（单条 SELECT / WITH）。</div>
+      <div class="stx-hint mb-2" data-i18n="平台侧原生直连、服务端游标分批取数：内存只与批大小有关，可导出远超内存的结果集；只读（单条 SELECT / WITH）。">平台侧原生直连、服务端游标分批取数：内存只与批大小有关，可导出远超内存的结果集；只读（单条 SELECT / WITH）。</div>
 
       <div class="row g-3">
         <div class="col-md-3">
-          <label class="form-label" data-i18n="连接来源">连接来源</label>
-          <select class="form-select" id="seSource">
+          <label class="stx-label" data-i18n="连接来源">连接来源</label>
+          <select class="stx-select" id="seSource">
             <option value="task" data-i18n="从备份任务带入">从备份任务带入</option>
             <option value="manual" data-i18n="手工填写连接">手工填写连接</option>
           </select>
         </div>
         <div class="col-md-5" id="seTaskWrap">
-          <label class="form-label" data-i18n="备份任务">备份任务</label>
-          <select class="form-select" id="seTask"><option value="">请选择任务</option></select>
+          <label class="stx-label" data-i18n="备份任务">备份任务</label>
+          <select class="stx-select" id="seTask"><option value="">请选择任务</option></select>
         </div>
         <div class="col-md-4 d-flex align-items-end">
-          <div class="form-text" data-i18n="选择任务会复用其连接参数（含密码），无需重复输入。">选择任务会复用其连接参数（含密码），无需重复输入。</div>
+          <div class="stx-hint" data-i18n="选择任务会复用其连接参数（含密码），无需重复输入。">选择任务会复用其连接参数（含密码），无需重复输入。</div>
         </div>
       </div>
 
       <div class="row g-2 mt-1" id="seManualFields">
-        <div class="col-md-2"><label class="form-label">库型</label>
-          <select class="form-select" id="seDbType"></select></div>
-        <div class="col-md-3"><label class="form-label">主机</label>
-          <input class="form-control" id="seHost" placeholder="127.0.0.1"></div>
-        <div class="col-md-1"><label class="form-label">端口</label>
-          <input class="form-control" id="sePort" type="number"></div>
-        <div class="col-md-2"><label class="form-label">库 / 实例</label>
-          <input class="form-control" id="seDb"></div>
-        <div class="col-md-2"><label class="form-label">用户名</label>
-          <input class="form-control" id="seUser"></div>
-        <div class="col-md-2"><label class="form-label">密码</label>
-          <input class="form-control" id="sePass" type="password" autocomplete="off"></div>
+        <div class="col-md-2"><label class="stx-label">库型</label>
+          <select class="stx-select" id="seDbType"></select></div>
+        <div class="col-md-3"><label class="stx-label">主机</label>
+          <input class="stx-input" id="seHost" placeholder="127.0.0.1"></div>
+        <div class="col-md-1"><label class="stx-label">端口</label>
+          <input class="stx-input" id="sePort" type="number"></div>
+        <div class="col-md-2"><label class="stx-label">库 / 实例</label>
+          <input class="stx-input" id="seDb"></div>
+        <div class="col-md-2"><label class="stx-label">用户名</label>
+          <input class="stx-input" id="seUser"></div>
+        <div class="col-md-2"><label class="stx-label">密码</label>
+          <input class="stx-input" id="sePass" type="password" autocomplete="off"></div>
       </div>
 
       <div class="row g-2 mt-2">
-        <div class="col-md-3"><label class="form-label" data-i18n="导出方式">导出方式</label>
-          <select class="form-select" id="seMode">
+        <div class="col-md-3"><label class="stx-label" data-i18n="导出方式">导出方式</label>
+          <select class="stx-select" id="seMode">
             <option value="sql" data-i18n="自定义 SQL（只读）">自定义 SQL（只读）</option>
             <option value="table" data-i18n="整表导出">整表导出</option>
           </select></div>
-        <div class="col-md-2"><label class="form-label" data-i18n="格式">格式</label>
-          <select class="form-select" id="seFmt">
+        <div class="col-md-2"><label class="stx-label" data-i18n="格式">格式</label>
+          <select class="stx-select" id="seFmt">
             <option value="csv">CSV</option>
             <option value="tsv">TSV</option>
             <option value="sql">SQL（INSERT）</option>
           </select></div>
-        <div class="col-md-2"><label class="form-label" data-i18n="批大小">批大小</label>
-          <input class="form-control" id="seBatch" type="number" value="1000" min="1" max="20000"></div>
-        <div class="col-md-2"><label class="form-label" data-i18n="最大行数（0=不限）">最大行数（0=不限）</label>
-          <input class="form-control" id="seMaxRows" type="number" value="0" min="0"></div>
+        <div class="col-md-2"><label class="stx-label" data-i18n="批大小">批大小</label>
+          <input class="stx-input" id="seBatch" type="number" value="1000" min="1" max="20000"></div>
+        <div class="col-md-2"><label class="stx-label" data-i18n="最大行数（0=不限）">最大行数（0=不限）</label>
+          <input class="stx-input" id="seMaxRows" type="number" value="0" min="0"></div>
         <div class="col-md-3 d-flex align-items-end">
-          <div class="form-check"><input class="form-check-input" type="checkbox" id="seCompress" checked>
-            <label class="form-check-label" for="seCompress" data-i18n="gzip 压缩">gzip 压缩</label></div>
+          <label class="stx-check" for="seCompress" data-i18n="gzip 压缩"><input  type="checkbox" id="seCompress" checked>gzip 压缩</label>
         </div>
       </div>
 
       <div class="row g-2 mt-1" id="seTableWrap">
-        <div class="col-md-4"><label class="form-label" data-i18n="表名">表名</label>
-          <input class="form-control" id="seTable" placeholder="orders"></div>
-        <div class="col-md-4"><label class="form-label" data-i18n="WHERE（可选）">WHERE（可选）</label>
-          <input class="form-control" id="seWhere" placeholder="created_at > '2026-01-01'"></div>
-        <div class="col-md-4"><label class="form-label" data-i18n="ORDER BY（可选）">ORDER BY（可选）</label>
-          <input class="form-control" id="seOrderBy" placeholder="id"></div>
+        <div class="col-md-4"><label class="stx-label" data-i18n="表名">表名</label>
+          <input class="stx-input" id="seTable" placeholder="orders"></div>
+        <div class="col-md-4"><label class="stx-label" data-i18n="WHERE（可选）">WHERE（可选）</label>
+          <input class="stx-input" id="seWhere" placeholder="created_at > '2026-01-01'"></div>
+        <div class="col-md-4"><label class="stx-label" data-i18n="ORDER BY（可选）">ORDER BY（可选）</label>
+          <input class="stx-input" id="seOrderBy" placeholder="id"></div>
       </div>
 
       <div class="mt-2" id="seSqlWrap">
-        <label class="form-label" data-i18n="只读 SQL">只读 SQL</label>
-        <textarea class="form-control font-monospace" id="seSql" rows="4"
+        <label class="stx-label" data-i18n="只读 SQL">只读 SQL</label>
+        <textarea class="stx-textarea font-monospace" id="seSql" rows="4"
                   placeholder="SELECT id, name FROM t WHERE id &lt; 100"></textarea>
-        <div class="form-text" data-i18n="仅允许单条 SELECT / WITH；写操作会被拒绝。">仅允许单条 SELECT / WITH；写操作会被拒绝。</div>
+        <div class="stx-hint" data-i18n="仅允许单条 SELECT / WITH；写操作会被拒绝。">仅允许单条 SELECT / WITH；写操作会被拒绝。</div>
       </div>
 
       <div class="mt-3 d-flex gap-2">
-        <button class="btn btn-primary" id="seRunBtn"><i class="bi bi-download"></i> <span data-i18n="开始导出">开始导出</span></button>
-        <button class="btn btn-outline-secondary" id="seRefreshBtn" data-i18n="刷新产物列表">刷新产物列表</button>
+        <button class="stx-btn" id="seRunBtn"><i class="bi bi-download"></i> <span data-i18n="开始导出">开始导出</span></button>
+        <button class="stx-btn stx-btn--outline" id="seRefreshBtn" data-i18n="刷新产物列表">刷新产物列表</button>
       </div>
       <div class="mt-2 small" id="seResult"></div>
     </div>
@@ -446,7 +445,7 @@
     <div class="page-card mt-3">
       <div class="card-section-title"><i class="bi bi-clock-history"></i> <span data-i18n="最近产物">最近产物</span></div>
       <div class="table-responsive">
-        <table class="table table-hover align-middle mb-0">
+        <table class="stx-table align-middle mb-0">
           <thead><tr><th data-i18n="文件">文件</th><th data-i18n="库型">库型</th><th data-i18n="行数">行数</th>
             <th data-i18n="大小">大小</th><th data-i18n="生成时间">生成时间</th><th class="text-end" data-i18n="操作">操作</th></tr></thead>
           <tbody id="seTableBody"></tbody>

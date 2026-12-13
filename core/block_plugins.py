@@ -164,8 +164,21 @@ class OsBlockPlugin(BlockPlugin):
         # 整机备份默认跳过运行时伪文件系统与缓存目录（备份它们没有意义）
         # 目录语义排除（不带通配符 → 命中整棵子树）。不用 "/tmp/*" 这类写法：
         # * 若跨目录会把 /tmp 下的业务目录一并排除（真机复现）。
-        return base + ["/proc", "/sys", "/dev", "/run", "/tmp",
-                       "/var/cache", "*/__pycache__"]
+        default = ["/proc", "/sys", "/dev", "/run", "/tmp",
+                   "/var/cache", "*/__pycache__"]
+        # 平台自身的备份目录/块存储不能进整机镜像：那会把"备份自身"再备份
+        # 一遍（数据翻倍、且块存储边写边读永远在变）。只在源覆盖到它时排除。
+        try:
+            import config as _cfg
+            root = str(getattr(_cfg, "BACKUP_ROOT", "") or "").rstrip("/")
+            srcs = self.sources(task) or []
+            if root and any(str(s).rstrip("/") in ("", "/") or
+                            root.startswith(str(s).rstrip("/") + "/")
+                            for s in srcs):
+                default.append(root)
+        except Exception:                     # noqa: BLE001
+            pass
+        return base + default
 
 
 class VmBlockPlugin(BlockPlugin):

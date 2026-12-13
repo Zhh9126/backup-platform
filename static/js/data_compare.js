@@ -36,11 +36,11 @@
   };
 
   const enableBadge = (enabled) => enabled
-    ? '<span class="badge badge-ok">启用</span>'
-    : '<span class="badge bg-secondary">停用</span>';
+    ? '<span class="stx-badge badge-ok">启用</span>'
+    : '<span class="stx-badge stx-badge--neutral">停用</span>';
 
   const lastStatusBadge = function (s) {
-    if (!s) return '<span class="badge bg-secondary">未运行</span>';
+    if (!s) return '<span class="stx-badge stx-badge--neutral">未运行</span>';
     return statusBadge(s);
   };
 
@@ -81,14 +81,14 @@
           '<td class="small">' + endpointLabel(t, "source") + '</td>' +
           '<td class="small">' + endpointLabel(t, "target") + '</td>' +
           '<td class="small">' + esc(tables) +
-            (t.enable_checksum ? '<div><span class="badge bg-info bg-opacity-10 text-info">含校验和</span></div>' : '') + '</td>' +
+            (t.enable_checksum ? '<div><span class="stx-badge stx-badge--info bg-opacity-10 text-info">含校验和</span></div>' : '') + '</td>' +
           '<td class="small">' + esc(scheduleLabel(t)) + '</td>' +
           '<td>' + enableBadge(t.enabled) + '</td>' +
           '<td>' + (t.last_run_at ? fmtTime(t.last_run_at) + "<br>" + lastStatusBadge(t.last_status) : '<span class="text-muted">—</span>') + '</td>' +
           '<td class="text-end">' +
-            '<button class="btn btn-sm btn-outline-primary me-1" onclick="runCompare(' + t.id + ')"' + (running ? ' disabled' : '') + '><i class="bi bi-play-fill"></i> 对比</button>' +
-            '<button class="btn btn-sm btn-outline-secondary me-1" onclick="openTaskModal(' + t.id + ')"><i class="bi bi-pencil"></i></button>' +
-            '<button class="btn btn-sm btn-outline-danger" onclick="deleteTask(' + t.id + ')"><i class="bi bi-trash"></i></button>' +
+            '<button class="stx-btn stx-btn--sm stx-btn--outline me-1" onclick="runCompare(' + t.id + ')"' + (running ? ' disabled' : '') + '><i class="bi bi-play-fill"></i> 对比</button>' +
+            '<button class="stx-btn stx-btn--sm stx-btn--outline me-1" onclick="openTaskModal(' + t.id + ')"><i class="bi bi-pencil"></i></button>' +
+            '<button class="stx-btn stx-btn--sm stx-btn--danger-outline" onclick="deleteTask(' + t.id + ')"><i class="bi bi-trash"></i></button>' +
           '</td></tr>';
       }).join("");
     });
@@ -113,7 +113,7 @@
           '<td>' + counts + '</td>' +
           '<td>' + fmtDuration(r.duration_sec) + '</td>' +
           '<td>' + (r.created_at ? fmtTime(r.created_at) : "-") + '</td>' +
-          '<td class="text-end"><button class="btn btn-sm btn-outline-primary" onclick="showReport(' + r.id + ')"><i class="bi bi-eye"></i> 明细</button></td>' +
+          '<td class="text-end"><button class="stx-btn stx-btn--sm stx-btn--outline" onclick="showReport(' + r.id + ')"><i class="bi bi-eye"></i> 明细</button></td>' +
           '</tr>';
       }).join("");
     });
@@ -165,7 +165,7 @@
         toggleScheduleInputs();
       });
     }
-    new bootstrap.Modal($("dcTaskModal")).show();
+    STX.modal($("dcTaskModal")).show();
   }
 
   function saveTask() {
@@ -203,7 +203,7 @@
     done.then((res) => {
       if (res.success) {
         toast(id ? "已更新" : "已创建", "success");
-        bootstrap.Modal.getInstance($("dcTaskModal")).hide();
+        STX.modal($("dcTaskModal")).close();
         refreshAll();
       } else {
         toast(res.message || "保存失败", "danger");
@@ -245,7 +245,7 @@
       const tables = r.tables_json || [];
       const body = $("dcReportBody");
       body.innerHTML =
-        '<div class="mb-2"><span class="badge ' + (r.status === "success" ? "badge-ok" : "bg-danger") + '">'
+        '<div class="mb-2"><span class="stx-badge ' + (r.status ==="success" ? "badge-ok" : "bg-danger") + '">'
         + esc(r.status) + '</span> <span class="text-muted ms-2">'
         + esc(r.message || "") + '</span></div>' +
         '<div class="row g-2 mb-3 text-center">' +
@@ -255,7 +255,7 @@
         '<div class="col"><div class="border rounded py-2 text-warning"><div class="fs-5 fw-bold">' + (s.tables_failed || 0) + '</div><div class="small text-muted">失败</div></div></div>' +
         '<div class="col"><div class="border rounded py-2"><div class="fs-5 fw-bold">' + fmtDuration(r.duration_sec) + '</div><div class="small text-muted">耗时</div></div></div>' +
         '</div>' +
-        '<table class="table table-sm table-bordered align-middle mb-0"><thead><tr>' +
+        '<table class="stx-table stx-table--compact align-middle mb-0"><thead><tr>' +
         '<th>表</th><th>源行数</th><th>目标行数</th><th>行数</th><th>校验和</th><th>抽样差异</th><th>说明</th>' +
         '</tr></thead><tbody>' +
         tables.map((t) => {
@@ -263,9 +263,9 @@
             (t.checksum_match ? '<span class="text-success">一致</span>'
               : '<span class="text-danger">不一致</span>');
           const badge = t.status === "match"
-            ? '<span class="badge badge-ok">一致</span>'
-            : (t.status === "mismatch" ? '<span class="badge bg-danger">不一致</span>'
-              : '<span class="badge bg-warning text-dark">失败</span>');
+            ? '<span class="stx-badge badge-ok">一致</span>'
+            : (t.status === "mismatch" ? '<span class="stx-badge stx-badge--danger">不一致</span>'
+              : '<span class="stx-badge stx-badge--warning">失败</span>');
           let detail = esc(t.message || "");
           if (t.sample_diffs && t.sample_diffs.length) {
             detail += '<details class="mt-1"><summary class="text-primary small">差异明细（前 20）</summary><div class="small">' +
@@ -273,8 +273,8 @@
                 '<div class="text-break">' + (i + 1) + ' 源: ' + rowStr(d.source) +
                 ' / 目标: ' + rowStr(d.target) + '</div>').join("") + '</div></details>';
           }
-          return '<tr' + (t.status === "mismatch" ? ' class="table-danger"' :
-            (t.status === "failed" ? ' class="table-warning"' : '')) + '>' +
+          return '<tr' + (t.status === "mismatch" ? ' class="is-danger"' :
+            (t.status === "failed" ? ' class="is-warning"' : '')) + '>' +
             '<td class="fw-bold">' + esc(t.table) + '</td>' +
             '<td>' + (t.source_rows === null ? "—" : t.source_rows) + '</td>' +
             '<td>' + (t.target_rows === null ? "—" : t.target_rows) + '</td>' +
@@ -286,7 +286,7 @@
             '</tr>';
         }).join("") +
         '</tbody></table>';
-      new bootstrap.Modal($("dcReportModal")).show();
+      STX.modal($("dcReportModal")).show();
     }).catch(() => toast("加载报告异常", "danger"));
   }
 

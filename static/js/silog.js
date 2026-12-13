@@ -159,7 +159,7 @@
             ? "bg-warning" : "bg-secondary";
           var pct = s.total ? Math.round(x.count * 100 / s.total) : 0;
           return '<div class="d-flex align-items-center gap-2 mb-1">' +
-            '<span class="badge ' + cls + '" style="width:74px">' + esc(x.level) + "</span>" +
+            '<span class="stx-badge ' + cls + '" style="width:74px">' + esc(x.level) + "</span>" +
             '<div class="progress flex-grow-1" style="height:8px"><div class="progress-bar ' +
             cls + '" style="width:' + pct + '%"></div></div>' +
             "<span>" + esc(x.count) + "</span></div>";
@@ -228,7 +228,7 @@
           '<span class="text-truncate">任务 ' + esc(t.id) + " · " + esc(t.task_name) +
           '　<span class="text-muted font-monospace" style="font-size:.72rem">' +
           esc(t.http_url) + "</span></span>" +
-          '<span class="badge ' + (ok ? "bg-success" : "bg-secondary") + '">已入库 ' +
+          '<span class="stx-badge ' + (ok ?"bg-success" : "bg-secondary") + '">已入库 ' +
           esc(t.total_collect_lines || 0) + " 行</span></div>";
       }).join("") : '<span class="text-muted">silog 侧还没有指向 AIDBM 的 HTTP 采集任务</span>';
 
@@ -237,13 +237,13 @@
         var lv = (a.levels || []).map(function (x) {
           var cls = x.level === "ERROR" ? "bg-danger" : x.level === "WARNING"
             ? "bg-warning" : "bg-secondary";
-          return '<span class="badge ' + cls + ' me-1">' + esc(x.level) + " " +
+          return '<span class="stx-badge ' + cls + ' me-1">' + esc(x.level) + " " +
             esc(x.count) + "</span>";
         }).join("");
         ana = '<div class="mt-2 small"><span class="fw-semibold">silog 侧分析：</span>' +
           "累计入库 <b>" + esc(a.total) + "</b> 条（最近 50 条分布：" + lv + "）</div>" +
           '<div class="table-responsive mt-1" style="max-height:150px;overflow:auto">' +
-          '<table class="table table-sm mb-0">' +
+          '<table class="stx-table stx-table--compact mb-0">' +
           (a.recent || []).slice(0, 8).map(function (x) {
             return '<tr><td class="small text-muted" style="width:120px">' +
               esc((x.time || "").slice(5, 19)) + "</td>" +

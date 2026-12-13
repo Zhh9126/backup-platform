@@ -46,6 +46,7 @@ SEGMENT_PERMS = {
     # 无备份目录扫描恢复（pull 会拉回数据，按任务管理权限校验）
     "scan-fs": "backup.task.manage",
     "file-sync": "backup.task.manage",
+    "file-migrate": "dr.migration.manage",
     # 卷级持续保护：注册/启停/抓点属任务管理；「恢复到时间点」按恢复权限（见 ACTION_RULES）
     "volume-cdp": "backup.task.manage",
     # 块设备备份 / 即时挂载 / 资源标签：此前无映射，落 system.settings 兜底，
@@ -220,8 +221,9 @@ EXTRA_EXEMPT = tuple(re.compile(p) for p in (
     r"^/api/object-storage/preview$",
     # 源端 CPU 实时采样是只读探测（会落一条负载样本，不改业务数据）
     r"^/api/source-guard/sample/\d+$",
-    # 无备份目录的扫描是纯只读探测；pull 才会拉回数据，仍走段权限
-    r"^/api/scan-fs/scan$",
+    # 注意：/api/scan-fs/scan 曾在此豁免「只读探测」，2026-12-04 已移除——
+    # 特殊恢复支持「请求里直填任意主机 + SSH 凭据」，仅登录即可调用等于给
+    # 只读账号一个跳板；现统一走段权限 backup.task.manage。
 ))
 
 DEFAULT_PERM = "system.settings"

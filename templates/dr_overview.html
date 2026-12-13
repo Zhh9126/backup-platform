@@ -1,42 +1,58 @@
 {% extends "base.html" %}
 {% block content %}
 <style>
-.dr-legend-dot{display:inline-block;width:10px;height:10px;border-radius:50%;vertical-align:middle}
-.dr-biz-row{border:1px solid var(--bs-border-color,var(--border-base));border-radius:8px;padding:8px 10px;margin-bottom:8px;cursor:pointer;background:var(--card-bg)}
+.dr-legend-dot{display:inline-block;width:8px;height:8px;border-radius:50%;vertical-align:middle;flex:none}
+.dr-biz-row{border:1px solid var(--border-base);border-radius:10px;padding:9px 11px;margin-bottom:8px;cursor:pointer;background:var(--card-bg);transition:border-color .15s ease,box-shadow .15s ease}
+.dr-biz-row:hover{border-color:var(--border-strong)}
 .dr-biz-row.active{border-color:#0ea5e9;box-shadow:0 0 0 2px rgba(14,165,233,.15)}
 .dr-biz-row .idx{width:22px;height:22px;border-radius:6px;background:var(--page-bg);color:var(--text-secondary);display:inline-flex;align-items:center;justify-content:center;font-size:12px;font-weight:700;margin-right:8px;flex:none}
+.dr-biz-main{flex:1 1 auto;min-width:0}
+.dr-biz-title{display:flex;align-items:center;flex-wrap:wrap;gap:6px}
+.dr-biz-title > b{color:var(--text-primary);font-size:13px;line-height:1.4}
+.dr-biz-state{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:600;white-space:nowrap}
+/* 文字用深一档的语义色，圆点用亮色：亮黄/亮绿小字在浅底上对比不足 */
+.dr-biz-state.is-ok{color:#047857}
+.dr-biz-state.is-warn{color:#b45309}
+.dr-biz-state.is-bad{color:#b91c1c}
+:root[data-theme="dark"] .dr-biz-state.is-ok{color:#6ee7b7}
+:root[data-theme="dark"] .dr-biz-state.is-warn{color:#fcd34d}
+:root[data-theme="dark"] .dr-biz-state.is-bad{color:#fca5a5}
+.dr-biz-meta{display:flex;align-items:center;flex-wrap:wrap;gap:4px;margin-top:4px;font-size:12px;color:var(--text-secondary)}
+.dr-biz-meta > i{font-size:12px;opacity:.75}
+.dr-biz-meta .sep{opacity:.4;margin:0 4px}
+.dr-biz-hint{color:var(--text-muted);font-style:normal}
 #drMapWrap{min-height:520px}
 </style>
 <div class="page-card mb-3">
   <div class="d-flex align-items-center mb-2">
     <h5 class="mb-0"><i class="bi bi-shield-fill-check me-2"></i>容灾总览</h5>
-    <span class="badge bg-secondary ms-2" id="drGenAt">—</span>
+    <span class="stx-badge stx-badge--outline ms-2" id="drGenAt">—</span>
     <div class="ms-auto d-flex gap-2">
-      <a class="btn btn-sm btn-outline-secondary" href="/dr-link">容灾链路</a>
-      <a class="btn btn-sm btn-outline-secondary" href="/dr-inspection"><i class="bi bi-clipboard2-pulse me-1"></i>容灾巡检</a>
-      <a class="btn btn-sm btn-primary" href="/dr-switch"><i class="bi bi-lightning-charge me-1"></i>一键切换</a>
+      <a class="stx-btn stx-btn--sm stx-btn--outline" href="/dr-link">容灾链路</a>
+      <a class="stx-btn stx-btn--sm stx-btn--outline" href="/dr-inspection"><i class="bi bi-clipboard2-pulse me-1"></i>容灾巡检</a>
+      <a class="stx-btn stx-btn--sm" href="/dr-switch"><i class="bi bi-lightning-charge me-1"></i>一键切换</a>
     </div>
   </div>
   <div class="row g-3" id="drKpi">
-    <div class="col"><div class="card p-3"><div class="text-muted small">容灾业务</div><div class="fs-4" id="kpiLinks">—</div></div></div>
-    <div class="col"><div class="card p-3"><div class="text-muted small">复制正常</div><div class="fs-4 text-success" id="kpiHealthy">—</div></div></div>
-    <div class="col"><div class="card p-3"><div class="text-muted small">异常链路</div><div class="fs-4" id="kpiBad">—</div></div></div>
-    <div class="col"><div class="card p-3"><div class="text-muted small">生产承载</div><div class="fs-4" id="kpiPrimary">—</div></div></div>
-    <div class="col"><div class="card p-3"><div class="text-muted small">容灾承载</div><div class="fs-4" id="kpiStandby">—</div></div></div>
-    <div class="col"><div class="card p-3"><div class="text-muted small">最近切换 RTO</div><div class="fs-4" id="kpiRto">—</div></div></div>
+    <div class="col"><div class="stx-card p-3"><div class="text-muted small">容灾业务</div><div class="fs-4" id="kpiLinks">—</div></div></div>
+    <div class="col"><div class="stx-card p-3"><div class="text-muted small">复制正常</div><div class="fs-4 text-success" id="kpiHealthy">—</div></div></div>
+    <div class="col"><div class="stx-card p-3"><div class="text-muted small">异常链路</div><div class="fs-4" id="kpiBad">—</div></div></div>
+    <div class="col"><div class="stx-card p-3"><div class="text-muted small">生产承载</div><div class="fs-4" id="kpiPrimary">—</div></div></div>
+    <div class="col"><div class="stx-card p-3"><div class="text-muted small">容灾承载</div><div class="fs-4" id="kpiStandby">—</div></div></div>
+    <div class="col"><div class="stx-card p-3"><div class="text-muted small">最近切换 RTO</div><div class="fs-4" id="kpiRto">—</div></div></div>
   </div>
   <div class="row g-3 mt-0">
-    <div class="col-6 col-md-4"><div class="card p-3">
+    <div class="col-6 col-md-4"><div class="stx-card p-3">
       <div class="text-muted small">演练合规率（近 30 天）</div>
       <div class="fs-4" id="kpiDrillRate">—</div>
       <div class="small text-muted" id="kpiDrillSub">—</div>
     </div></div>
-    <div class="col-6 col-md-4"><div class="card p-3">
+    <div class="col-6 col-md-4"><div class="stx-card p-3">
       <div class="text-muted small">切换成功率（近 30 天）</div>
       <div class="fs-4" id="kpiSwitchRate">—</div>
       <div class="small text-muted" id="kpiSwitchSub">—</div>
     </div></div>
-    <div class="col-6 col-md-4"><div class="card p-3">
+    <div class="col-6 col-md-4"><div class="stx-card p-3">
       <div class="text-muted small">平均 RTO（近 30 天）</div>
       <div class="fs-4" id="kpiAvgRto">—</div>
       <div class="small text-muted" id="kpiAvgRtoSub">—</div>
@@ -63,13 +79,13 @@
           </div>
         </div>
         <!-- 下钻面板 -->
-        <div class="card position-absolute d-none" id="drDrill"
+        <div class="stx-card position-absolute d-none" id="drDrill"
              style="top:12px;right:12px;width:340px;z-index:5;box-shadow:0 6px 24px rgba(0,0,0,.15)">
-          <div class="card-header py-2 d-flex align-items-center">
+          <div class="stx-card-head py-2 d-flex align-items-center">
             <span class="small fw-bold" id="drillTitle">—</span>
-            <button class="btn-close btn-sm ms-auto" id="drillClose"></button>
+            <button type="button" class="stx-modal-x ms-auto" id="drillClose" aria-label="关闭"><i class="bi bi-x-lg"></i></button>
           </div>
-          <div class="card-body py-2 px-3 small" id="drillBody"></div>
+          <div class="stx-card-body py-2 px-3 small" id="drillBody"></div>
         </div>
       </div>
       <div class="d-flex gap-3 small text-muted mt-1">
@@ -86,7 +102,7 @@
     <div class="page-card h-100">
       <div class="d-flex align-items-center mb-2">
         <h6 class="text-muted mb-0"><i class="bi bi-list-task me-1"></i>容灾业务清单</h6>
-        <span class="badge bg-secondary ms-2" id="bizCount">0</span>
+        <span class="stx-badge stx-badge--outline ms-2" id="bizCount">0</span>
       </div>
       <div id="bizList" style="max-height:560px;overflow-y:auto">
         <div class="text-center text-muted py-4 small">加载中…</div>
@@ -98,15 +114,15 @@
 <div class="page-card">
   <h6 class="text-muted mb-2"><i class="bi bi-clock-history me-1"></i>最近切换作业</h6>
   <div class="table-responsive">
-    <table class="table table-sm align-middle mb-0">
-      <thead class="table-light"><tr><th style="width:60px">#</th><th>链路</th><th>方向</th><th>范围</th><th>状态</th><th>RTO</th><th>时间</th><th class="text-end">明细</th></tr></thead>
+    <table class="stx-table stx-table--compact align-middle mb-0">
+      <thead class=""><tr><th style="width:60px">#</th><th>链路</th><th>方向</th><th>范围</th><th>状态</th><th>RTO</th><th>时间</th><th class="text-end">明细</th></tr></thead>
       <tbody id="drRunTable"><tr><td colspan="8" class="text-center text-muted py-3">暂无切换记录</td></tr></tbody>
     </table>
   </div>
   <div class="d-flex gap-2 mt-2">
-    <a class="btn btn-sm btn-outline-secondary" href="/api/dr/switch-runs/export?format=csv&amp;days=30">
+    <a class="stx-btn stx-btn--sm stx-btn--outline" href="/api/dr/switch-runs/export?format=csv&amp;days=30">
       <i class="bi bi-filetype-csv me-1"></i>导出 CSV</a>
-    <a class="btn btn-sm btn-outline-secondary" href="/api/dr/switch-runs/export?format=xlsx&amp;days=30">
+    <a class="stx-btn stx-btn--sm stx-btn--outline" href="/api/dr/switch-runs/export?format=xlsx&amp;days=30">
       <i class="bi bi-filetype-xls me-1"></i>导出 Excel</a>
   </div>
 </div>
@@ -114,15 +130,15 @@
 <div class="page-card">
   <div class="d-flex align-items-center mb-2 flex-wrap gap-2">
     <h6 class="text-muted mb-0"><i class="bi bi-clock-history me-1"></i>容灾事件时间线</h6>
-    <div class="btn-group btn-group-sm ms-auto" id="drTlFilter">
-      <button class="btn btn-outline-secondary active" data-kind="">全部</button>
-      <button class="btn btn-outline-secondary" data-kind="switch">切换</button>
-      <button class="btn btn-outline-secondary" data-kind="drill">演练</button>
-      <button class="btn btn-outline-secondary" data-kind="inspection">巡检</button>
-      <button class="btn btn-outline-secondary" data-kind="alert">告警</button>
-      <button class="btn btn-outline-secondary" data-kind="gap">目标</button>
+    <div class="stx-btn-group ms-auto" id="drTlFilter">
+      <button class="stx-btn stx-btn--outline active" data-kind="">全部</button>
+      <button class="stx-btn stx-btn--outline" data-kind="switch">切换</button>
+      <button class="stx-btn stx-btn--outline" data-kind="drill">演练</button>
+      <button class="stx-btn stx-btn--outline" data-kind="inspection">巡检</button>
+      <button class="stx-btn stx-btn--outline" data-kind="alert">告警</button>
+      <button class="stx-btn stx-btn--outline" data-kind="gap">目标</button>
     </div>
-    <select class="form-select form-select-sm" id="drTlDays" style="width:110px">
+    <select class="stx-select stx-select--sm" id="drTlDays" style="width:110px">
       <option value="7">近 7 天</option>
       <option value="14" selected>近 14 天</option>
       <option value="30">近 30 天</option>
@@ -133,7 +149,7 @@
 {% endblock %}
 
 {% block scripts %}
-<script src="/static/vendor/echarts.min.js?v=2026112915"></script>
+<script src="/static/vendor/echarts.min.js?v=2026120451"></script>
 <script>
 (function () {
   var links = [], selected = null, timer = null, chart = null, mapReady = null;
@@ -164,8 +180,11 @@
     return a === "primary" ? "生产承载" : (a === "standby" ? "容灾承载" : "承载未知");
   }
   function activeBadge(a) {
-    var cls = a === "standby" ? "badge-warn" : (a === "primary" ? "badge-ok" : "bg-secondary");
-    return '<span class="badge ' + cls + '">' + activeLabel(a) + '</span>';
+    // 用 stx 语义变体，不要用 bg-secondary：Bootstrap 的 bg-* 自带 !important，
+    // 与 stx-badge 的底色映射互相打架，历史上出现「深灰底 + 灰字」看不清。
+    var cls = a === "standby" ? "stx-badge--warning"
+            : (a === "primary" ? "stx-badge--success" : "stx-badge--neutral");
+    return '<span class="stx-badge ' + cls + '">' + activeLabel(a) + '</span>';
   }
   function cityName(r) { return (r && r.city) || "—"; }
   function regionPos(r) {
@@ -441,8 +460,8 @@
           '<span class="text-muted">' + r[0] + '</span><span>' + esc(r[1]) + '</span></div>';
       }).join("") +
       '<div class="d-flex gap-2 mt-2">' +
-      '<a class="btn btn-sm btn-outline-primary" href="/dr-switch?link_id=' + l.id + '">去切换</a>' +
-      '<a class="btn btn-sm btn-outline-secondary" href="/dr-link">链路详情</a>' +
+      '<a class="stx-btn stx-btn--sm stx-btn--outline" href="/dr-switch?link_id=' + l.id + '">去切换</a>' +
+      '<a class="stx-btn stx-btn--sm stx-btn--outline" href="/dr-link">链路详情</a>' +
       '</div>' +
       (l.health_error ? '<div class="text-danger small mt-1">' + esc(l.health_error) + '</div>' : "");
     el("drDrill").classList.remove("d-none");
@@ -459,20 +478,30 @@
     }
     box.innerHTML = links.map(function (l, i) {
       var h = healthOf(l);
-      var dot = '<span class="dr-legend-dot" style="background:' + colorOf(h.level) + '"></span>';
+      var c = colorOf(h.level);
+      // 未配置时给出可读提示，而不是一串「— → —」看不出是缺数据还是少一栏
+      var hasRegion = (l.primary_region && l.primary_region.city) ||
+                      (l.dr_region && l.dr_region.city);
+      var hasSite = l.primary_site || l.dr_site;
+      var regionTxt = hasRegion
+        ? esc(cityName(l.primary_region) + " → " + cityName(l.dr_region))
+        : '<span class="dr-biz-hint">未配置站点地域</span>';
+      var siteTxt = hasSite
+        ? esc((l.primary_site || "—") + " → " + (l.dr_site || "—"))
+        : '<span class="dr-biz-hint">未填写主备站点</span>';
       return '<div class="dr-biz-row d-flex align-items-start' +
         (selected === l.id ? " active" : "") + '" onclick="drDrill(' + l.id + ')">' +
         '<span class="idx">' + (i + 1) + '</span>' +
-        '<div class="flex-grow-1">' +
-        '<div class="d-flex align-items-center flex-wrap gap-1">' +
-        '<b>' + esc(l.name) + '</b>' + activeBadge(l.active_site) + dot +
-        '<span class="small text-muted ms-1">' + h.label + '</span></div>' +
-        '<div class="small text-muted mt-1"><i class="bi bi-geo-alt me-1"></i>' +
-        esc(cityName(l.primary_region) + " → " + cityName(l.dr_region)) +
-        '　<i class="bi bi-hdd-network me-1"></i>' +
-        esc((l.primary_site || "—") + " → " + (l.dr_site || "—")) + '</div>' +
+        '<div class="dr-biz-main">' +
+        '<div class="dr-biz-title">' +
+        '<b>' + esc(l.name) + '</b>' + activeBadge(l.active_site) +
+        '<span class="dr-biz-state is-' + h.level + '">' +
+        '<span class="dr-legend-dot" style="background:' + c + '"></span>' +
+        esc(h.label) + '</span></div>' +
+        '<div class="dr-biz-meta"><i class="bi bi-geo-alt"></i>' + regionTxt +
+        '<span class="sep">|</span><i class="bi bi-hdd-network"></i>' + siteTxt + '</div>' +
         '</div>' +
-        '<a class="btn btn-sm btn-outline-primary ms-2 flex-none" href="/dr-switch?link_id=' + l.id + '" onclick="event.stopPropagation()">切换</a>' +
+        '<a class="stx-btn stx-btn--sm stx-btn--outline ms-2 flex-none" href="/dr-switch?link_id=' + l.id + '" onclick="event.stopPropagation()">切换</a>' +
         '</div>';
     }).join("");
   }
@@ -510,10 +539,10 @@
       return '<tr><td>' + r.id + '</td><td class="small">' + esc(r.link_name || "") + '</td>' +
         '<td class="small">' + (r.direction === "failback" ? "回切" : "切换") + '</td>' +
         '<td class="small">' + (scopeName[r.scope] || "业务+DNS") + '</td>' +
-        '<td>' + '<span class="badge ' + cls + '">' + esc(r.status) + '</span></td>' +
+        '<td>' + '<span class="stx-badge ' + cls + '">' + esc(r.status) + '</span></td>' +
         '<td>' + (r.rto_sec ? Number(r.rto_sec).toFixed(1) + "s" : "—") + '</td>' +
         '<td class="small">' + esc((r.started_at || "").slice(0, 19).replace("T", " ")) + '</td>' +
-        '<td class="text-end"><a class="btn btn-sm btn-outline-secondary" href="/dr-switch?run_id=' + r.id + '">查看</a></td></tr>';
+        '<td class="text-end"><a class="stx-btn stx-btn--sm stx-btn--outline" href="/dr-switch?run_id=' + r.id + '">查看</a></td></tr>';
     }).join("");
   }
 
@@ -564,28 +593,28 @@
             : '<i class="bi bi-check-circle text-success"></i>');
         var link = "";
         if (e.kind === "switch") {
-          link = '<a class="btn btn-sm btn-outline-secondary flex-none" href="/dr-switch?run_id=' +
+          link = '<a class="stx-btn stx-btn--sm stx-btn--outline flex-none" href="/dr-switch?run_id=' +
             e.id + '">' + T("查看") + "</a>";
         } else if (e.kind === "drill") {
-          link = '<a class="btn btn-sm btn-outline-secondary flex-none" href="/drills?drill_id=' +
+          link = '<a class="stx-btn stx-btn--sm stx-btn--outline flex-none" href="/drills?drill_id=' +
             e.id + '">' + T("查看") + "</a>";
         } else if (e.kind === "inspection") {
-          link = '<a class="btn btn-sm btn-outline-secondary flex-none" href="/dr-inspection?rid=' +
+          link = '<a class="stx-btn stx-btn--sm stx-btn--outline flex-none" href="/dr-inspection?rid=' +
             e.id + '">' + T("查看") + "</a>";
         } else if (e.kind === "gap") {
           var tid = (e.detail || {}).task_id;
           if (tid) {
-            link = '<a class="btn btn-sm btn-outline-secondary flex-none" href="/tasks?focus=' +
+            link = '<a class="stx-btn stx-btn--sm stx-btn--outline flex-none" href="/tasks?focus=' +
               tid + '">' + T("查看") + "</a>";
           }
         }
         // 快照类事件（保护目标缺口）是「此刻的评估结果」而非历史事件
         var snapTag = e.snapshot
-          ? '<span class="badge bg-light text-warning border flex-none">'
+          ? '<span class="stx-badge stx-badge--outline text-warning flex-none">'
             + T("当前评估") + '</span>' : "";
         // 切换事件超出 RTO SLO 时显式标红（失败作业的 RTO 无意义，不标）
         var sloTag = (e.detail || {}).slo_breached
-          ? '<span class="badge bg-danger-subtle text-danger flex-none">'
+          ? '<span class="stx-badge stx-badge--danger text-danger flex-none">'
             + T("超出 RTO 目标") + '</span>' : "";
         var timeTxt = e.snapshot
           ? (T("评估于") + " " + (e.at || "")) : (e.at || "");
@@ -593,7 +622,7 @@
           '<span class="d-inline-block mt-2 flex-none" style="width:8px;height:8px;border-radius:50%;background:' + c + '"></span>' +
           '<div class="flex-grow-1">' +
           '<div class="d-flex align-items-center flex-wrap gap-2">' +
-          '<span class="badge flex-none" style="background:' + c + '">' + esc(e.kind_label) + '</span>' +
+          '<span class="stx-badge flex-none" style="background:' + c + '">' + esc(e.kind_label) + '</span>' +
           '<b class="small">' + esc(e.title) + '</b>' +
           (e.link_name ? '<span class="small text-muted">' + esc(e.link_name) + '</span>' : '') +
           snapTag + sloTag +

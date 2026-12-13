@@ -11,6 +11,7 @@
 - POST /api/clone/<id>/destroy        手动销毁
 - POST /api/clone/<id>/expire         到期自动销毁（scheduler 调用）
 """
+import time
 import threading
 
 from flask import request, jsonify
@@ -27,6 +28,13 @@ _service = clone_mod.clone_service
 @login_required
 def api_list_clones():
     return jsonify(_service.list_clones())
+
+
+def _preflight_token(rid, host, mode, port, bucket) -> str:
+    """预检票据（无状态）：同一份参数在 ~10 分钟内可复用，提交时不再复检。"""
+    import hashlib
+    raw = "|".join([str(rid), str(host or ""), str(mode or ""), str(port or ""), str(bucket)])
+    return hashlib.sha1(raw.encode("utf-8")).hexdigest()[:16]
 
 
 @api_bp.route("/clone/preflight", methods=["POST"])
@@ -49,12 +57,31 @@ def api_clone_preflight():
         return jsonify({"ok": False, "error": "source_record_id 非法"}), 400
     if not rec:
         return jsonify({"ok": False, "error": "源备份记录不存在"}), 404
-    return jsonify(preflight(
-        rec, target_host=data.get("target_host") or "127.0.0.1",
-        target_port=data.get("target_port") or None,
-        target_password=data.get("target_password") or "",
-        note=data.get("note") or "",
-        clone_mode=data.get("clone_mode") or "logical"))
+    host = data.get("target_host") or "127.0.0.1"
+    mode = data.get("clone_mode") or "logical"
+    port = data.get("target_port") or None
+    out = preflight(rec, target_host=host, target_port=port,
+                    target_password=data.get("target_password") or "",
+                    note=data.get("note") or "", clone_mode=mode)
+    # 回一个短票据：前端提交克隆时带上，后端据此跳过重复预检（省几十秒等待）
+    bucket = int(time.time() // 300)
+    out["preflight_token"] = _preflight_token(rid, host, mode, port, bucket)
+    return jsonify(out)
+
+
+def _token_fresh(data: dict, rid) -> bool:
+    """前端带来的预检票据是否仍然有效（当前或上一个 5 分钟窗口）。"""
+    token = str(data.get("preflight_token") or "").strip()
+    if not token or not rid:
+        return False
+    host = data.get("target_host") or "127.0.0.1"
+    mode = data.get("clone_mode") or "logical"
+    port = data.get("target_port") or None
+    now = int(time.time() // 300)
+    for b in (now, now - 1):
+        if _preflight_token(rid, host, mode, port, b) == token:
+            return True
+    return False
 
 
 @api_bp.route("/clone", methods=["POST"])
@@ -62,16 +89,19 @@ def api_clone_preflight():
 def api_request_clone():
     data = request.get_json(silent=True) or {}
     source_record_id = data.get("source_record_id")
+    task_id = data.get("task_id")
     target_env = data.get("target_env")
     # 申请人默认取当前登录用户（此前一律落 anonymous，事后无法追溯）
     requested_by = data.get("requested_by") or current_operator()
-    if not source_record_id:
-        return jsonify({"error": "source_record_id 必填"}), 400
+    if not source_record_id and not task_id:
+        return jsonify({"error": "请指定克隆来源：备份记录（source_record_id）"
+                                 "或数据库任务（task_id，直连克隆）"}), 400
     if not target_env:
         return jsonify({"error": "target_env 必填"}), 400
     try:
         req = _service.request_clone(
-            int(source_record_id), target_env, requested_by,
+            (int(source_record_id) if source_record_id else None),
+            target_env, requested_by,
             note=data.get("note", ""), itsm_system=data.get("itsm_system"),
             target_host=data.get("target_host") or "127.0.0.1",
             target_password=data.get("target_password") or "",
@@ -79,7 +109,14 @@ def api_request_clone():
             live_source_db=data.get("live_source_db") or "",
             purpose=data.get("purpose") or "test",
             # 整实例克隆的库白名单（留空=归档内全部库；库多时强烈建议指定）
-            databases=data.get("databases") or None)
+            databases=data.get("databases") or None,
+            # 直连克隆：源=数据库任务，平台先做即时快照再拉起 VDB
+            task_id=(int(task_id) if task_id else None),
+            # 纳管主机直选：主机名/密码都由平台解析，前端不用手打也不用填密码
+            target_host_id=(int(data["target_host_id"])
+                            if data.get("target_host_id") else None),
+            # 页面刚做过预检 → 提交时跳过复检（否则按钮要干等几十秒）
+            skip_preflight=_token_fresh(data, source_record_id))
     except ValueError as e:
         return jsonify({"error": str(e)}), 400
     return jsonify({"ok": True, "id": req["id"], "request": req}), 201
@@ -92,6 +129,104 @@ def api_get_clone(request_id):
     if not req:
         return jsonify({"error": "克隆请求不存在"}), 404
     return jsonify(req)
+
+
+@api_bp.route("/clone/<int:request_id>/log", methods=["GET"])
+@login_required
+def api_clone_log(request_id):
+    """克隆执行日志：逐步动作（申请 → 即时快照 → 拉起 → 就绪/失败）。
+
+    日志落盘在 ``BACKUP_ROOT/clone_logs/<id>.log``，进程重启不丢；
+    老请求没有文件时回退到 note（响应里的 source 字段标明来源）。
+    """
+    from core import clone_service as _cs
+    from core import models as _models
+    req = _models.get_clone_request(request_id, include_secret=False)
+    if not req:
+        return jsonify({"error": "克隆请求不存在: %s" % request_id}), 404
+    try:
+        data = _cs.read_clone_log(request_id)
+    except Exception as e:                      # noqa: BLE001
+        return jsonify({"error": "读取克隆日志失败: %s" % str(e)[:200]}), 500
+    data.update({
+        "status": req.get("status"),
+        "target_host": req.get("target_host"),
+        "target_env": req.get("target_env"),
+        "source_record_id": req.get("source_record_id"),
+        "note": req.get("note") or "",
+    })
+    return jsonify(data)
+
+
+@api_bp.route("/clone/<int:request_id>/diagnose", methods=["GET"])
+@login_required
+def api_clone_diagnose(request_id):
+    """克隆失败诊断：失败原因 + 平台日志 + 处置建议（**逐条可查，不再只有一句徽章**）。
+
+    现场反馈（2026-12-01）：「克隆服务拉起失败，而且没有日志，不能详细分析问题」。
+    这里把三处证据一次给全：
+      1. ``reason``：落库的失败原因（克隆请求 note 里最后一条「拉起失败: ...」）；
+      2. ``logs``：system_logs 里与该请求相关的平台日志（source=clone 等）；
+      3. ``hints``：按失败原因匹配的可执行处置建议（零安装/端口/产物/权限）。
+    """
+    import core.db as _db
+    from core import models as _models
+    req = _models.get_clone_request(request_id, include_secret=False)
+    if not req:
+        return jsonify({"error": "克隆请求不存在"}), 404
+    note = str(req.get("note") or "")
+    reason = ""
+    for line in [x.strip() for x in note.splitlines() if x.strip()]:
+        if "拉起失败" in line or "失败" in line:
+            reason = line
+    logs = []
+    try:
+        for r in _db.query(
+                "SELECT ts, level, source, message FROM system_logs "
+                "WHERE (source IN ('clone','engine.oracle','engine.mysql',"
+                "'engine.postgresql','engine.dameng','engine.kingbase') "
+                "AND message LIKE ?) OR message LIKE ? "
+                "ORDER BY id DESC LIMIT 60",
+                ("%请求 %s%%" % request_id, "%clone%s%" % request_id)):
+            logs.append({"ts": r.get("ts"), "level": r.get("level"),
+                         "source": r.get("source"), "message": r.get("message")})
+    except Exception as exc:  # noqa: BLE001
+        logs = [{"ts": "", "level": "WARN", "source": "diagnose",
+                 "message": "日志查询失败：%s" % str(exc)[:200]}]
+    text = (reason + " " + note).lower()
+    hints = []
+    if "客户端不可用" in reason or "不可用，无法执行" in reason:
+        hints.append("该库型的客户端只在数据库服务器上（平台零安装）："
+                     "把「目标主机」改成数据库服务器地址走 SSH 通道，"
+                     "平台会用服务器自带的 impdp/mysqldump 等工具执行。")
+    if "拒绝" in text or "refused" in text or "1045" in text or "ora-01017" in text:
+        hints.append("目标实例拒绝连接：核对目标主机/端口、服务名（Oracle 是 service，"
+                     "MySQL 是库名）与口令；目标库口令留空会沿用源任务口令。")
+    if "物理" in reason or "tar" in text:
+        hints.append("物理备份归档不支持逻辑克隆：改用「数据恢复」的物理恢复通道，"
+                     "或对同库的逻辑备份记录发起克隆。")
+    if "不支持" in reason and "克隆" in reason:
+        hints.append("该克隆模式与库型组合未实现：Oracle 用 schema 模式、"
+                     "MySQL 用 snapshot、PostgreSQL 用 template，其余库型走逻辑导入。")
+    if "产物" in reason or "不存在" in reason:
+        hints.append("备份产物被清理或迁移：到「备份记录」确认产物仍在，"
+                     "或重新执行一次备份后再克隆。")
+    if not hints:
+        hints.append("按下方平台日志定位：优先看最后一条 ERROR 的库型与工具名，"
+                     "再核对目标主机通道（SSH/Agent）与目标实例连通性。")
+    return jsonify({
+        "id": request_id,
+        "status": req.get("status"),
+        "source_record_id": req.get("source_record_id"),
+        "source_db_type": req.get("source_db_type"),
+        "target_host": req.get("target_host"),
+        "target_env": req.get("target_env"),
+        "reason": reason or note or "无失败记录（可能仍在拉起中）",
+        "note": note,
+        "logs": logs,
+        "hints": hints,
+        "log_paths": {"operations": "/logs?source=clone", "system": "/logs"},
+    })
 
 
 @api_bp.route("/clone/<int:request_id>/approve", methods=["POST"])

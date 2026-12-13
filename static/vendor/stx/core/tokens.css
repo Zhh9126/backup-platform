@@ -1,0 +1,153 @@
+/* ============================================================================
+ * stx · 设计令牌层 (tokens.css)
+ * ----------------------------------------------------------------------------
+ * 设计范式：shadcn/ui —— 组件以「源码」形式存在于项目内（copy-in），
+ * 主题全部由 CSS 变量驱动，改 token 即改全站皮肤，无需重新编译、无 npm 依赖。
+ *
+ * 重要约定：
+ *   1. 所有 --stx-* 令牌一律以 var(--语义变量, 兜底值) 形式回落，
+ *      从而自动继承 app.css 的明/暗主题（app.css 的 dark 块只改语义变量，
+ *      不需要在这里重复一遍）。
+ *   2. 本文件可在「不引入 app.css」的独立页面（如 login.html）单独工作，
+ *      兜底值保证视觉不塌。
+ *   3. 修改本文件 = 修改全站组件外观，属高影响操作，需在 PR 说明影响面。
+ * ========================================================================== */
+
+:root {
+  /* ---- 颜色（语义） ---- */
+  --stx-bg: var(--card-bg, #ffffff);
+  --stx-bg-subtle: var(--page-bg, #f8fafc);
+  --stx-fg: var(--text-primary, #0f172a);
+  --stx-fg-muted: var(--text-secondary, #475569);
+  --stx-fg-subtle: var(--text-muted, #94a3b8);
+
+  --stx-border: var(--border-base, #e2e8f0);
+  --stx-border-strong: var(--border-strong, #cbd5e1);
+
+  --stx-primary: var(--primary, #0d9488);
+  --stx-primary-hover: var(--primary-hover, #0f766e);
+  --stx-primary-subtle: var(--primary-bg, #f0fdfa);
+  --stx-primary-contrast: #ffffff;
+  /* 主按钮渐变两端与光晕：与 app.css「科技感视觉层」的主按钮保持同一观感，
+     避免 stx 迁移导致主操作视觉降级（色值只在 token 定义，组件不硬编码）。
+     对比度约束：按钮文字是白色正文（14px），渐变**任意一点**都必须让白字 ≥4.5:1。
+     原 #14b8a6（浅青）只有 2.49:1、hover #0ea5a4 只有 3.03:1，实测不合格；
+     改为 teal-700 ～ teal-800 区间（#0e7f74 → #0b6b62，白字 4.88 ～ 6.38），
+     仍保留「左上亮 → 右下深」的渐变层次，光晕阴影不变。 */
+  --stx-primary-grad-from: #0e7f74;
+  --stx-primary-grad-to: #0b6b62;
+  --stx-primary-grad-from-hover: #0a5f58;
+  --stx-shadow-primary: 0 2px 8px rgb(13 148 136 / .35);
+  --stx-shadow-primary-hover: 0 4px 14px rgb(13 148 136 / .45);
+
+  --stx-success: var(--success, #059669);
+  --stx-success-subtle: var(--success-light, #d1fae5);
+  --stx-warning: var(--warning, #d97706);
+  --stx-warning-subtle: var(--warning-light, #fef3c7);
+  --stx-danger: var(--error, #dc2626);
+  --stx-danger-hover: var(--error-hover, #b91c1c);
+  --stx-danger-subtle: var(--error-light, #fee2e2);
+
+  /* ---- 彩色「文字/图标」前景（badge / alert 图标 / 描边按钮 / 链接）----
+     与上面的 --stx-success 等**背景用**色分开，原因是两者诉求相反：
+       · 作为按钮/徽章**底色**：要足够深，白字才读得清；
+       · 作为**小字号文字**叠在 *_subtle 浅底上：要足够深，正文才达 4.5:1；
+       · 暗色主题里「文字」要反过来变亮，而「底色」必须保持深。
+     混用同一个变量必然有一侧不达标（实测：浅色 badge 成功 3.32、暗色 4.04，
+     暗色徽章主色仅 2.85）。故拆成 *-fg 一组，只承载前景。 */
+  --stx-primary-fg: var(--stx-primary-hover);
+  --stx-success-fg: #047857;
+  --stx-warning-fg: #b45309;
+  --stx-danger-fg: #b91c1c;
+
+  /* ---- 边界 ---- */
+  /* 表单控件边界：回落到 app.css 的 --control-border，使 stx 控件与
+     未迁移的 Bootstrap .form-control 永远同色（同页不会出现两种描边色差）。 */
+  --stx-control-border: var(--control-border, var(--stx-border));
+
+  /* ---- 弹窗 ---- */
+  /* 弹窗底色与遮罩单独成 token：暗色主题下页面底色本身就极暗（#0b1220），
+     弹窗若与卡片同色会「糊」在背景里（实测弹窗/遮罩抬升仅 1.07）。
+     做法是让弹窗比页面亮一档 + 加深遮罩，而不是把遮罩一路压黑。 */
+  --stx-modal-bg: var(--stx-bg);
+  --stx-backdrop: rgb(15 23 42 / .48);
+
+  /* ---- 形状 ---- */
+  --stx-radius-sm: var(--radius-sm, 4px);
+  --stx-radius: var(--radius-md, 6px);
+  --stx-radius-lg: var(--radius-lg, 8px);
+  --stx-radius-xl: var(--radius-xl, 12px);
+  --stx-radius-pill: 999px;
+
+  /* ---- 阴影 ---- */
+  --stx-shadow-sm: var(--shadow-toolbar, 0 1px 2px 0 rgb(0 0 0 / .05));
+  --stx-shadow: var(--shadow-card, 0 1px 3px 0 rgb(0 0 0 / .1));
+  --stx-shadow-lg: var(--shadow-modal, 0 20px 25px -5px rgb(0 0 0 / .1));
+
+  /* ---- 排版 ---- */
+  --stx-font: var(--font-family-base, -apple-system, BlinkMacSystemFont, "Segoe UI", "Microsoft YaHei", sans-serif);
+  --stx-font-mono: var(--font-family-code, ui-monospace, "JetBrains Mono", monospace);
+  --stx-fs-xs: 12px;
+  --stx-fs-sm: 13px;
+  --stx-fs-base: 14px;
+  --stx-fs-md: 16px;
+  --stx-fs-lg: 18px;
+  --stx-fs-xl: 22px;
+
+  /* ---- 间距节奏（4 的倍数） ---- */
+  --stx-gap-1: 4px;
+  --stx-gap-2: 8px;
+  --stx-gap-3: 12px;
+  --stx-gap-4: 16px;
+  --stx-gap-5: 24px;
+  --stx-gap-6: 32px;
+
+  /* ---- 交互 ---- */
+  --stx-ring: color-mix(in srgb, var(--stx-primary) 35%, transparent);
+  --stx-ring-width: 3px;
+  --stx-control-h: 38px;
+  --stx-control-h-sm: 30px;
+  --stx-control-h-lg: 44px;
+  --stx-transition: 140ms cubic-bezier(.4, 0, .2, 1);
+  --stx-z-modal: 1080;
+  --stx-z-toast: 1090;
+}
+
+/* 兜底：极老浏览器不支持 color-mix() 时，聚焦环退化为实色 */
+@supports not (color: color-mix(in srgb, red 50%, blue)) {
+  :root { --stx-ring: var(--stx-primary); }
+}
+
+/* 深色主题下仅需覆盖「无法从 app.css 继承」的少数值。
+   若页面未引入 app.css，则这里补齐暗色语义值。 */
+:root[data-theme="dark"] {
+  --stx-bg: var(--card-bg, #111c2e);
+  --stx-bg-subtle: var(--page-bg, #0b1220);
+  --stx-fg: var(--text-primary, #e6edf6);
+  --stx-fg-muted: var(--text-secondary, #a9bcd4);
+  --stx-fg-subtle: var(--text-muted, #7c93ac);
+  --stx-border: var(--border-base, #1e2e44);
+  /* 强边界在暗色下必须比 --border-strong(#2a3d57) 更亮：
+     弹窗外框/输入框边界要能从 #182742 的弹窗底与压暗的背景里分辨出来。 */
+  --stx-border-strong: #4e6a93;
+  --stx-primary-subtle: rgba(13, 148, 136, .16);
+  --stx-success-subtle: rgba(5, 150, 105, .18);
+  --stx-warning-subtle: rgba(217, 119, 6, .18);
+  --stx-danger-subtle: rgba(220, 38, 38, .18);
+
+  /* 彩色前景：暗色下必须反过来变亮（深色 teal/emerald/red 在深底上只有 3:1 上下）。
+     实测对比度（叠在各自 *_subtle 上）：primary 10.5 / success 7.9 / warning 9.0 / danger 6.0，
+     浅色主题对应值为 5.25 / 4.84 / 4.51 / 5.30，两套均过 AA 4.5:1。 */
+  --stx-primary-fg: #5eead4;
+  --stx-success-fg: #34d399;
+  --stx-warning-fg: #fbbf24;
+  --stx-danger-fg: #f87171;
+
+  /* 表单控件边界：暗色下原 --border-strong(#2a3d57) 对弹窗底仅 1.55，看不清输入框 */
+  --stx-control-border: var(--control-border, #5e7ba3);
+
+  /* 弹窗：底色比页面亮一档（#182742）+ 更深的遮罩，
+     使弹窗与遮罩的亮度抬升从 1.07 提升到 1.33，避免「糊在背景里」。 */
+  --stx-modal-bg: #182742;
+  --stx-backdrop: rgb(2 6 16 / .72);
+}

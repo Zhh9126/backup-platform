@@ -158,7 +158,7 @@
 
     function sync() {
       document.body.classList.toggle('stx-modal-open',
-        !!document.querySelector('dialog.stx-modal[open]'));
+        !!document.querySelector('dialog.stx-modal[open]:not([data-inline-editor])'));
     }
 
     function show() {
@@ -166,7 +166,10 @@
         if (!dlg.isConnected) {
           (document.querySelector('main') || document.body).appendChild(dlg);
         }
-        if (!dlg.open) dlg.show();
+        if (!dlg.open) {
+          dlg.__stxOpener = document.activeElement;
+          dlg.show();
+        }
         dlg.scrollIntoView({ behavior: 'smooth', block: 'start' });
         return dlg;
       }
@@ -189,6 +192,10 @@
     }
 
     function close(value) {
+      if (dlg.hasAttribute('data-inline-editor') && dlg.__stxOpener &&
+          dlg.__stxOpener.isConnected) {
+        dlg.__stxOpener.focus({ preventScroll: true });
+      }
       if (typeof dlg.close === 'function' && dlg.open) dlg.close(value);
       else { dlg.removeAttribute('open'); closeEvent(); }
       return dlg;
@@ -247,7 +254,7 @@
       function done(v) {
         try { dlg.close(); } catch (e) { dlg.removeAttribute('open'); }
         setTimeout(function () { if (dlg.parentNode) dlg.parentNode.removeChild(dlg); }, 0);
-        document.body.classList.toggle('stx-modal-open', !!document.querySelector('dialog.stx-modal[open]'));
+        document.body.classList.toggle('stx-modal-open', !!document.querySelector('dialog.stx-modal[open]:not([data-inline-editor])'));
         resolve(v);
       }
 

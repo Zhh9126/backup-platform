@@ -249,7 +249,7 @@ function TaskModal({ state, onSave, onClose }) {
     hideThen(ref, () => onSave(payload));
   };
   return html`
-    <dialog class="stx-modal stx-modal--xl" id="dcTaskModal" ref=${ref}>
+    <dialog class="stx-modal stx-modal--xl" id="dcTaskModal" data-inline-editor="" ref=${ref}>
       
         
           <div class="stx-modal-head">

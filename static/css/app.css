@@ -2080,3 +2080,26 @@ body:has([data-inline-editor]) .toolbar > :first-child { margin-right:auto; }
   dialog[data-inline-editor] .border-end { border-right:0!important; }
 }
 dialog[data-inline-editor] .stx-modal-foot { position:static; }
+/* 长表单按源、目标与参数分组平铺。 */
+#vcdpModal[data-inline-editor] > .stx-modal-body {
+  display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px 24px;
+}
+#vcdpModal[data-inline-editor] > .stx-modal-body > .row,
+#vcdpModal[data-inline-editor] > .stx-modal-body > :last-child { grid-column:1/-1; }
+#cloneModal[data-inline-editor] #cAdvanced > div {
+  display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:16px 24px;
+}
+#cloneModal[data-inline-editor] #cAdvanced .mb-3 { margin-bottom:0!important; }
+dialog[data-inline-editor] .stx-modal-head { gap:16px; }
+dialog[data-inline-editor] .stx-modal-title { font-size:18px; }
+dialog[data-inline-editor] .stx-modal-body > .mb-3 { margin-bottom:20px; }
+dialog[data-inline-editor] .stx-modal-foot { display:flex; gap:10px; flex-wrap:wrap; }
+@media(max-width:767px) {
+  #vcdpModal[data-inline-editor] > .stx-modal-body,
+  #cloneModal[data-inline-editor] #cAdvanced > div { grid-template-columns:1fr; }
+}
+dialog.stx-modal[data-inline-editor] { scroll-margin-top:80px; }
+@media(max-width:767px) {
+  body:has([data-inline-editor]) .content-inner > .toolbar:first-child { padding-top:44px; }
+  body:has([data-inline-editor]) .toolbar { flex-wrap:wrap; }
+}

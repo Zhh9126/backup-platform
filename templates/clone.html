@@ -92,7 +92,7 @@
 </dialog>
 
 <!-- 申请克隆 模态框 -->
-<dialog class="stx-modal" id="cloneModal">
+<dialog class="stx-modal" id="cloneModal" data-inline-editor>
   
     
       <div class="stx-modal-head">
@@ -145,10 +145,10 @@
           </div>
         </div>
         <div class="stx-hint mt-1">选「应急接管」时，就绪后可做接管就绪检查（直连 / 表数量 / 行数抽样）。</div>
-        <a class="d-inline-block mt-2 text-decoration-none" data-bs-toggle="collapse" href="#cAdvanced" role="button" aria-expanded="false" aria-controls="cAdvanced">
+        <a class="d-inline-block mt-2 text-decoration-none" data-bs-toggle="collapse" href="#cAdvanced" role="button" aria-expanded="true" aria-controls="cAdvanced">
           <i class="bi bi-sliders"></i> 高级选项
         </a>
-        <div class="collapse" id="cAdvanced">
+        <div class="collapse show" id="cAdvanced">
           <div class="border rounded p-3 mt-2">
             <div class="mb-3">
               <label class="stx-label">目标主机</label>

@@ -10,6 +10,8 @@ Environment=PYTHONUNBUFFERED=1
 Environment=WEB_HOST=0.0.0.0
 Environment=WEB_PORT=8080
 Environment=DEMO_MODE=off
+# 本服务使用已安装的原生数据库驱动，避免依赖临时 Java 环境。
+Environment=SYNC_DB_TRANSPORT=native
 ExecStart=/root/backup-platform-private/.venv/bin/python /root/backup-platform-private/run.py
 Restart=on-failure
 RestartSec=5

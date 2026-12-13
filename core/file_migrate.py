@@ -440,9 +440,9 @@ def _finish(rid, status, t0, copied, skipped, size, verify_ok, verify_mode,
             vres, message, detail) -> None:
     db.execute(
         "UPDATE %s SET status=?, finished_at=?, duration_sec=?, files_copied=?, "
-        "files_skipped=?, bytes_copied=?, verify_mode=?, verify_ok=?, "
+        "files_skipped=?, files_total=?, bytes_copied=?, verify_mode=?, verify_ok=?, "
         "verify_detail=?, message=?, detail_log=? WHERE id=?" % TABLE_RECORDS,
-        (status, _now(), round(time.time() - t0, 2), int(copied), int(skipped),
+        (status, _now(), round(time.time() - t0, 2), int(copied), int(skipped), int(copied) + int(skipped),
          int(size), verify_mode, int(verify_ok),
          json.dumps(vres, ensure_ascii=False)[:4000],
          (message or "")[:500], (detail or "")[:60000], int(rid)))

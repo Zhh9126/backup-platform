@@ -92,3 +92,63 @@ def test_capability_without_host_is_honest():
     cap = file_sync.event_capability(file_sync.get_task(tid))
     assert cap["supported"] is False
     assert cap["reason"]
+
+
+def test_partial_pull_failure_preserves_baseline_and_retries(monkeypatch, tmp_path):
+    import hashlib
+    import shutil
+    import config
+    from core import dedup_source, file_sync
+    monkeypatch.setattr(config, "BACKUP_ROOT", str(tmp_path / "backups"))
+    source = tmp_path / "source"
+    source.mkdir()
+    for name in ("a.txt", "b.txt"):
+        (source / name).write_text(name)
+    manifest = {"sources": [{"src_path": str(source), "files": {
+        p.name: {"sha": hashlib.sha256(p.read_bytes()).hexdigest(), "size": p.stat().st_size}
+        for p in source.iterdir()
+    }}]}
+    fail = [True]
+
+    class Client:
+        def open_sftp(self):
+            return self
+
+        def get(self, src, dst):
+            if fail[0] and src.endswith("b.txt"):
+                raise OSError("injected transfer failure")
+            shutil.copyfile(src, dst)
+
+        def close(self):
+            pass
+
+    monkeypatch.setattr(file_sync, "_ssh_client", lambda *a, **kw: Client())
+    monkeypatch.setattr(dedup_source, "remote_file_manifest", lambda *a: manifest)
+    tid = file_sync.create_task({"name": "failure retry", "src_paths": [str(source)]})
+    first = file_sync.sync_once(tid)
+    assert first["status"] == "failed"
+    assert first["failed"] == 1
+    assert not file_sync.get_task(tid)["manifest"]
+    fail[0] = False
+    second = file_sync.sync_once(tid)
+    assert second["status"] == "synced"
+    assert second["new"] == 2
+    assert first["version_dir"] != second["version_dir"]
+    assert file_sync.sync_once(tid)["status"] == "no_change"
+
+
+def test_manual_and_scheduled_runs_share_guard(monkeypatch):
+    from core import file_sync
+    tid = _create()
+    calls = []
+
+    def run(task_id, force=False):
+        with pytest.raises(file_sync.FileSyncError, match="正在同步"):
+            file_sync.sync_once(task_id)
+        calls.append(task_id)
+        return {"status": "no_change"}
+
+    monkeypatch.setattr(file_sync, "_sync_once", run)
+    file_sync.sync_once(tid)
+    assert calls == [tid]
+    assert str(tid) not in file_sync._RUNNING

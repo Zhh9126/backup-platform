@@ -16,6 +16,8 @@
 诚实边界：轮询间隔内源端同文件多次改写只留最后态（非 inotify 逐事件）；
 文件级粒度（不拆文件内部 delta——rsync delta 留作后续加速口）。
 """
+import errno
+import tempfile
 import json
 import os
 import shutil
@@ -33,6 +35,10 @@ _TICK_LOCK = threading.Lock()
 
 class FileSyncError(ValueError):
     """文件同步错误（消息可直接透出）。"""
+
+
+class FileSyncBusyError(FileSyncError):
+    """任务已被另一次手工或调度执行占用。"""
 
 
 # ---------------------------------------------------------------- 任务 CRUD #
@@ -314,7 +320,8 @@ def _sync_event_once(task_id: int, task: dict) -> dict:
     # 首次订阅 / Agent 重启：缓冲已重置，必须全量兜底（绝不假设没事件=没变化）
     if prev_epoch != epoch:
         res = _sync_poll_once(task_id, task)
-        _save_watch_state(task_id, 0, epoch)
+        if res.get("status") != "failed":
+            _save_watch_state(task_id, 0, epoch)
         if isinstance(res, dict):
             res["mode_actual"] = "poll_baseline"
             res["note"] = ("首次订阅或 Agent 重启：已做一次全量基线，"
@@ -326,6 +333,11 @@ def _sync_event_once(task_id: int, task: dict) -> dict:
     events = ev.get("events") or []
     next_seq = int(ev.get("next") or since)
     dropped = int(ev.get("dropped") or 0)
+    if dropped:
+        res = _sync_poll_once(task_id, task)
+        if res.get("status") != "failed":
+            _save_watch_state(task_id, next_seq, epoch)
+        return {**res, "mode_actual": "poll_reconcile", "dropped": dropped}
     if not events:
         _save_state(task_id, "no_change", {
             "new": 0, "changed": 0, "deleted": 0, "bytes": 0,
@@ -355,8 +367,9 @@ def _sync_event_once(task_id: int, task: dict) -> dict:
         sftp = client.open_sftp()
         root = os.path.join(config.BACKUP_ROOT, "file_sync", str(task_id))
         os.makedirs(root, exist_ok=True)
-        version_dir = os.path.join(root, time.strftime("%Y%m%d_%H%M%S"))
-        os.makedirs(version_dir, exist_ok=True)
+        version_dir = tempfile.mkdtemp(
+            prefix=time.strftime("%Y%m%d_%H%M%S") + "_%09d_" %
+            (time.time_ns() % 1000000000), dir=root)
 
         manifest = task.get("manifest") or {}
         flat_old = _flatten_manifest(manifest, excludes)
@@ -378,7 +391,10 @@ def _sync_event_once(task_id: int, task: dict) -> dict:
             local_path = os.path.join(version_dir, rel)
             try:
                 rstat = sftp.stat(path)
-            except Exception:
+            except OSError as exc:
+                if exc.errno != errno.ENOENT:
+                    failed += 1
+                    continue
                 # 已不存在（删除/改名走掉）→ 记删除
                 if path in flat_new:
                     flat_new.pop(path, None)
@@ -422,11 +438,14 @@ def _sync_event_once(task_id: int, task: dict) -> dict:
                    "bytes": total_bytes, "failed": failed,
                    "events": len(events), "dropped": dropped,
                    "total_files": len(flat_new)}
-        _save_state(task_id, "failed" if failed and not pulled else "synced",
-                    summary, new_manifest, round(time.time() - started, 2))
-        _save_watch_state(task_id, next_seq, epoch)
-        _apply_retention(root, int(task.get("keep_versions") or 10))
-        out = {"status": "synced", "version_dir": version_dir, "mode_actual": "event",
+        status = "failed" if failed else "synced"
+        _save_state(task_id, status, summary,
+                    manifest if failed else new_manifest, round(time.time() - started, 2))
+        if not failed:
+            _save_watch_state(task_id, next_seq, epoch)
+        if not failed:
+            _apply_retention(root, int(task.get("keep_versions") or 10))
+        out = {"status": status, "version_dir": version_dir, "mode_actual": "event",
                **summary}
         if dropped:
             out["warning"] = ("Agent 事件缓冲已丢弃 %d 条（超出上限），"
@@ -440,6 +459,23 @@ def _sync_event_once(task_id: int, task: dict) -> dict:
 
 
 def sync_once(task_id: int, force: bool = False) -> dict:
+    key = str(task_id)
+    with _running_lock:
+        if key in _RUNNING:
+            raise FileSyncBusyError("该任务正在同步，请稍后再试")
+        _RUNNING.add(key)
+    try:
+        return _sync_once(task_id, force)
+    except Exception as exc:
+        db.execute("UPDATE file_sync_tasks SET last_status='failed', last_error=? WHERE id=?",
+                   (str(exc)[:300], task_id))
+        raise
+    finally:
+        with _running_lock:
+            _RUNNING.discard(key)
+
+
+def _sync_once(task_id: int, force: bool = False) -> dict:
     """执行一轮同步（可被调度 tick 或手动触发调用）。
 
     ``mode=poll``：平台扫指纹 diff——无需 Agent，但扫描间隔内的多次改写只
@@ -514,8 +550,9 @@ def _sync_poll_once(task_id: int, task: dict) -> dict:
         # 版本目录
         root = os.path.join(config.BACKUP_ROOT, "file_sync", str(task_id))
         os.makedirs(root, exist_ok=True)
-        version_dir = os.path.join(root, time.strftime("%Y%m%d_%H%M%S"))
-        os.makedirs(version_dir, exist_ok=True)
+        version_dir = tempfile.mkdtemp(
+            prefix=time.strftime("%Y%m%d_%H%M%S") + "_%09d_" %
+            (time.time_ns() % 1000000000), dir=root)
 
         # 拉取变更文件（SFTP 逐文件，目录结构保持）
         pulled, failed, total_bytes = 0, 0, 0
@@ -551,11 +588,15 @@ def _sync_poll_once(task_id: int, task: dict) -> dict:
         summary = {"new": pulled, "changed": pulled, "deleted": len(deleted),
                    "bytes": total_bytes, "failed": failed,
                    "total_files": len(flat)}
-        _save_state(task_id, "failed" if failed and not pulled else "synced",
-                    summary, manifest, round(time.time() - started, 2))
+        status = "failed" if failed else "synced"
+        # 失败时保留已确认基线，重试仍能发现未完整落盘的数据。
+        _save_state(task_id, status, summary,
+                    (task.get("manifest") or {}) if failed else manifest,
+                    round(time.time() - started, 2))
         # 版本保留策略
-        _apply_retention(root, int(task.get("keep_versions") or 10))
-        return {"status": "synced", "version_dir": version_dir, **summary}
+        if not failed:
+            _apply_retention(root, int(task.get("keep_versions") or 10))
+        return {"status": status, "version_dir": version_dir, **summary}
     finally:
         try:
             client.close()
@@ -579,9 +620,10 @@ def _save_state(task_id: int, status: str, summary: dict,
                 manifest: dict, duration: float) -> None:
     db.execute(
         "UPDATE file_sync_tasks SET last_run_at=?, last_status=?, "
-        "last_summary=?, manifest=?, last_error='' WHERE id=?",
+        "last_summary=?, manifest=?, last_error=? WHERE id=?",
         (db.now_iso(), status, json.dumps(summary, ensure_ascii=False),
-         json.dumps(manifest, ensure_ascii=False), task_id))
+         json.dumps(manifest, ensure_ascii=False),
+         ("部分文件传输或校验失败，请重试" if status == "failed" else ""), task_id))
 
 
 def _apply_retention(root: str, keep_versions: int) -> None:
@@ -632,30 +674,24 @@ def tick() -> int:
             with _running_lock:
                 if key in _RUNNING:
                     continue
-                _RUNNING.add(key)
-            try:
-                # interval 节流
-                if row.get("last_run_at"):
-                    try:
-                        last = time.mktime(time.strptime(
-                            row["last_run_at"][:19], "%Y-%m-%dT%H:%M:%S"))
-                    except Exception:
-                        last = 0
-                    if now - last < int(row.get("interval_sec") or 60):
-                        continue
-                db.execute(
-                    "UPDATE file_sync_tasks SET last_status='running' WHERE id=?",
-                    (tid,))
+            # interval 节流
+            if row.get("last_run_at"):
                 try:
-                    sync_once(tid)
-                    ran += 1
-                except Exception as e:
-                    db.execute(
-                        "UPDATE file_sync_tasks SET last_status='failed', "
-                        "last_error=? WHERE id=?", (str(e)[:300], tid))
-                    db.get_logger("file_sync").warning(
-                        "[fsync] task=%s 同步失败: %s", tid, e)
-            finally:
-                with _running_lock:
-                    _RUNNING.discard(key)
+                    last = time.mktime(time.strptime(
+                        row["last_run_at"][:19], "%Y-%m-%dT%H:%M:%S"))
+                except Exception:
+                    last = 0
+                if now - last < int(row.get("interval_sec") or 60):
+                    continue
+            try:
+                sync_once(tid)
+                ran += 1
+            except FileSyncBusyError:
+                continue
+            except Exception as e:
+                db.execute(
+                    "UPDATE file_sync_tasks SET last_status='failed', "
+                    "last_error=? WHERE id=?", (str(e)[:300], tid))
+                db.get_logger("file_sync").warning(
+                    "[fsync] task=%s 同步失败: %s", tid, e)
         return ran

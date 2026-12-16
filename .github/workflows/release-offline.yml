@@ -102,16 +102,43 @@ jobs:
           TAG="v${VERSION}"
           FILE="aidbm_${VERSION}_offline.tar.gz"
           SUM="${FILE}.sha256"
-          if ! gh release view "$TAG" >/dev/null 2>&1; then
-            gh release create "$TAG" \
-              --title "AIDBM ${TAG} 离线镜像包" \
-              --notes "AIDBM ${TAG} 离线交付镜像包（含 4 个 RepoTag，可直接 docker load）。由本 workflow 从 GHCR 已发布镜像导出并校验 gzip 完整性；同源镜像地址 ghcr.io/${REPO_LC}:v${VERSION}。" \
-              || true
+          API="https://api.github.com/repos/${GITHUB_REPOSITORY}"
+          UPLOAD="https://uploads.github.com/repos/${GITHUB_REPOSITORY}"
+          AUTH=(-H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28")
+          fail() { echo "::error title=Publish release failed::$1"; echo "$1" >&2; exit 1; }
+
+          echo "诊断: gh=$(command -v gh || echo MISSING)"
+          if command -v gh >/dev/null 2>&1; then gh --version 2>&1 | head -2 || true; fi
+
+          BODY=$(mktemp)
+          CODE=$(curl -sS "${AUTH[@]}" -o "$BODY" -w '%{http_code}' "${API}/releases/tags/${TAG}") || fail "GET release failed: $CODE $(cat "$BODY")"
+          REL_ID=""
+          if [ "$CODE" = "200" ]; then
+            REL_ID=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("id",""))' "$BODY")
+            echo "已有 Release ${TAG} id=${REL_ID}"
+          else
+            python3 -c 'import json,sys; print(json.dumps({"tag_name":sys.argv[1],"name":"AIDBM "+sys.argv[1]+" 离线镜像包","body":"AIDBM "+sys.argv[1]+" 离线交付镜像包（含 4 个 RepoTag，可直接 docker load）。由本 workflow 从 GHCR 已发布镜像导出并校验 gzip 完整性；同源镜像地址 ghcr.io/"+sys.argv[2]+":v"+sys.argv[3]+"。","draft":False,"prerelease":False}))' "$TAG" "$REPO_LC" "$VERSION" > /tmp/release_req.json
+            CODE=$(curl -sS "${AUTH[@]}" -X POST -H 'Content-Type: application/json' --data-binary @/tmp/release_req.json -o "$BODY" -w '%{http_code}' "${API}/releases") || fail "POST release curl error: $CODE $(cat "$BODY")"
+            echo "创建 Release HTTP ${CODE}: $(head -c 800 "$BODY")"
+            [ "$CODE" = "201" ] || fail "创建 Release 失败 HTTP ${CODE}: $(cat "$BODY")"
+            REL_ID=$(python3 -c 'import json,sys; print(json.load(open(sys.argv[1])).get("id",""))' "$BODY")
           fi
-          # 先建空 Release 再单独上传附件，避免并发/已有 Release 导致 create 带附件失败。
-          gh release upload "$TAG" "$FILE" --clobber
-          gh release upload "$TAG" "$SUM" --clobber
-          gh release view "$TAG" --json assets --jq '.assets[].name'
+          [ -n "$REL_ID" ] || fail "无法取得 Release id: $(cat "$BODY")"
+
+          upload_asset() {
+            local f="$1" asset_name="$2" aid fcode
+            for aid in $(python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print(" ".join(str(a["id"]) for a in d.get("assets",[]) if a.get("name")==sys.argv[2]))' "$BODY" "$asset_name"); do
+              curl -sS "${AUTH[@]}" -X DELETE "${API}/releases/assets/${aid}" >/dev/null || true
+            done
+            fcode=$(curl -sS "${AUTH[@]}" -X POST -H "Content-Type: application/octet-stream" --data-binary @"$f" -o "$BODY" -w '%{http_code}' "${UPLOAD}/releases/${REL_ID}/assets?name=${asset_name}") || fail "上传 ${asset_name} curl 错误: $fcode $(cat "$BODY")"
+            echo "上传 ${asset_name} HTTP ${fcode}"
+            [ "$fcode" = "201" ] || fail "上传 ${asset_name} 失败 HTTP ${fcode}: $(cat "$BODY")"
+          }
+          upload_asset "$FILE" "$FILE"
+          CODE=$(curl -sS "${AUTH[@]}" -o "$BODY" "${API}/releases/${REL_ID}") || true
+          upload_asset "$SUM" "$SUM"
+          CODE=$(curl -sS "${AUTH[@]}" -o "$BODY" -w '%{http_code}' "${API}/releases/${REL_ID}") || fail "GET release 失败: $CODE"
+          python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print([a["name"] for a in d.get("assets",[])])' "$BODY"
 
       # 历史离线包附件体积很大（每版 ~1.3GB），发布成功后只保留当前版本，
       # 其余 vX.Y.Z Release 一并删除（git tag 保留，不影响代码回溯）。

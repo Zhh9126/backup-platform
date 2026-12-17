@@ -1,0 +1,257 @@
+[
+  {
+    "source": "^备份目录 (.+?) 位于程序安装目录内（已有 (\\d+) 个产物 / ([^）]+)）：重新部署或升级会连同备份一起清掉$",
+    "flags": "",
+    "replacement": "Backup directory $1 is inside the application install directory ($2 artifacts / $3). Redeploying or upgrading removes backups along with it."
+  },
+  {
+    "source": "^Used (.+?) / 可用 (.+)$",
+    "flags": "",
+    "replacement": "Used $1 / $2 available"
+  },
+  {
+    "source": "^实例 (\\d+)/(\\d+) · 库 (\\d+)/(\\d+)$",
+    "flags": "",
+    "replacement": "Instances $1/$2 · Databases $3/$4"
+  },
+  {
+    "source": "^\\((\\d+)/(\\d+) 个启用任务已有成功备份\\)$",
+    "flags": "",
+    "replacement": "($1/$2 enabled tasks have successful backups)"
+  },
+  {
+    "source": "^\\((\\d+)/(\\d+) 个启用任务已配调度\\)$",
+    "flags": "",
+    "replacement": "($1/$2 enabled tasks have a schedule)"
+  },
+  {
+    "source": "^\\((\\d+)/(\\d+) 个任务在 RPO 内\\)$",
+    "flags": "",
+    "replacement": "($1/$2 tasks within RPO)"
+  },
+  {
+    "source": "^(\\d+) 个启用任务 / (\\d+) 有成功$",
+    "flags": "",
+    "replacement": "$1 enabled tasks / $2 with successful backups"
+  },
+  {
+    "source": "^(\\d+) 个任务超出 RPO$",
+    "flags": "",
+    "replacement": "$1 tasks over RPO"
+  },
+  {
+    "source": "^(\\d+) 个恢复点$",
+    "flags": "",
+    "replacement": "$1 recovery points"
+  },
+  {
+    "source": "^剩余:\\s*(\\d+)$",
+    "flags": "",
+    "replacement": "Remaining: $1"
+  },
+  {
+    "source": "^共 (\\d+) 条 · 第 (\\d+) / (\\d+) 页$",
+    "flags": "",
+    "replacement": "Total $1 · Page $2 / $3"
+  },
+  {
+    "source": "^成功 (\\d+) / 失败 (\\d+)$",
+    "flags": "",
+    "replacement": "Success $1 / Failed $2"
+  },
+  {
+    "source": "^成功 (\\d+) · 失败 (\\d+)$",
+    "flags": "",
+    "replacement": "Success $1 · Failed $2"
+  },
+  {
+    "source": "^成功 (\\d+) · 失败 (\\d+) · 中止 (\\d+)$",
+    "flags": "",
+    "replacement": "Success $1 · Failed $2 · Aborted $3"
+  },
+  {
+    "source": "^成功 (\\d+) / 总 (\\d+)$",
+    "flags": "",
+    "replacement": "Success $1 / Total $2"
+  },
+  {
+    "source": "^失败 (\\d+) 次$",
+    "flags": "",
+    "replacement": "$1 failures"
+  },
+  {
+    "source": "^近 7 天 (\\d+) 次$",
+    "flags": "",
+    "replacement": "$1 in the last 7 days"
+  },
+  {
+    "source": "^显示 (\\d+) / (\\d+) 个介质$",
+    "flags": "",
+    "replacement": "Showing $1 / $2 media"
+  },
+  {
+    "source": "^上限 (\\d+) 台 · 剩余 (\\d+) 台$",
+    "flags": "",
+    "replacement": "Limit $1 hosts · $2 remaining"
+  },
+  {
+    "source": "^/ (\\d+) 个文件$",
+    "flags": "",
+    "replacement": "/ $1 files"
+  },
+  {
+    "source": "^磁盘已用 ([\\d.]+)%$",
+    "flags": "",
+    "replacement": "Disk used $1%"
+  },
+  {
+    "source": "^共 (\\d+) 个备份集（(.+)）$",
+    "flags": "",
+    "replacement": "$1 backup sets ($2)"
+  },
+  {
+    "source": "^建议调优（(\\d+)/(\\d+)）$",
+    "flags": "",
+    "replacement": "Recommended tuning ($1/$2)"
+  },
+  {
+    "source": "^分块存储：(\\d+) 个块 · (\\d+) 份清单 · 占用 (.+)$",
+    "flags": "",
+    "replacement": "Chunk store: $1 chunks · $2 manifests · $3 used"
+  },
+  {
+    "source": "^在库 (\\d+) · 驱动器 (\\d+)$",
+    "flags": "",
+    "replacement": "In library $1 · Drives $2"
+  },
+  {
+    "source": "^· 持久化链接 (\\d+) 个$",
+    "flags": "",
+    "replacement": "· $1 persistent links"
+  },
+  {
+    "source": "^近 30 天：高危/严重预测 (\\d+) 条$",
+    "flags": "",
+    "replacement": "Last 30 days: $1 high/critical predictions"
+  },
+  {
+    "source": "^盘点时间 (.+)$",
+    "flags": "",
+    "replacement": "Inventory time $1"
+  },
+  {
+    "source": "^更新 (\\d{1,2}:\\d{2}:\\d{2})$",
+    "flags": "",
+    "replacement": "Updated $1"
+  },
+  {
+    "source": "^站点标注 (\\d+)/(\\d+) 条链路 · 点击站点可下钻 · 支持缩放/拖拽$",
+    "flags": "",
+    "replacement": "$1/$2 links on map · click a site to drill down · zoom/drag supported"
+  },
+  {
+    "source": "^共 (\\d+) 条链路 · 主用 (\\d+) · 中断 (\\d+)$",
+    "flags": "",
+    "replacement": "$1 links · $2 active · $3 down"
+  },
+  {
+    "source": "^SLO 达标 ([\\d.]+%)$",
+    "flags": "",
+    "replacement": "SLO met $1"
+  },
+  {
+    "source": "^SLO 目标 (\\d+)s$",
+    "flags": "",
+    "replacement": "SLO target $1s"
+  },
+  {
+    "source": "^最快 (\\d+)s$",
+    "flags": "",
+    "replacement": "Fastest $1s"
+  },
+  {
+    "source": "^SLO 目标内完成 (\\d+)s$",
+    "flags": "",
+    "replacement": "Completed within SLO target $1s"
+  },
+  {
+    "source": "^平均耗时 (.+)$",
+    "flags": "",
+    "replacement": "Average duration $1"
+  },
+  {
+    "source": "^部分通过 (\\d+) / 失败 (\\d+)$",
+    "flags": "",
+    "replacement": "Partial pass $1 / Failed $2"
+  },
+  {
+    "source": "^锁定率 ([\\d.]+%)$",
+    "flags": "",
+    "replacement": "Lock rate $1"
+  },
+  {
+    "source": "^([a-z0-9_]+) 下次：(.+)$",
+    "flags": "",
+    "replacement": "$1 next: $2"
+  },
+  {
+    "source": "^(\\d+) 条待检测$",
+    "flags": "",
+    "replacement": "$1 pending checks"
+  },
+  {
+    "source": "^共 (\\d+) 个任务，启用 (\\d+) 个$",
+    "flags": "",
+    "replacement": "$1 tasks, $2 enabled"
+  },
+  {
+    "source": "^（启用 (\\d+)）$",
+    "flags": "",
+    "replacement": "($1 enabled)"
+  },
+  {
+    "source": "^已安装（(\\d+)）$",
+    "flags": "",
+    "replacement": "Installed ($1)"
+  },
+  {
+    "source": "^插件 (\\d+)/(\\d+)$",
+    "flags": "",
+    "replacement": "Plugins $1/$2"
+  },
+  {
+    "source": "^(\\d+) 台$",
+    "flags": "",
+    "replacement": "$1 hosts"
+  },
+  {
+    "source": "^0 个 · 官方 FileStation API$",
+    "flags": "",
+    "replacement": "0 · official FileStation API"
+  },
+  {
+    "source": "^0 个 · (.+)$",
+    "flags": "",
+    "replacement": "0 · $1"
+  },
+  {
+    "source": "^留空=自动探测（当前 (.+)）$",
+    "flags": "",
+    "replacement": "Leave blank = auto-detect (current $1)"
+  },
+  {
+    "source": "^([a-z0-9_]+)\\s+下次：(.+)$",
+    "flags": "",
+    "replacement": "$1 next: $2"
+  },
+  {
+    "source": "^更新\\s+(\\d{1,2}:\\d{2}:\\d{2})$",
+    "flags": "",
+    "replacement": "Updated $1"
+  },
+  {
+    "source": "^实时 · 每 (\\d+)s · 更新 (\\d{1,2}:\\d{2}:\\d{2})$",
+    "flags": "",
+    "replacement": "Live · every $1s · updated $2"
+  }
+]

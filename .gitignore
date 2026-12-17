@@ -52,7 +52,7 @@ core/plugins/state/
 # 测试产物（覆盖率数据与 JUnit 报告，随跑随生成，不入库）
 .coverage
 artifacts/
-packages/
+/packages/
 
 # ---- AI 智能助手：随私有仓库与镜像一并交付（2026-11-26 用户拍板） ----
 # （原排除条目已移除）
@@ -61,4 +61,4 @@ packages/
 data/
 matrix_report.json
 tests/.tmp_*/
-dist/
+/dist/

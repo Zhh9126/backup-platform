@@ -13,7 +13,7 @@ import time
 import datetime as _dt
 
 from flask import (Flask, render_template, request, redirect,
-                   url_for, session, jsonify, send_file)
+                   url_for, session, jsonify, send_file, send_from_directory)
 
 import logging
 import config
@@ -482,6 +482,43 @@ def create_app() -> Flask:
         # URL 已带 ?v=<ts> 版本戳，浏览器可缓存单日内复用
         resp.headers["Cache-Control"] = "public, max-age=86400"
         return resp
+
+    # ------------------------- 新版 SPA（/ui）托管 -------------------------
+    # 仅读取 static/spa 下已构建产物；不改变任何 /api 端点/逻辑，旧页面路由全部保留。
+    _spa_dir = os.path.join(app.static_folder or "static", "spa")
+    _spa_index = os.path.join(_spa_dir, "index.html")
+
+    def _spa_index_response():
+        if not os.path.isfile(_spa_index):
+            return ("AIDBM 前端尚未构建：请在 backup-platform/frontend 执行 pnpm build:spa", 404)
+        resp = send_file(_spa_index, mimetype="text/html")
+        # HTML 壳不缓存，保证重新构建后立即生效
+        resp.headers["Cache-Control"] = "no-cache, no-store, must-revalidate"
+        return resp
+
+    @app.route("/ui")
+    def ui_entry():
+        # vue-router 使用 base=/ui/：统一补尾斜杠，避免前缀剥离失败
+        return redirect("/ui/", code=302)
+
+    @app.route("/ui/")
+    def ui_index():
+        return _spa_index_response()
+
+    @app.route("/ui/<path:asset>")
+    def ui_asset(asset):
+        # 1) 真实静态资源（jse/、css/、图片、favicon 等）
+        safe = os.path.normpath(asset).replace("\\", "/")
+        if safe in (".", "..") or safe.startswith("../") or os.path.isabs(safe):
+            return ("Not found", 404)
+        candidate = os.path.join(_spa_dir, *safe.split("/"))
+        if os.path.isfile(candidate):
+            return send_from_directory(_spa_dir, safe)
+        # 2) 带扩展名的资源缺失直接 404（不能把 JS/CSS 请求回退成 HTML）
+        if os.path.splitext(safe)[1]:
+            return ("Not found", 404)
+        # 3) 其余视为 SPA 前端路由（history 模式）→ 回退 index.html
+        return _spa_index_response()
 
     # ------------------------- 页面 -------------------------
     @app.route("/")

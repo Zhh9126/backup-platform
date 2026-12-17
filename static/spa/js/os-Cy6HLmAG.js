@@ -1,0 +1,1 @@
+import{k as e,mt as t,v as n}from"./runtime-core.esm-bundler-DmSYDkaZ.js";import{t as r}from"./RestoreWorkbench-C_fXcjN2.js";var i=e({__name:`index`,setup(e){return(e,i)=>(t(),n(r,{category:`os`}))}});export{i as default};

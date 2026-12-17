@@ -1,0 +1,1 @@
+var e={updatePassword:{t:0,b:{t:2,i:[{t:3}],s:`تحديث كلمة المرور`}},updateBasicProfile:{t:0,b:{t:2,i:[{t:3}],s:`تحديث المعلومات الأساسية`}}};export{e as default};

@@ -1,0 +1,1 @@
+import{vn as e}from"./runtime-core.esm-bundler-DmSYDkaZ.js";import{S as t}from"./recovery-CsyOwR5m.js";var n=e(null),r=null;function i(){return!n.value&&!r&&(r=t().then(e=>(n.value=e&&typeof e==`object`?e:{},n.value)).catch(()=>(n.value={},n.value)).finally(()=>{r=null})),n}export{i as t};

@@ -1,0 +1,1 @@
+import{t as e}from"./extends-CvVTau-c.js";import{J as t,Ut as n,gn as r,gt as i}from"./runtime-core.esm-bundler-DmSYDkaZ.js";function a(a){let o=Symbol(`contextKey`);return{useProvide:(t,a)=>{let s=r({});return i(o,s),n(()=>{e(s,t,a||{})}),s},useInject:()=>t(o,a)||{}}}export{a as t};

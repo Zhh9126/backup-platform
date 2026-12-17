@@ -1,0 +1,1 @@
+import{ct as e,xn as t}from"./runtime-core.esm-bundler-DmSYDkaZ.js";import{n}from"./styleChecker-BjmLdc80.js";var r=(()=>{let r=t(!1);return e(()=>{r.value=n()}),r});export{r as t};

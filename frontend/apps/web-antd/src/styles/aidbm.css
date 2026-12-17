@@ -1,0 +1,41 @@
+/**
+ * AIDBM 页面级排版基线（覆盖 Ant Design / Vben 默认值的少量规则）。
+ * 业务页面自身的间距/按钮组修复由各页面负责，这里只约束全站共性。
+ */
+
+/* 页头操作区、卡片头操作区的按钮统一 32px 高度；表格行内 small 按钮不受影响 */
+.aidbm-page-header .ant-btn,
+.aidbm-page .ant-card-head .ant-btn {
+  height: 32px;
+  padding-block: 0;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+/* 页头操作按钮组内部统一间距，避免 Space / flex 混用时宽窄跳变 */
+.aidbm-page-header > div:last-child {
+  gap: 8px;
+}
+
+/* 空表不显示横向滚动条，避免空数据时出现一条无意义的滚动槽 */
+.ant-table-wrapper .ant-table-empty .ant-table-content,
+.ant-table-wrapper .ant-table-empty .ant-table-body {
+  overflow-x: hidden !important;
+}
+
+/* 空表占位行去掉多余的下边框/留白，卡片底部更干净 */
+.ant-table-wrapper .ant-table-empty .ant-table-placeholder > td {
+  border-bottom: 0;
+}
+
+/* AIDBM 内页统一字体数字宽度，表格/指标数字纵向对齐 */
+.aidbm-page .ant-table-cell,
+.aidbm-page .ant-statistic-content {
+  font-variant-numeric: tabular-nums;
+}
+
+/* 左右分栏中的卡片：默认拉伸对齐，避免同一行卡片高度错位 */
+.aidbm-page .aidbm-align-cards {
+  align-items: stretch;
+}

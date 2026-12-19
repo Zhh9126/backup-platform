@@ -140,8 +140,9 @@ jobs:
           CODE=$(curl -sS "${AUTH[@]}" -o "$BODY" -w '%{http_code}' "${API}/releases/${REL_ID}") || fail "GET release 失败: $CODE"
           python3 -c 'import json,sys; d=json.load(open(sys.argv[1])); print([a["name"] for a in d.get("assets",[])])' "$BODY"
 
-      # 历史离线包附件体积很大（每版 ~1.3GB），发布成功后只保留当前版本，
+      # 历史离线包附件体积很大（每版 ~0.5~1GB），发布成功后只保留当前版本，
       # 其余 vX.Y.Z Release 一并删除（git tag 保留，不影响代码回溯）。
+      # 统一走 REST API：gh CLI 在 runner 上不可用/未认证时会让清理静默跳过。
       - name: Prune historical releases (keep current only)
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -149,19 +150,37 @@ jobs:
         run: |
           set -uo pipefail
           KEEP="v${VERSION}"
+          API="https://api.github.com/repos/${GITHUB_REPOSITORY}"
+          AUTH=(-H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28")
+          BODY=$(mktemp)
           echo "保留 Release: ${KEEP}"
-          gh release list --limit 100 --json tagName \
-            --jq '.[].tagName' 2>/dev/null \
-            | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+' \
-            | grep -vx "$KEEP" > /tmp/old_releases.txt || true
+          CODE=$(curl -sS "${AUTH[@]}" -o "$BODY" -w '%{http_code}' "${API}/releases?per_page=100") || { echo "::warning::列举 Release 失败"; exit 0; }
+          [ "$CODE" = "200" ] || { echo "::warning::列举 Release 失败 HTTP ${CODE}: $(head -c 400 "$BODY")"; exit 0; }
+          python3 -c '
+          import json, re, sys
+          keep = sys.argv[1]
+          for rel in json.load(open(sys.argv[2])):
+              tag = rel.get("tag_name") or ""
+              if tag != keep and re.match(r"^v[0-9]+\.[0-9]+\.[0-9]+$", tag):
+                  print(rel["id"], tag)
+          ' "$KEEP" "$BODY" > /tmp/old_releases.txt
           COUNT=$(wc -l < /tmp/old_releases.txt)
           echo "待清理历史 Release: ${COUNT} 个"
-          while read -r t; do
-            [ -z "$t" ] && continue
-            echo "删除 Release $t（含历史离线包附件）"
-            gh release delete "$t" --yes || true
+          while read -r rid tag; do
+            [ -z "$rid" ] && continue
+            echo "删除 Release ${tag} (id=${rid})（含历史离线包附件）"
+            DCODE=$(curl -sS "${AUTH[@]}" -X DELETE -o "$BODY" -w '%{http_code}' "${API}/releases/${rid}") || DCODE="curl-error"
+            echo "DELETE ${tag} HTTP ${DCODE}"
           done < /tmp/old_releases.txt
-          gh release list --limit 20
+          CODE=$(curl -sS "${AUTH[@]}" -o "$BODY" -w '%{http_code}' "${API}/releases?per_page=20") || true
+          echo "清理后 Release 列表 HTTP ${CODE}"
+          python3 -c '
+          import json, sys
+          try:
+              print([(r.get("tag_name"), r.get("name")) for r in json.load(open(sys.argv[1]))])
+          except Exception as exc:
+              print("解析 Release 列表失败:", exc)
+          ' "$BODY"
 
       # GHCR 历史版本 manifest 一并清理（保留当前版本与 latest/community 指向）。
       # GITHUB_TOKEN 对同仓库包有写权限；失败不影响发版结果。
@@ -173,11 +192,18 @@ jobs:
           set -uo pipefail
           PKG="backup-platform"
           OWNER="${GITHUB_REPOSITORY%%/*}"
-          # 版本号里的点要转义，否则正则里 . 会匹配任意字符
+          API="https://api.github.com/users/${OWNER}/packages/container/${PKG}"
+          AUTH=(-H "Authorization: Bearer ${GH_TOKEN}" -H "Accept: application/vnd.github+json" -H "X-GitHub-Api-Version: 2022-11-28")
           VRE=$(printf '%s' "$VERSION" | sed 's/\./\\./g')
-          gh api "/users/${OWNER}/packages/container/${PKG}/versions?per_page=100" \
-            --jq '.[] | [.id, ((.metadata.container.tags // []) | join(","))] | @tsv' \
-            > /tmp/ghcr_versions.tsv 2>/dev/null || exit 0
+          BODY=$(mktemp)
+          CODE=$(curl -sS "${AUTH[@]}" -o "$BODY" -w '%{http_code}' "${API}/versions?per_page=100") || { echo "::warning::列举 GHCR 版本失败"; exit 0; }
+          [ "$CODE" = "200" ] || { echo "::warning::列举 GHCR 版本失败 HTTP ${CODE}: $(head -c 400 "$BODY")"; exit 0; }
+          python3 -c '
+          import json, sys
+          for ver in json.load(open(sys.argv[1])):
+              tags = ",".join(((ver.get("metadata") or {}).get("container") or {}).get("tags") or [])
+              print("{}\t{}".format(ver.get("id", ""), tags))
+          ' "$BODY" > /tmp/ghcr_versions.tsv
           while IFS=$'\t' read -r vid tags; do
             [ -z "$vid" ] && continue
             case "$tags" in
@@ -189,7 +215,7 @@ jobs:
             fi
             if echo "$tags" | tr ',' '\n' | grep -qE '^v?[0-9]+\.[0-9]+\.[0-9]+(-r[0-9]+)?$'; then
               echo "删除历史镜像版本 id=${vid} (${tags})"
-              gh api --method DELETE \
-                "/users/${OWNER}/packages/container/${PKG}/versions/${vid}" || true
+              DCODE=$(curl -sS "${AUTH[@]}" -X DELETE -o /dev/null -w '%{http_code}' "${API}/versions/${vid}") || true
+              echo "DELETE GHCR id=${vid} HTTP ${DCODE}"
             fi
           done < /tmp/ghcr_versions.tsv
